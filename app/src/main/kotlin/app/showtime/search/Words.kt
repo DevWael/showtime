@@ -60,6 +60,8 @@ internal fun plainWords(text: String, parts: Boolean = true): List<PlainWord> {
     val starts = ArrayList<Int>()
     val ends = ArrayList<Int>()
     val cuts = ArrayList<Int>()
+    // What is being read is one letter of a script without spaces. It stays open for the signs that belong to it.
+    var single = false
 
     fun piece(from: Int, to: Int) {
         if (to > from) {
@@ -72,7 +74,7 @@ internal fun plainWords(text: String, parts: Boolean = true): List<PlainWord> {
     fun finish() {
         if (letters.isNotEmpty()) {
             piece(0, letters.length)
-            if (parts && cuts.isNotEmpty()) (listOf(0) + cuts + letters.length).zipWithNext { a, b -> piece(a, b) }
+            if (parts && cuts.isNotEmpty()) for ((a, b) in (listOf(0) + cuts + letters.length).zipWithNext()) piece(a, b)
         }
         letters.clear(); starts.clear(); ends.clear(); cuts.clear()
     }
@@ -84,11 +86,11 @@ internal fun plainWords(text: String, parts: Boolean = true): List<PlainWord> {
         when {
             Character.isLetterOrDigit(cp) -> {
                 val alone = UnicodeScript.of(cp) in spaceless
-                if (alone) finish()
+                if (alone || single) finish()
+                single = alone
                 for (c in plain(cp)) {
                     letters.append(c); starts += i; ends += next
                 }
-                if (alone) finish()
             }
             // Vowel signs and accents written after their letter.
             isMark(cp) -> if (ends.isNotEmpty()) ends[ends.lastIndex] = next

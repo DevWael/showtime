@@ -50,7 +50,8 @@ class SubtitleFiles(private val context: Context) {
             film.scheme == ContentResolver.SCHEME_FILE -> File(film.path.orEmpty()).let { file ->
                 if (file.exists()) pick(file.name, inFolder(file.parentFile)) else null
             }
-            DocumentsContract.isDocumentUri(context, film) -> ofDocument(film)
+            // By its shape. DocumentsContract.isDocumentUri asks for the provider's app, which may be hidden from us.
+            film.pathSegments.firstOrNull() in listOf("document", "tree") -> ofDocument(film)
             film.authority == MediaStore.AUTHORITY -> ofMedia(film)
             else -> emptyList()
         }

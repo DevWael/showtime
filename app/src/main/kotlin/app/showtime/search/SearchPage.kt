@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -168,7 +170,7 @@ private fun Bar(field: TextFieldState, sayIt: (() -> Unit)?, onDone: () -> Unit)
     val style = type(36, 45, 600)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
         if (sayIt != null) {
-            ActionButton(stringResource(R.string.search_say_it), sayIt, Modifier.width(if (compact) 190.dp else 220.dp), R.drawable.ic_mic, height = height)
+            ActionButton(stringResource(R.string.search_say_it), sayIt, Modifier.width(if (compact) 200.dp else 220.dp), R.drawable.ic_mic, height = height, iconSize = 48.dp)
         }
         LeftToRight {
             val hint = stringResource(R.string.search_hint)
@@ -176,7 +178,7 @@ private fun Bar(field: TextFieldState, sayIt: (() -> Unit)?, onDone: () -> Unit)
                 field,
                 Modifier.weight(1f).height(height).focusRequester(focus).semantics { contentDescription = hint },
                 inputTransformation = InputTransformation.maxLengthTrim(200),
-                textStyle = style.merge(TextStyle(color = c.ink)),
+                textStyle = style.merge(TextStyle(color = c.ink, textAlign = TextAlign.Left)),
                 lineLimits = TextFieldLineLimits.SingleLine,
                 cursorBrush = SolidColor(c.red),
                 keyboardOptions = KeyboardOptions(
@@ -401,7 +403,7 @@ private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Uni
         Alignment.CenterVertically,
     ) {
         FilmPicture(rememberFrame(graph, film, hit.line.startMs, width), Modifier.size(width, height), 0.dp, available = film.available) {
-            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).offset(12.dp, (-12).dp), available = film.available)
+            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, (-12).dp), available = film.available)
         }
         Column(Modifier.weight(1f).padding(end = 28.dp), Arrangement.spacedBy(6.dp)) {
             Marked(hit.line.text, hit.marks, type(if (Showtime.compact) 28 else 32, if (Showtime.compact) 35 else 40, 600), 2)
@@ -437,7 +439,7 @@ private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Un
         }
         Box(Modifier.size(width, height).press(onPlay, 32.dp, words.play(film), brighten = false)) {
             val up = if (film.progress > 0f) 24.dp else 12.dp
-            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).offset(12.dp, -up), available = film.available)
+            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, -up), available = film.available)
         }
     }
 }
@@ -465,7 +467,7 @@ private fun Marked(text: String, marks: List<IntRange>, style: TextStyle, maxLin
                 drawRect(found, Offset(box.left, r.getLineBaseline(line) + 7.dp.toPx()), Size(box.width, 4.dp.toPx()))
             }
         },
-        style = style.merge(TextStyle(color = app.showtime.core.ui.LocalInk.current, textAlign = androidx.compose.ui.text.style.TextAlign.Left)),
+        style = style.merge(TextStyle(color = app.showtime.core.ui.LocalInk.current, textAlign = TextAlign.Left)),
         onTextLayout = { laid = it },
         overflow = TextOverflow.Ellipsis,
         maxLines = maxLines,
@@ -477,10 +479,11 @@ private fun Marked(text: String, marks: List<IntRange>, style: TextStyle, maxLin
 private fun rememberFrame(graph: AppGraph, film: Video, atMs: Long, width: Dp): Painter? {
     val px = with(LocalDensity.current) { width.roundToPx() }
     val poster = rememberPoster(film, width)
-    val frame by produceState<Painter?>(null, film.id, film.uri, atMs, px) {
-        value = null
-        // Nothing to read from a drive that is out.
-        if (film.available) value = graph.thumbnails.frame(film, atMs, px)?.let { BitmapPainter(it.asImageBitmap()) }
+    val frame = key(film.id, film.uri, atMs, px) {
+        produceState<Painter?>(null) {
+            // Nothing to read from a drive that is out.
+            if (film.available) value = graph.thumbnails.frame(film, atMs, px)?.let { BitmapPainter(it.asImageBitmap()) }
+        }.value
     }
     return frame ?: poster
 }
@@ -507,8 +510,8 @@ private fun NoMatch(graph: AppGraph, answer: Answer, open: (Video) -> Unit, play
             Spacer(Modifier.height(if (compact) 18.dp else 28.dp))
         }
         ActionButton(
-            stringResource(R.string.search_browse), { graph.navigator.goTo(MenuItem.LIBRARY) }, icon = R.drawable.ic_library,
-            look = ButtonLook.SECONDARY,
+            stringResource(R.string.search_browse), { graph.navigator.goTo(MenuItem.LIBRARY) },
+            if (near != null) Modifier.fillMaxWidth() else Modifier, R.drawable.ic_library, ButtonLook.SECONDARY,
         )
     }
 }

@@ -230,12 +230,23 @@ object FilmSubtitles {
         private var peek = 0L
         private var taken = 0L
 
+        // A broken film can send its reader round in circles. An honest one never needs this much for its size.
+        private val mostTaken = minOf(mostBytes, end * 4 + 20_000_000)
+        private val mostCalls = minOf(end + 5_000_000, 200_000_000)
+        private var calls = 0L
+
+        private fun count() {
+            if (++calls > mostCalls) throw TooMuch()
+        }
+
         fun moveTo(to: Long) {
+            count()
             position = to.coerceAtLeast(0)
             peek = position
         }
 
         private fun get(at: Long, target: ByteArray, offset: Int, length: Int): Int {
+            count()
             if (length == 0) return 0
             if (at >= end) return C.RESULT_END_OF_INPUT
             if (at < bufferAt || at >= bufferAt + bufferSize) fill(at)
@@ -255,7 +266,7 @@ object FilmSubtitles {
             if (read <= 0) throw IOException("nothing more at $at of $end")
             bufferSize = read
             taken += bufferSize
-            if (taken > mostBytes) throw TooMuch()
+            if (taken > mostTaken) throw TooMuch()
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
