@@ -323,6 +323,8 @@ class FilmSession(
     }
 
     override fun seekTo(ms: Long) {
+        // Media3 would start such a film again.
+        if (!film.value.canJump && ms > 0) return
         positionMs.value = ms
         val p = player.value ?: return
         p.seekTo(ms)
@@ -529,12 +531,12 @@ class FilmSession(
             // It was recognised, but nothing in it is of a kind we know.
             if (started && p.currentTracks.isEmpty) return cantPlay(CantPlayReason.UNKNOWN_KIND)
             if (playbackState == Player.STATE_READY) {
+                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
                 val length = p.duration
                 if (length != C.TIME_UNSET && length != film.value.durationMs) {
                     film.update { it.copy(durationMs = length) }
-                    chapters(foundChapters)
                 }
-                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+                chapters(foundChapters)
                 report()
             }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
@@ -572,7 +574,7 @@ class FilmSession(
 
     private fun chapters(found: List<Chapter>) {
         foundChapters = found
-        film.update { it.copy(chapters = Chapters.of(found, it.durationMs)) }
+        film.update { it.copy(chapters = if (it.canJump) Chapters.of(found, it.durationMs) else Chapters.None) }
     }
 
     private fun tracks(tracks: Tracks) {

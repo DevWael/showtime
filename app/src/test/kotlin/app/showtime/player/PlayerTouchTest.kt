@@ -467,6 +467,16 @@ class PlayerTouchTest : ScreenTest() {
         assertFalse(there("Position in the film"))
     }
 
+    @Test
+    fun `a film that cannot jump has no bar to drag, also when its length is known`() {
+        film.film.value = film.film.value.copy(canJump = false)
+        show()
+        assertFalse(there("Position in the film"))
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        assertFalse(there("Position in the film"))
+    }
+
     // ---- Up next beside the film
 
     private val waiting get() = graph.queue.entries.value.map { it.video.title }
