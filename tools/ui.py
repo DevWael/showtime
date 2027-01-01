@@ -79,7 +79,7 @@ def main(args):
             time.sleep(1)
     elif what == "crashes":
         log = adb("logcat", "-d", "-b", "crash,main,system")
-        bad = [l for l in log.splitlines() if re.search(r"FATAL EXCEPTION|Fatal signal|Process: app\.showtime|app\.showtime.*has died|ANR in app\.showtime", l)]
+        bad = [l for l in log.splitlines() if re.search(r"Fatal signal.*showtime|>>> app\.showtime|Process: app\.showtime|app\.showtime.*has died|ANR in app\.showtime", l)]
         print("\n".join(bad) or "none")
         sys.exit(1 if bad else 0)
     else:

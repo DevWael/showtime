@@ -20,6 +20,10 @@
 # is added to the list of devices the volume daemon watches, for as long as the emulator runs; Android then takes the
 # loop device for USB. From there on everything is real: mounting, broadcasts, the media scanner. What is not there is
 # the USB plug itself (UsbManager sees nothing), its speed, and read errors halfway.
+#
+# Mind: putting in or taking out the SD card, and the first time the USB drive goes in, makes Android start all its
+# storage anew ("vold reset" in the log). It may close Showtime then, which is not the app's fault. Test what must
+# survive a drive coming or going with the USB drive, from the second time on.
 set -uo pipefail
 
 stop() { echo "test-drives.sh: $*" >&2; exit 2; }
