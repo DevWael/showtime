@@ -10,6 +10,13 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 
 /** A video file as a scan finds it. Zero for what the system does not know yet. */
@@ -35,7 +42,7 @@ class SystemIndex(private val resolver: ContentResolver) {
      *
      * Android goes by the ending to tell what a file is, and knows only some. Others it takes for sound (rm), and may
      * show us until Android 12. Most it lists as "something" (divx, vob, mk3d and more) and hides from us altogether; a
-     * folder the viewer opens is the only way to those.
+     * folder the viewer opens is the only way to those. Android 10 leaves out even more, see [FileWalk].
      */
     suspend fun videos(volumeId: String): Listing? {
         val all = MediaStore.Video.Media.getContentUri(volumeId)
@@ -144,45 +151,120 @@ fun pickedFolder(tree: Uri): PickedFolder? {
  */
 data class Walk(val files: Int, val complete: Boolean, val nothing: Boolean)
 
-/** Goes through a picked folder, one folder at a time, for units whose index leaves the drive out. */
-class FolderWalk(private val resolver: ContentResolver) {
-    suspend fun walk(folder: PickedFolder, onVideos: suspend (List<FoundVideo>) -> Unit): Walk {
-        val waiting = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(folder.tree)))
-        val seen = HashSet(waiting)
-        var files = 0
-        var complete = true
-        var nothing: Boolean? = null
-        while (waiting.isNotEmpty()) {
-            currentCoroutineContext().ensureActive()
-            val here = children(folder.tree, waiting.removeFirst())
-            if (here == null) {
-                complete = false
+/** A file or folder on the way. [path] is from the root of the drive, and [size] -1 when it is not known. */
+private class Child(
+    val id: String, val path: String, val name: String, val isFolder: Boolean = false, val mime: String? = null, val size: Long = -1,
+    val modified: Long = 0,
+)
+
+/**
+ * Goes through the folders from [first] on, one at a time. The rules are the same however a drive is read.
+ *
+ * @param children null for a folder that cannot be read.
+ * @param hasAnything whether the first folder still has something in it.
+ */
+private suspend fun walkThrough(
+    first: String, children: suspend (String) -> List<Child>?, uriOf: (Child) -> String, hasAnything: () -> Boolean,
+    onVideos: suspend (List<FoundVideo>) -> Unit,
+): Walk {
+    val waiting = ArrayDeque(listOf(first))
+    val seen = HashSet(waiting)
+    var files = 0
+    var complete = true
+    var nothing: Boolean? = null
+    while (waiting.isNotEmpty()) {
+        currentCoroutineContext().ensureActive()
+        val here = children(waiting.removeFirst())
+        if (here == null) {
+            complete = false
+            continue
+        }
+        if (nothing == null) nothing = here.isEmpty()
+        // The owner's wish to keep a folder out of every gallery.
+        if (here.any { it.name == NO_MEDIA }) continue
+        val videos = ArrayList<FoundVideo>()
+        for (child in here) {
+            if (isOutOfSight(child.path) || child.path.equals("Android", ignoreCase = true) && child.isFolder) continue
+            if (child.isFolder) {
+                if (seen.add(child.id)) waiting += child.id
                 continue
             }
-            if (nothing == null) nothing = here.isEmpty()
-            // The owner's wish to keep a folder out of every gallery.
-            if (here.any { it.name == ".nomedia" }) continue
-            val videos = ArrayList<FoundVideo>()
-            for (child in here) {
-                if (isOutOfSight(child.path) || child.path.equals("Android", ignoreCase = true) && child.isFolder) continue
-                if (child.isFolder) {
-                    if (seen.add(child.id)) waiting += child.id
-                    continue
-                }
-                files++
-                if (child.size != 0L && isVideoFile(child.name, child.mime)) {
-                    videos += FoundVideo(
-                        child.path, DocumentsContract.buildDocumentUriUsingTree(folder.tree, child.id).toString(),
-                        sizeBytes = child.size.coerceAtLeast(0), addedAt = child.modified, modifiedAt = child.modified,
-                    )
-                }
+            files++
+            if (child.size != 0L && isVideoFile(child.name, child.mime)) {
+                videos += FoundVideo(
+                    child.path, uriOf(child), sizeBytes = child.size.coerceAtLeast(0), addedAt = child.modified, modifiedAt = child.modified,
+                )
             }
-            if (videos.isNotEmpty()) onVideos(videos)
         }
-        // Pulled out on the way, every folder after that was empty. Then the first one is now as well.
-        if (complete && nothing == false && !hasAnything(folder)) complete = false
-        return Walk(files, complete, nothing == true)
+        if (videos.isNotEmpty()) onVideos(videos)
     }
+    // Pulled out on the way, every folder after that was empty. Then the first one is now as well.
+    if (complete && nothing == false && !hasAnything()) complete = false
+    return Walk(files, complete, nothing == true)
+}
+
+private const val NO_MEDIA = ".nomedia"
+
+/**
+ * Goes through a whole drive by its files. Only Android 10 lets us, with requestLegacyExternalStorage, and only there is
+ * it needed: its index drops every film that Android cannot open itself (avi, wmv, rm), and nobody is told.
+ */
+open class FileWalk {
+    // Apart, so that a test can play a drive that will not.
+    open fun root(d: Drive): File? = d.storage.root()
+    open fun list(folder: File): Array<String>? = folder.list()
+    open fun delete(file: File): Boolean = file.delete()
+
+    suspend fun walk(root: File, onVideos: suspend (List<FoundVideo>) -> Unit): Walk {
+        var unclear = false
+        val walk = walkThrough(
+            "",
+            children = { folder ->
+                // An error is null here. No folder stays open.
+                list(if (folder.isEmpty()) root else File(root, folder))?.mapNotNull { name ->
+                    currentCoroutineContext().ensureActive()
+                    val path = if (folder.isEmpty()) name else "$folder/$name"
+                    // Every look at a file takes time on a slow drive.
+                    if (isOutOfSight(path)) return@mapNotNull Child(path, path, name)
+                    try {
+                        val file = Files.readAttributes(File(root, path).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                        // A link leads to a place that is looked at anyway, or round in circles.
+                        if (file.isSymbolicLink) null
+                        else Child(path, path, name, file.isDirectory, null, file.size(), file.lastModifiedTime().toMillis() / 1000 * 1000)
+                    } catch (_: NoSuchFileException) {
+                        null
+                    } catch (_: IOException) {
+                        unclear = true
+                        null
+                    } catch (_: InvalidPathException) {
+                        null
+                    }
+                }
+            },
+            uriOf = { Uri.fromFile(File(root, it.path)).toString() },
+            hasAnything = { hasAnything(root) },
+            onVideos = onVideos,
+        )
+        return if (unclear) walk.copy(complete = false) else walk
+    }
+
+    fun hasAnything(root: File) = !list(root).isNullOrEmpty()
+
+    /** Whether the walk leaves this file out though it is there. */
+    fun passesBy(root: File, path: String): Boolean = isOutOfSight(path) || File(root, path).length() == 0L ||
+        generateSequence(path.substringBeforeLast('/', "")) { if (it.isEmpty()) null else it.substringBeforeLast('/', "") }
+            .any { File(File(root, it), NO_MEDIA).exists() }
+}
+
+/** Goes through a picked folder, for units whose index leaves the drive out. */
+class FolderWalk(private val resolver: ContentResolver) {
+    suspend fun walk(folder: PickedFolder, onVideos: suspend (List<FoundVideo>) -> Unit): Walk = walkThrough(
+        DocumentsContract.getTreeDocumentId(folder.tree),
+        children = { children(folder.tree, it) },
+        uriOf = { DocumentsContract.buildDocumentUriUsingTree(folder.tree, it.id).toString() },
+        hasAnything = { hasAnything(folder) },
+        onVideos = onVideos,
+    )
 
     fun hasAnything(folder: PickedFolder) = !children(folder.tree, DocumentsContract.getTreeDocumentId(folder.tree)).isNullOrEmpty()
 
@@ -192,11 +274,6 @@ class FolderWalk(private val resolver: ContentResolver) {
         resolver.query(self, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } == true
     } catch (_: RuntimeException) {
         false
-    }
-
-    private class Child(val id: String, val name: String, val mime: String?, val size: Long, val modified: Long) {
-        val path = id.substringAfter(':').trim('/')
-        val isFolder get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
     }
 
     private fun children(tree: Uri, folderId: String): List<Child>? = try {
@@ -212,7 +289,8 @@ class FolderWalk(private val resolver: ContentResolver) {
                     val id = c.getString(at[0]) ?: continue
                     add(
                         Child(
-                            id, c.getString(at[1]) ?: id.substringAfterLast('/'), c.getString(at[2]),
+                            id, id.substringAfter(':').trim('/'), c.getString(at[1]) ?: id.substringAfterLast('/'),
+                            c.getString(at[2]) == DocumentsContract.Document.MIME_TYPE_DIR, c.getString(at[2]),
                             if (c.isNull(at[3])) -1 else c.getLong(at[3]), if (c.isNull(at[4])) 0 else c.getLong(at[4]) / 1000 * 1000,
                         ),
                     )

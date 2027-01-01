@@ -28,6 +28,7 @@ data class SubtitleFile(
  * Android's MediaProvider and StorageManagerService):
  *
  * - **Film from a folder the viewer opened** (document uri): every file in it, on every version.
+ * - **Film the app found by itself** (file uri, Android 10 only): every file in its folder.
  * - **Android 10**: MediaStore only tells about videos, sound and pictures. With `requestLegacyExternalStorage` and
  *   the permission to read, the folder itself can be listed, where the unit lets apps see the drive at all. Android
  *   itself does so for SD cards; for USB drives it is up to the unit.

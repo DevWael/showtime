@@ -78,7 +78,7 @@ class Drives(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** How large a drive is and how much of it is used. Asks the drive itself, so it can take for ever. */
     private val space: (StorageVolume) -> Pair<Long, Long> = { context.spaceOn(it) },
-    private val onSystemScan: (finished: Boolean) -> Unit = {},
+    private val onSystemScan: (id: String?, finished: Boolean) -> Unit = { _, _ -> },
 ) {
     private val storage = context.getSystemService(StorageManager::class.java)
     private val usb = context.getSystemService(UsbManager::class.java)
@@ -195,7 +195,7 @@ class Drives(
                 systemScanning += id
             }
         }
-        onSystemScan(finished)
+        onSystemScan(id, finished)
     }
 
     private fun cameBack(id: String) = synchronized(lock) {

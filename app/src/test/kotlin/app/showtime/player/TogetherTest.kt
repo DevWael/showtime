@@ -627,6 +627,21 @@ class TogetherTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun `and so has one that only the app's own walk finds, and its words`() {
+        val films = File(android.os.Environment.getExternalStorageDirectory(), "Films").apply { mkdirs() }
+        // All that means something else in an address.
+        File(films, "Lake #1 50%25?.mkv").writeBytes(data)
+        File(films, "Lake #1 50%25?.en.srt").writeText("1\n00:00:01,000 --> 00:00:39,000\nHello\n")
+        File(films, "Lake #1.srt").writeText("1\n00:00:01,000 --> 00:00:39,000\nNo\n")
+        start(stick = false)
+        everythingBeside("Lake #1 50%25?.mkv", "file:///")
+        back()
+        until("its words are found") { runBlocking { graph.spokenLines.find("hello") }.isNotEmpty() }
+        films.deleteRecursively()
+    }
+
+    @Test
     fun `and so has one from a folder the viewer picked`() {
         withSubtitles(STICK)
         Disk.onlyFolders = true

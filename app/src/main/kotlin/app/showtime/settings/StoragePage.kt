@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import app.showtime.R
 import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.Page
+import app.showtime.core.model.ScanState
 import app.showtime.core.model.Volume
 import app.showtime.core.model.VolumeKind
 import app.showtime.core.nav.AppGraph
@@ -83,7 +84,8 @@ internal fun StoragePage(graph: AppGraph) = Column(Modifier.fillMaxHeight()) {
     val numbered = shown.map { it.copy(mounted = true) }
     // Android shows apps nothing of the rarer kinds of film. Those are only found through a folder that is opened once.
     val folders by graph.library.folders.collectAsState()
-    val canOpen = remember(volumes, folders) {
+    val scan by graph.library.scan.collectAsState()
+    val canOpen = remember(volumes, folders, scan is ScanState.Reading) {
         val opened = folders ?: return@remember emptyList()
         volumes.filter { it.kind != VolumeKind.TABLET && it.id !in opened && graph.library.folderRequest(it.id) != null }.map { it.id }
     }

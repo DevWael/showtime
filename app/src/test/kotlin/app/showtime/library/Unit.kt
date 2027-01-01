@@ -43,11 +43,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Android's own index of media files, as far as the library asks it. */
 class FakeMediaProvider : ContentProvider() {
-    class Row(val volume: String, val folder: String, val name: String, val values: Map<String, Any?> = emptyMap()) {
+    class Row(
+        val volume: String, val folder: String, val name: String, val values: Map<String, Any?> = emptyMap(), putAs: Int? = null,
+    ) {
         val id = nextId++
 
         /** From the ending, by the tables of Android's own source for the version the test runs on. */
-        val kind: Int = name.substringAfterLast('.').lowercase().let {
+        val kind: Int = putAs ?: name.substringAfterLast('.').lowercase().let {
             when {
                 it in video || Build.VERSION.SDK_INT >= 30 && it in videoFrom11 -> VIDEO
                 it == "rm" -> AUDIO
@@ -83,6 +85,12 @@ class FakeMediaProvider : ContentProvider() {
     var deletes = 0
     var asked = 0
 
+    /** So many deletes go wrong. */
+    var failures = 0
+
+    /** Every path an app put in, in order. */
+    val inserted = CopyOnWriteArrayList<String>()
+
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
         val parts = uri.pathSegments
         if (parts.last() == "media_scanner") {
@@ -109,6 +117,7 @@ class FakeMediaProvider : ContentProvider() {
 
     override fun delete(uri: Uri, where: String?, args: Array<String>?): Int {
         deletes++
+        if (failures-- > 0) throw IllegalStateException("database is locked")
         val mayWrite = context!!.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED && !asksAlways
         if (!allowDelete && !mayWrite) throw RecoverableSecurityException(
             SecurityException("no"), "May it?",
@@ -116,7 +125,8 @@ class FakeMediaProvider : ContentProvider() {
         )
         val row = rows.find { it.id == uri.lastPathSegment!!.toLong() } ?: return 0
         // As the real one does: a yes to its question is used up before it gets to the file. The row goes all the same.
-        if (mayWrite && !filesStay) (row.values["_data"] as String?)?.let { File(it).delete() }
+        // Of a row that is no video, sound or picture to it, it leaves the file.
+        if (mayWrite && !filesStay && row.kind != NONE) (row.values["_data"] as String?)?.let { File(it).delete() }
         if (saysNo) return 0
         rows -= row
         return 1
@@ -131,7 +141,17 @@ class FakeMediaProvider : ContentProvider() {
 
     override fun onCreate() = true
     override fun getType(uri: Uri) = "video/mp4"
-    override fun insert(uri: Uri, values: ContentValues?) = null
+
+    /** As Android 10: no path twice, and the kind goes by the address. */
+    override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        val path = values!!.getAsString("_data")
+        inserted += path
+        if (rows.any { it.values["_data"] == path }) return null
+        val volume = uri.pathSegments[0]
+        val row = Row(volume, "", path.substringAfterLast('/'), mapOf("_data" to path, "relative_path" to null), if (uri.pathSegments[1] == "video") VIDEO else NONE)
+        rows += row
+        return android.content.ContentUris.withAppendedId(uri, row.id)
+    }
     override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
 
     companion object {
@@ -246,6 +266,32 @@ class FakeHeads : FileHeads {
     }
 }
 
+/** The files of the drives as an app on Android 10 sees them. They are real, in folders of the test. */
+class FakeFiles : FileWalk() {
+    /** By drive. Any other one is where the system says, and there is nothing there. */
+    val roots = java.util.concurrent.ConcurrentHashMap<String, File>()
+
+    /** Drives whose files an app may delete. Android 10 allows it on the tablet only. */
+    val mayDelete = CopyOnWriteArrayList(listOf(BUILT_IN))
+
+    /** Folders that cannot be read, and ones that are listed in part, by their end. */
+    val refused = CopyOnWriteArrayList<String>()
+    val leftOut = CopyOnWriteArrayList<String>()
+    val added = CopyOnWriteArrayList<String>()
+    val listed = CopyOnWriteArrayList<String>()
+    @Volatile var onList: (String) -> Unit = {}
+
+    override fun root(d: Drive) = roots[d.id] ?: super.root(d)
+    override fun list(folder: File): Array<String>? {
+        listed += folder.path
+        onList(folder.path)
+        if (refused.any { folder.path.endsWith(it) }) return null
+        return super.list(folder)?.let { (it.toList() - leftOut.toSet() + added).toTypedArray() }
+    }
+
+    override fun delete(file: File) = roots.any { (id, root) -> id in mayDelete && file.startsWith(root) } && super.delete(file)
+}
+
 /** A car unit with its own storage, sockets for drives, and the real library on top. */
 class TestUnit(private val patience: Patience = quick) {
     val app: Application = ApplicationProvider.getApplicationContext()
@@ -255,6 +301,7 @@ class TestUnit(private val patience: Patience = quick) {
     val readers = FakeReaders()
     val heads = FakeHeads()
     val files = OpenFiles()
+    val own = FakeFiles()
     val db = Room.inMemoryDatabaseBuilder(app, ShowtimeDatabase::class.java).build()
     var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val storage = shadowOf(app.getSystemService(StorageManager::class.java))
@@ -277,7 +324,7 @@ class TestUnit(private val patience: Patience = quick) {
     var store = RoomVideoStore(db.videos(), hidden = hidden.all)
     private fun newLibrary() = RealLibrary(
         app, scope, db, store, files, readers, patience, heads, now = { System.nanoTime() / 1_000_000 + later },
-        hidden = hidden,
+        hidden = hidden, fileWalker = own,
     )
 
     var library = newLibrary()

@@ -342,6 +342,16 @@ class SettingsActions : PageActions() {
         gone(more)
     }
 
+    @Test fun theRowWaitsForTheSearchThatTellsWhetherAFolderHelps() {
+        graph.library.scan.value = app.showtime.core.model.ScanState.Reading(0, null, Samples.USB)
+        page(SettingsPage.STORAGE)
+        gone(more)
+        graph.library.folderPicker = Intent("pick")
+        graph.library.scan.value = app.showtime.core.model.ScanState.Done
+        compose.waitForIdle()
+        compose.onNodeWithText(more).assertExists()
+    }
+
     @Test fun theTabletHasNoSuchRow() {
         graph.library.volumes.value = listOf(Samples.tablet)
         folders()

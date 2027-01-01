@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
 import app.showtime.core.model.FolderAnswer
+import app.showtime.core.model.ScanState
 import app.showtime.core.model.SortOrder
 import app.showtime.core.model.Video
 import app.showtime.core.model.VideoAccess
@@ -319,7 +320,9 @@ internal fun rememberFolderPicker(graph: AppGraph, volumeId: String?, onAnswer: 
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { take(it.data?.data) }
     val volumes by graph.library.volumes.collectAsStateWithLifecycle()
-    val request = remember(volumeId, volumes) { volumeId?.let(graph.library::folderRequest) } ?: return null
+    val scan by graph.library.scan.collectAsStateWithLifecycle()
+    // Only after a search is it known whether a folder is of any use.
+    val request = remember(volumeId, volumes, scan is ScanState.Reading) { volumeId?.let(graph.library::folderRequest) } ?: return null
     return {
         try {
             launcher.launch(request)

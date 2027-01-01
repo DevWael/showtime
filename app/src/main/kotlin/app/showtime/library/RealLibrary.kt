@@ -3,6 +3,7 @@ package app.showtime.library
 import android.Manifest
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -95,7 +96,8 @@ data class Patience(
 /**
  * The drives, what is on them, and the search for videos.
  *
- * Android's index is read where there is one; a drive it leaves out is read through a folder the viewer opens once.
+ * Android's index is read where there is one; a drive it leaves out is read through a folder the viewer opens once. On
+ * Android 10 the app goes through the files itself as well, and adds what the index does not have.
  * One scan runs at a time. Whatever changes meanwhile leads to one more.
  */
 class RealLibrary(
@@ -111,13 +113,19 @@ class RealLibrary(
     /** Films a scan did not find, or that Android does not let us see. They keep their row. */
     private val hidden: HiddenFilms,
     private val onLeaving: (String) -> Unit = {},
+    private val fileWalker: FileWalk = FileWalk(),
 ) : LibraryRepository {
     private val resolver: ContentResolver = context.contentResolver
     private val index = SystemIndex(resolver)
     private val walker = FolderWalk(resolver)
     private val dao = database.volumes()
     private val notes = context.libraryNotes
-    private val drives = Drives(context, scope, now, onLeaving = ::left) { finished -> if (finished) ask() }
+    private val drives = Drives(context, scope, now, onLeaving = ::left) { id, finished ->
+        if (finished) {
+            if (id == null) walkAgain() else due += id
+            ask()
+        }
+    }
 
     /** The store leaves out what [hidden] says. */
     override fun videos(volumeId: String?): Flow<List<Video>> = store.observe(volumeId)
@@ -140,6 +148,23 @@ class RealLibrary(
     private val unreadable = ConcurrentHashMap.newKeySet<String>()
     private val closed = ConcurrentHashMap.newKeySet<String>()
     private val readBefore = ConcurrentHashMap.newKeySet<String>()
+
+    /** What the last walk through a drive found, films or not. [since]: for this stay of the drive. [known]: the films from before. */
+    private class Look(val since: Long, val walk: Walk, val videos: List<FoundVideo>, val known: Set<String>) {
+        val paths = videos.mapTo(HashSet()) { it.path }
+    }
+
+    // Android 10 only.
+    private val looks = ConcurrentHashMap<String, Look>()
+
+    /** Drives to walk through again. A walk takes long on a slow drive, and Android's index changes all the time. */
+    private val due = ConcurrentHashMap.newKeySet<String>()
+
+    /** Whether the app can list a drive's files itself. */
+    private val listable = ConcurrentHashMap<String, Boolean>()
+
+    /** By drive and path: deleted after the last walk began, which can still have them. */
+    private val erased = ConcurrentHashMap.newKeySet<String>()
 
     /** Android was told to ask whether these may be deleted. */
     private val consented = ConcurrentHashMap<Long, Target>()
@@ -206,6 +231,8 @@ class RealLibrary(
         // Back in, they get another chance: perhaps it was the drive.
         unreadable.removeAll { it.startsWith("$volumeId/") }
         readBefore -= volumeId
+        looks -= volumeId
+        due -= volumeId
         onLeaving(volumeId)
     }
 
@@ -226,6 +253,7 @@ class RealLibrary(
         } catch (_: RuntimeException) {
             // No media provider on this unit.
         }
+        walkAgain()
         ask()
     }
 
@@ -241,8 +269,13 @@ class RealLibrary(
         }
         if (access.value != before) {
             aloud = true
+            walkAgain()
             ask()
         }
+    }
+
+    private fun walkAgain() {
+        due += ids()
     }
 
     private fun ask(): Long {
@@ -255,6 +288,7 @@ class RealLibrary(
     override suspend fun rescan() {
         drives.refresh()
         aloud = true
+        walkAgain()
         val mine = ask()
         answered.first { it >= mine }
     }
@@ -341,7 +375,10 @@ class RealLibrary(
      * Finds what is on a drive: in Android's index, and in the folder the viewer opened when there is one. A film that
      * either of them has is there.
      */
-    private suspend fun listDrive(d: Drive, allowed: VideoAccess, folder: PickedFolder?, count: Count, wait: Boolean): Outcome {
+    private suspend fun listDrive(d: Drive, allowed: VideoAccess, picked: PickedFolder?, count: Count, wait: Boolean): Outcome {
+        // All of the drive, so a folder on it adds nothing.
+        val root = rootToRead(d, allowed)
+        val folder = picked.takeIf { root == null }
         if (allowed == VideoAccess.NONE && folder == null) return Outcome.FINE
         count.show(d.id, null)
         val waited = !wait || waitForSystem(d, count)
@@ -349,10 +386,10 @@ class RealLibrary(
         // Only what was held before this look. It can show a film that a delete takes off the list right after.
         val held = undeleted.values.filter { it.volumeId == d.id }
         val listing = if (allowed == VideoAccess.NONE) null else index.videos(d.id)
-        val listed = listing?.videos
+        val listed = listing?.videos?.filterNot { isErased(d, root, it) }
         val known = known(d.id)
         val systemRead = d.id == BUILT_IN || drives.systemHasRead(d.id) || index.knowsAnyFile(d.id)
-        if (folder == null) {
+        if (folder == null && root == null) {
             // Films that came from a folder say nothing about the index. Their folder was taken back.
             val neverListed = known.values.all { it.fromFolder }
             if (listed.isNullOrEmpty() && !systemRead) closed += d.id else closed -= d.id
@@ -377,7 +414,14 @@ class RealLibrary(
         save(d.id, rows)
         val settled = !busyBefore && !systemIsReading(d)
         val paths = HashSet(rows.paths)
-        val walk = folder?.let { readFolder(d, it, known, paths, listed.orEmpty().mapTo(HashSet()) { v -> v.path }, ::isFilm, count) }
+        val inIndex = listed.orEmpty().mapTo(HashSet()) { it.path }
+        suspend fun add(whole: Boolean, walk: suspend (suspend (List<FoundVideo>) -> Unit) -> Walk) =
+            readFolder(d, root, whole, known, paths, inIndex, ::isFilm, count, walk)
+        val walk = when {
+            root != null -> add(whole = true) { onVideos -> look(d, root, known, inIndex, onVideos) }
+            folder != null -> add(whole = folder.path.isEmpty()) { onVideos -> walker.walk(folder, onVideos) }
+            else -> null
+        }
         for (u in held) if (u.path in paths) undeleted.remove("${u.volumeId}/${u.path}", u)
         doubtful[d.id] = unsure.distinctBy { it.path }
         if (unsure.isNotEmpty()) closed -= d.id
@@ -387,17 +431,18 @@ class RealLibrary(
         val absent = known.values.filter {
             it.path !in paths && it.path !in perhaps &&
                 // Not among the videos, and the other files could not be asked for.
-                (listing == null || listing.whole || it.fromFolder || "/video/" in it.uri) && !isHeld(it)
+                (listing == null || listing.whole || it.fromFolder || it.fromFile || "/video/" in it.uri) && !isHeld(it)
         }
         hidden.keepOnly(d.id, known.keys)
-        account(d, allowed, folder, walk, listed, settled, absent)
+        account(d, allowed, folder, root, walk, listed, settled, absent)
         hidden.save()
         return Outcome.FINE
     }
 
     /** What to make of films that were not found this time. */
     private suspend fun account(
-        d: Drive, allowed: VideoAccess, folder: PickedFolder?, walk: Walk?, listed: List<FoundVideo>?, settled: Boolean, absent: List<VideoView>,
+        d: Drive, allowed: VideoAccess, folder: PickedFolder?, root: File?, walk: Walk?, listed: List<FoundVideo>?, settled: Boolean,
+        absent: List<VideoView>,
     ) {
         // Too soon after the drive came in, the index can still be filling. Look once more when it is not.
         val quiet = drives.systemHasRead(d.id) || now() - d.since >= patience.trustMs
@@ -412,13 +457,18 @@ class RealLibrary(
 
         val gone = ArrayList<VideoView>()
         val away = ArrayList<VideoView>()
-        val (inFolder, elsewhere) = absent.partition { folder?.holds(it.path) == true }
+        // The app's own walk is one through all of the drive. Without it nothing is said of films only that one knows.
+        val (inFolder, outside) = absent.partition { folder?.holds(it.path) ?: (it.fromFile || root != null && folderSpeaks) }
+        val elsewhere = outside.filterNot { it.fromFile }
         when {
-            folderSpeaks -> gone += inFolder
-            walk != null && walk.complete && walker.isThere(folder!!) && isStillEmpty(d, folder) -> away += inFolder
+            folderSpeaks -> gone += if (root == null) inFolder else inFolder.filter { isGone(d, root, it.path) }
+            walk != null && walk.complete && (root?.isDirectory ?: walker.isThere(folder!!)) &&
+                isStillEmpty(d, root?.path ?: folder!!.tree.toString()) -> away += inFolder
         }
+        // On a drive that has just gone no file is there.
+        if (root != null && folderSpeaks && !fileWalker.hasAnything(root)) return
         // Films of a folder we may no longer look into. The index need not know them.
-        val (cutOff, indexed) = elsewhere.partition { it.fromFolder }
+        val (cutOff, indexed) = elsewhere.partition { it.fromFolder || it.uri.startsWith(FILE) }
         if (indexSpeaks || folderSpeaks || indexIsEmpty) away += cutOff
         if (indexIsEmpty) away += indexed
         if (indexSpeaks && allowed == VideoAccess.ALL) gone += indexed
@@ -440,8 +490,8 @@ class RealLibrary(
     private val emptySince = ConcurrentHashMap<String, Pair<String, Long>>()
 
     /** Whether the folder was empty before, a while ago, since the drive came in. */
-    private fun isStillEmpty(d: Drive, folder: PickedFolder): Boolean {
-        val look = "${d.since} ${folder.tree}"
+    private fun isStillEmpty(d: Drive, folder: String): Boolean {
+        val look = "${d.since} $folder"
         val first = emptySince[d.id]?.takeIf { it.first == look }?.second ?: now().also { emptySince[d.id] = look to it }
         val left = patience.emptyMs - (now() - first)
         if (left > 0) lookAgainIn(left)
@@ -486,31 +536,84 @@ class RealLibrary(
         }
     }
 
-    /** Adds to [paths] what the folder has. What the index has of it already is known better from there. */
+    // ---- Android 10: the app's own walk
+
+    /** The folder a drive begins with, when the app can look into it. */
+    private fun rootToRead(d: Drive, allowed: VideoAccess): File? {
+        if (Build.VERSION.SDK_INT != 29 || allowed != VideoAccess.ALL) return null
+        val root = fileWalker.root(d)?.takeIf { fileWalker.list(it) != null }
+        // Once it could, a failure is the drive's and not the unit's way.
+        if (root != null) listable[d.id] = true else listable.putIfAbsent(d.id, false)
+        return root
+    }
+
+    /** What is on the drive: from a walk, or from the last one when nothing calls for a new one. */
+    private suspend fun look(
+        d: Drive, root: File, known: Map<String, VideoView>, listed: Set<String>, onVideos: suspend (List<FoundVideo>) -> Unit,
+    ): Walk {
+        val last = looks[d.id]?.takeIf { it.since == d.since && d.id !in due }
+        // A film that came after the walk and left the index again, with its file still there.
+        val missed = last != null && known.values.any {
+            it.path !in last.known && it.path !in last.paths && it.path !in listed && !hidden.isHidden(d.id, it.path) &&
+                File(root, it.path).isThere() == true
+        }
+        if (last != null && !missed) {
+            // One that leaves the index has often been deleted.
+            onVideos(last.videos.filter { it.path in listed || known[it.path]?.uri == it.uri || File(root, it.path).isThere() != false })
+            return last.walk
+        }
+        looks -= d.id
+        due -= d.id
+        erased.removeIf { it.startsWith("${d.id}/") }
+        val videos = ArrayList<FoundVideo>()
+        val walk = fileWalker.walk(root) {
+            videos += it
+            onVideos(it)
+        }
+        currentCoroutineContext().ensureActive()
+        looks[d.id] = Look(d.since, walk, videos, known.keys)
+        return walk
+    }
+
+    private fun isErased(d: Drive, root: File?, v: FoundVideo) =
+        root != null && "${d.id}/${v.path}" in erased && File(root, v.path).isThere() != true
+
+    /** A complete walk did not find this film. A folder can be listed in part, without an error, so the file is asked too. */
+    private fun isGone(d: Drive, root: File, path: String): Boolean = when (File(root, path).isThere()) {
+        false -> true
+        null -> false
+        // Found, and no film any more. Or left out on purpose.
+        true -> looks[d.id]?.paths?.contains(path) == true || fileWalker.passesBy(root, path)
+    }
+
+    /**
+     * Adds to [paths] what the [walk] finds. What the index has of it already is known better from there.
+     * [wholeDrive]: it goes through all of it, not only a folder.
+     */
     private suspend fun readFolder(
-        d: Drive, folder: PickedFolder, known: Map<String, VideoView>, paths: MutableSet<String>, listed: Set<String>,
-        isFilm: (FoundVideo) -> Boolean, count: Count,
+        d: Drive, root: File?, wholeDrive: Boolean, known: Map<String, VideoView>, paths: MutableSet<String>, listed: Set<String>,
+        isFilm: (FoundVideo) -> Boolean, count: Count, walk: suspend (suspend (List<FoundVideo>) -> Unit) -> Walk,
     ): Walk {
         count.show(d.id, null, paths.size)
         val batch = ArrayList<FoundVideo>()
         suspend fun write() {
-            val rows = merge(d, batch, known)
+            val rows = merge(d, batch.filterNot { isErased(d, root, it) }, known)
             save(d.id, rows)
             paths += rows.paths
             batch.clear()
             count.show(d.id, null, paths.size)
         }
-        val walk = walker.walk(folder) { videos ->
+        val result = walk { videos ->
             batch += videos.filter { it.path !in paths && it.path !in listed && isFilm(it) }
             // The first ones at once, so there is something to look at.
             if (batch.size >= 40 || paths.size < 12) write()
         }
         write()
         // Only who has seen the whole drive can say what is on it.
-        val whole = walk.complete && folder.path.isEmpty()
-        if (whole) seen[d.id] = walk.files else seen -= d.id
+        val whole = result.complete && wholeDrive
+        if (whole) seen[d.id] = result.files else seen -= d.id
         if (whole || paths.isNotEmpty()) closed -= d.id else closed += d.id
-        return walk
+        return result
     }
 
     private suspend fun known(volumeId: String): Map<String, VideoView> =
@@ -643,6 +746,8 @@ class RealLibrary(
 
     override fun folderRequest(volumeId: String): Intent? {
         if (volumeId == BUILT_IN) return null
+        // Android 10: a folder is only of use where the app cannot read the drive itself.
+        if (Build.VERSION.SDK_INT == 29 && access.value == VideoAccess.ALL && listable[volumeId] != false) return null
         val drive = drives.mounted.value.orEmpty().find { it.id == volumeId } ?: return null
         return drive.storage.createOpenDocumentTreeIntent().takeIf { context.hasPicker(it) }
     }
@@ -737,18 +842,19 @@ class RealLibrary(
         }
         when (result) {
             DeleteResult.Deleted -> {
+                erased += "${film.volumeId}/${film.path}"
                 store.remove(id)
                 hidden.seen(film.volumeId, listOf(film.path))
                 letGo(film)
-                // Else the next scan brings it back.
-                if (said != DeleteResult.Deleted && !film.fromFolder) target.file?.let { listAgain(it) }
+                // Else the next scan brings it back. Of a file the index can have a row that nobody sees.
+                if (film.fromFile || said != DeleteResult.Deleted && !film.fromFolder) target.file?.let { listAgain(it) }
                 drives.refresh()
             }
             DeleteResult.Failed -> if (target.file?.isThere() == true) {
                 holdOn(film, target)
                 // A scan can have been quicker.
                 if (target.listed) hidden.seen(film.volumeId, listOf(film.path))
-                if (!film.fromFolder && exists(film.uri.toUri()) == false) listAgain(target.file)
+                if (film.fromFile || !film.fromFolder && exists(film.uri.toUri()) == false) listAgain(target.file)
             }
             // Still held: from 30 on Android deletes before it tells us.
             is DeleteResult.NeedsConsent -> Unit
@@ -764,6 +870,7 @@ class RealLibrary(
     }
 
     private fun fileOf(film: VideoView): File? {
+        if (film.fromFile) return film.uri.toUri().path?.let(::File)
         val listed = if (film.fromFolder) null else try {
             resolver.query(film.uri.toUri(), arrayOf(MediaStore.Video.Media.DATA), null, null, null)
                 ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
@@ -772,7 +879,7 @@ class RealLibrary(
         }
         // Dropped from Android's list by the last try, its place is known from then.
         return listed ?: undeleted["${film.volumeId}/${film.path}"]?.file
-            ?: drives.mounted.value.orEmpty().find { it.id == film.volumeId }?.storage?.root()?.let { File(it, film.path) }
+            ?: drives.mounted.value.orEmpty().find { it.id == film.volumeId }?.let(fileWalker::root)?.let { File(it, film.path) }
     }
 
     /** What Android says of a delete is not always so. Null, "nothing at that address", stays unless the file is gone. */
@@ -808,7 +915,11 @@ class RealLibrary(
 
     /** Null when there is nothing at that address, which does not say that the film is gone. */
     private fun tryDelete(film: VideoView, uri: Uri, target: Target, agreed: Boolean): DeleteResult? = try {
-        if (uri.authority == DRIVES_AUTHORITY) deleteDocument(uri) else deleteIndexed(film.id, uri, target, agreed)
+        when {
+            uri.scheme == ContentResolver.SCHEME_FILE -> deleteFile(film.volumeId, File(uri.path.orEmpty()))
+            uri.authority == DRIVES_AUTHORITY -> deleteDocument(uri)
+            else -> deleteIndexed(film.id, uri, target, agreed)
+        }
     } catch (_: RuntimeException) {
         DeleteResult.Failed
     }
@@ -829,10 +940,12 @@ class RealLibrary(
         val folder = usableFolders()[film.volumeId]?.takeIf { it.holds(film.path) }
         val wasRead = when {
             folder != null -> walker.hasAnything(folder)
+            film.fromFile -> fileWalker.root(drive)?.let(fileWalker::hasAnything) == true
             access.value == VideoAccess.ALL && !film.fromFolder -> !listed.isNullOrEmpty() && !systemIsReading(drive)
             else -> false
         }
         if (!wasRead || !drives.isInNow(film.volumeId)) return DeleteResult.Failed
+        erased += "${film.volumeId}/${film.path}"
         hidden.hide(film.volumeId, listOf(film.path))
         return DeleteResult.NotThere
     }
@@ -844,6 +957,52 @@ class RealLibrary(
             return null
         }
         return if (done) DeleteResult.Deleted else DeleteResult.Failed
+    }
+
+    private fun mayWrite() =
+        context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    /** Android 10: a film its index does not show. */
+    private fun deleteFile(volumeId: String, file: File): DeleteResult? = when (file.isThere()) {
+        null -> DeleteResult.Failed
+        false -> null
+        true -> when {
+            !mayWrite() -> DeleteResult.NeedsPermission
+            fileWalker.delete(file) || deleteAsVideo(volumeId, file) -> DeleteResult.Deleted
+            else -> DeleteResult.Failed
+        }
+    }
+
+    /**
+     * On SD cards and USB drives Android 10 lets no app delete a file, but it does so itself when a video leaves its
+     * index. So the file is put there as a video, and taken out again.
+     */
+    private fun deleteAsVideo(volumeId: String, file: File): Boolean {
+        val videos = MediaStore.Video.Media.getContentUri(volumeId)
+        fun addRow(path: String): Uri? = try {
+            resolver.insert(
+                videos,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DATA, path)
+                    // Android goes by this and not by the ending. As anything but a video the file would stay.
+                    put(MediaStore.MediaColumns.MIME_TYPE, "video/mpeg")
+                },
+            )
+        } catch (_: RuntimeException) {
+            null
+        }
+        // Each path can be there once. Of some kinds (vob, divx) Android keeps a row it shows nobody; then the same place
+        // written in another way will do.
+        val row = addRow(file.path) ?: addRow("${file.parent}/./${file.name}") ?: return false
+        // A second time if need be: our row must not stay.
+        repeat(2) {
+            try {
+                if (resolver.delete(row, null, null) > 0) return true
+            } catch (_: RuntimeException) {
+                // As above.
+            }
+        }
+        return false
     }
 
     private fun deleteIndexed(id: Long, uri: Uri, target: Target, agreed: Boolean): DeleteResult? {
@@ -858,9 +1017,7 @@ class RealLibrary(
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
         }
         // Without it Android 10 asks for each file, and after a yes drops the film from its list and leaves the file.
-        if (context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            return DeleteResult.NeedsPermission
-        }
+        if (!mayWrite()) return DeleteResult.NeedsPermission
         return try {
             if (resolver.delete(uri, null, null) > 0) DeleteResult.Deleted else DeleteResult.Failed
         } catch (e: RecoverableSecurityException) {
@@ -884,6 +1041,8 @@ class RealLibrary(
     }
 }
 
+private const val FILE = "file:"
+
 /** Null when it cannot be told, as on a drive with read errors. */
 private fun File.isThere(): Boolean? = try {
     Files.readAttributes(toPath(), BasicFileAttributes::class.java)
@@ -897,6 +1056,9 @@ private fun File.isThere(): Boolean? = try {
 }
 
 private val VideoView.fromFolder get() = uri.startsWith("content://$DRIVES_AUTHORITY/")
+
+/** Found by the app's own walk, which there is on Android 10 only. */
+private val VideoView.fromFile get() = Build.VERSION.SDK_INT == 29 && uri.startsWith(FILE)
 private fun FoundVideo.stamp(volumeId: String) = "$volumeId/$path/$sizeBytes/$modifiedAt"
 private val VideoView.stamp get() = "$volumeId/$path/$sizeBytes/$modifiedAt"
 
