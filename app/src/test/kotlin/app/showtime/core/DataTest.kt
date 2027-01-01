@@ -195,6 +195,26 @@ class DatabaseTest {
     }
 
     @Test
+    fun aFilmRemovedInTheMeantimeIsGone() = runBlocking {
+        val (a, b) = listOf(id("a"), id("b"))
+        queue.add(a)
+        queue.add(b)
+        val taken = queue.remove(db.queue().rows().first().entryId)!!
+        store.remove(a)
+        assertFalse(queue.putBack(taken))
+        assertTrue(queue.add(a).gone)
+        assertTrue(queue.addAt(a, 0).gone)
+        assertEquals(listOf("b"), titles())
+        queue.replaceAll(listOf(a, id("c"), b))
+        assertEquals(listOf("c", "b"), titles())
+
+        val last = queue.remove(db.queue().rows().last().entryId)!!
+        assertTrue(queue.putBack(last))
+        assertFalse(queue.add(b).gone)
+        assertEquals(listOf("c", "b", "b"), titles())
+    }
+
+    @Test
     fun takeNextPassesOverAMissingDrive() = runBlocking {
         queue.replaceAll(listOf(id("a"), id("d"), id("b")))
         db.volumes().setMounted(listOf("sd"))

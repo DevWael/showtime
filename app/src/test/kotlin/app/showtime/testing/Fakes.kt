@@ -2,6 +2,7 @@ package app.showtime.testing
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
 import app.showtime.core.data.ShowtimeDatabase
@@ -16,6 +17,7 @@ import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.nextPlayable
 import app.showtime.core.device.Ejector
+import app.showtime.core.device.LevelBefore
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.device.SeatAudio
 import app.showtime.core.device.VoiceEffects
@@ -33,6 +35,7 @@ import app.showtime.core.model.Video
 import app.showtime.core.model.VoiceState
 import app.showtime.core.model.Volume
 import app.showtime.core.nav.AppGraph
+import app.showtime.core.nav.FeatureModule
 import app.showtime.core.nav.Modules
 import app.showtime.core.nav.StackNavigator
 import app.showtime.core.ui.FilmBounds
@@ -92,7 +95,7 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
     override suspend fun add(videoId: Long) = addAt(videoId, Int.MAX_VALUE)
     override suspend fun addAt(videoId: Long, index: Int): AddedToQueue {
         val at = index.coerceIn(0, entries.value.size)
-        val entry = QueueEntry(nextId++, film(videoId))
+        val entry = QueueEntry(nextId++, film(videoId) ?: return AddedToQueue.GONE)
         edit { it.add(at, entry) }
         return AddedToQueue(entry.entryId, at)
     }
@@ -105,8 +108,13 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
         return TakenOff(entry.entryId, entry.video.id, at)
     }
 
-    override suspend fun putBack(taken: TakenOff) =
-        edit { it.add(taken.index.coerceIn(0, it.size), QueueEntry(taken.entryId, film(taken.videoId))) }
+    override suspend fun putBack(taken: TakenOff): Boolean {
+        val film = film(taken.videoId) ?: return false
+        if (entries.value.none { it.entryId == taken.entryId }) {
+            edit { it.add(taken.index.coerceIn(0, it.size), QueueEntry(taken.entryId, film)) }
+        }
+        return true
+    }
 
     override suspend fun move(entryId: Long, toIndex: Int) = edit { list ->
         val from = list.indexOfFirst { it.entryId == entryId }
@@ -114,7 +122,7 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
     }
 
     override suspend fun replaceAll(videoIds: List<Long>) {
-        entries.value = videoIds.map { QueueEntry(nextId++, film(it)) }
+        entries.value = videoIds.mapNotNull { id -> film(id)?.let { QueueEntry(nextId++, it) } }
     }
 
     override suspend fun clear() {
@@ -123,7 +131,7 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
 
     override suspend fun takeNext() = entries.value.nextPlayable?.also { next -> edit { it.remove(next) } }
 
-    private fun film(id: Long) = films.first { it.id == id }
+    private fun film(id: Long) = films.find { it.id == id }
     private fun edit(f: (MutableList<QueueEntry>) -> Unit) = entries.update { it.toMutableList().also(f) }
 }
 
@@ -135,16 +143,23 @@ class FakeRecentSearches(start: List<String> = listOf("franck", "sintel", "lake 
     }
 }
 
-class FakeVolumeControl(start: Int = 45, override val supported: Boolean = true) : VolumeControl {
+class FakeVolumeControl(
+    start: Int = 45,
+    override val supported: Boolean = true,
+    now: () -> Long = SystemClock::uptimeMillis,
+) : VolumeControl {
+    private val before = LevelBefore(now)
     override val level = MutableStateFlow(start)
     override val muted = MutableStateFlow(false)
     override fun set(level: Int) {
+        before.changing(this.level.value)
         this.level.value = level
-        if (level > 0) muted.value = false
+        muted.value = level == 0
     }
 
     override fun setMuted(muted: Boolean) {
         this.muted.value = muted
+        if (!muted && level.value == 0) level.value = before.orDefault()
     }
 
     override fun refresh() = Unit
@@ -246,10 +261,13 @@ class FakeAppGraph(override val context: Context) : AppGraph {
     override var seatAudio = FakeSeatAudio()
     override var ejector = FakeEjector()
     override var library = FakeLibrary(videos)
-    override var thumbnails = FakeThumbnails()
+    override var thumbnails: Thumbnails = FakeThumbnails()
     override var player = FakePlayerSession()
     override var voiceEffects = FakeVoiceEffects()
     override var spokenLines = FakeSpokenLines()
     override var voice = FakeVoiceInput()
-    override val modules by lazy { Modules(this) }
+
+    /** Put a module in here to have it asked like the real ones. */
+    var moreModules = emptyList<FeatureModule>()
+    override val modules by lazy { Modules(this, moreModules) }
 }

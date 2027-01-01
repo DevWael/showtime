@@ -71,14 +71,15 @@ interface AppGraph {
 }
 
 /** One per feature folder. */
-class Modules(graph: AppGraph) {
+/** [more] is for tests. */
+class Modules(graph: AppGraph, more: List<FeatureModule> = emptyList()) {
     val library = LibraryModule(graph)
     val player = PlayerModule(graph)
     val queue = QueueModule(graph)
     val search = SearchModule(graph)
     val settings = SettingsModule(graph)
     val voice = VoiceModule(graph)
-    val all: List<FeatureModule> = listOf(library, player, queue, search, settings, voice)
+    val all: List<FeatureModule> = listOf(library, player, queue, search, settings, voice) + more
 }
 
 class RealAppGraph(override val context: Context) : AppGraph {
