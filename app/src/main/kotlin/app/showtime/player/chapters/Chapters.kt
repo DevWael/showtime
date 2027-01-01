@@ -30,7 +30,7 @@ data class Chapters(val list: List<Chapter>, val durationMs: Long) {
 
         /** "Chapter 4", "04" and "00:05:38.000" say no more than the number in front of them. */
         private val NO_NAME = Regex(
-            "(chapter|chapitre|kapitel|cap[ií]tulo|capitolo|ch\\.?)?\\s*[#№]?\\s*\\d+|\\d+:\\d+(:\\d+)?([.,]\\d+)?",
+            "(chapter|chapitre|kapitel|cap[ií]tulo|capitolo|ch\\.?)?\\s*[#№]?\\s*\\d{1,3}|\\d+:\\d+(:\\d+)?([.,]\\d+)?",
             RegexOption.IGNORE_CASE,
         )
 

@@ -18,8 +18,7 @@ import kotlin.concurrent.withLock
  * Opens films, and knows which are still open: the player closes a file a moment after it was told to, and until then a
  * drive cannot be taken out.
  */
-class OpenFiles(context: Context) : DataSource.Factory {
-    private val usual: DataSource.Factory = DefaultDataSource.Factory(context)
+class OpenFiles(context: Context, private val usual: DataSource.Factory = DefaultDataSource.Factory(context)) : DataSource.Factory {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var open = 0
