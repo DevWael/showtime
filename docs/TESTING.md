@@ -216,7 +216,6 @@ That was all. Thank you.
 
 - **Never run on a real unit before.** Anything can look or work differently from what we expect. That is why you are testing.
 - **Without VLC in your version, these films do not play:** `.wmv`, `.asf`, `.rm`, `.rmvb`, `.ogv`, `.ogm` and `.m2v`. Nor do many `.mts` and `.m2ts` files straight from a camcorder or Blu-ray disc, very old `.mpg` files from a Video CD, and some very old `.flv` and `.avi` files. The app should say so. **With VLC** they are meant to play. Subtitles inside them are left out.
-- **Some of them may not be listed.** Android 10 does not tell apps about `.wmv`, `.asf`, `.avi` and `.rm` films. Showtime asks you to choose a folder when it finds no films on a drive, and then it can see them. So put film F on a drive of its own if it stays away.
 - **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play the only sound in a film and your version has no VLC, the app says the whole film will not play. Some old films may play without sound.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
