@@ -20,6 +20,11 @@ sealed interface Problem {
 
     /** Something outside the film: another app took the decoder, or the sound output changed. Try once more. */
     data object Passing : Problem
+    /**
+     * The unit would not start its decoder. That may be for good, or only because a reversing camera has it. Try once more
+     * a little later, and then it is [reason].
+     */
+    data class Taken(val reason: CantPlayReason) : Problem
     data class Hopeless(val reason: CantPlayReason) : Problem
 }
 
@@ -49,7 +54,7 @@ fun problemOf(error: PlaybackException, film: Video, head: ByteArray? = null): P
 
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
     PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-    -> Problem.Hopeless(if (error.tooMuchForTheUnit(film)) CantPlayReason.TOO_LARGE else CantPlayReason.UNKNOWN_KIND)
+    -> Problem.Taken(if (error.tooMuchForTheUnit(film)) CantPlayReason.TOO_LARGE else CantPlayReason.UNKNOWN_KIND)
 
     // It did start, so the unit knows the kind: either it is too much for it, or the file is broken here.
     PlaybackException.ERROR_CODE_DECODING_FAILED ->

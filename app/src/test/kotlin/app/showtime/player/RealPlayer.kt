@@ -13,6 +13,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
@@ -31,6 +32,7 @@ import app.showtime.player.sound.Effect
 import app.showtime.player.sound.Effects
 import app.showtime.player.sound.FilmSound
 import app.showtime.player.subtitles.CueRenderer
+import app.showtime.player.subtitles.CueStore
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeVideoStore
@@ -39,6 +41,7 @@ import app.showtime.core.model.QueueEntry
 import java.io.File
 import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.update
 import org.robolectric.Shadows.shadowOf
@@ -57,13 +60,28 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
 
     /** Kinds of film the unit has no decoder for. */
     var unsupported = emptySet<String>()
+
+    /** The next moment of playing fails with this, once. */
+    @Volatile var fault: Int? = null
+
+    /** Lines of the subtitle inside the film, as the session keeps them. */
+    lateinit var inside: CueStore
     private val players = Players { context, files, inside ->
+        this.inside = inside
         val renderers = RenderersFactory { handler, video, audio, _, _ ->
             val clock = Clock.DEFAULT.createHandler(handler.looper, null)
             fun can(format: Format, usual: Int) =
                 if (format.sampleMimeType in unsupported) RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE) else usual
             arrayOf<Renderer>(
                 object : FakeVideoRenderer(clock, video) {
+                    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+                        fault?.let {
+                            fault = null
+                            throw ExoPlaybackException.createForRenderer(IllegalStateException(), name, 0, null, C.FORMAT_HANDLED, null, false, it)
+                        }
+                        super.render(positionUs, elapsedRealtimeUs)
+                    }
+
                     override fun supportsFormat(format: Format) = can(format, super.supportsFormat(format))
                 },
                 object : FakeAudioRenderer(clock, audio) {
@@ -130,8 +148,21 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     /** The drive the films are on. Pull it out with [out]. */
     class Drive(context: Context) : DataSource.Factory {
         private val usual = DefaultDataSource.Factory(context)
+        private fun takes(ms: Long) {
+            val until = System.nanoTime() + ms * 1_000_000
+            while (System.nanoTime() < until) Thread.onSpinWait()
+        }
 
         @Volatile var out = false
+
+        /** What was read from it so far. */
+        val bytes = AtomicLong()
+
+        /** How long one read takes, whatever anybody wants meanwhile. */
+        @Volatile var readMs = 0L
+
+        /** Android no longer lets us read there. */
+        @Volatile var forbidden = false
 
         /** Reading never comes back. */
         @Volatile var stuck = false
@@ -143,6 +174,7 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
             return object : DataSource by source {
                 override fun open(dataSpec: DataSpec): Long {
                     if (out) throw IOException("No drive")
+                    if (forbidden) throw SecurityException("Not allowed")
                     return source.open(dataSpec)
                 }
 
@@ -153,13 +185,13 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
                     } catch (_: InterruptedException) {
                         throw java.io.InterruptedIOException()
                     }
-                    return source.read(buffer, offset, length)
+                    takes(readMs)
+                    return source.read(buffer, offset, length).also { if (it > 0) bytes.addAndGet(it.toLong()) }
                 }
 
                 override fun close() {
                     // The player interrupts this thread, which a slow drive does not care about.
-                    val until = System.nanoTime() + closeMs * 1_000_000
-                    while (System.nanoTime() < until) Thread.onSpinWait()
+                    takes(closeMs)
                     source.close()
                 }
 

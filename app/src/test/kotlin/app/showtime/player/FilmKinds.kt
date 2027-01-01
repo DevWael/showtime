@@ -73,7 +73,7 @@ object FilmKinds {
     }
 
     /** [video] and [sound] are the numbers a ts names its streams by. Null leaves one out. [time] stamps the packets, as cameras do. */
-    fun ts(lengthMs: Long, video: Int? = 0x02, sound: Int? = 0x81, silentTrack: Boolean = false, time: Boolean = false): ByteArray {
+    fun ts(lengthMs: Long, video: Int? = 0x02, sound: Int? = 0x81, silentTrack: Boolean = false, time: Boolean = false, clock: Boolean = true): ByteArray {
         val out = ByteArrayOutputStream()
         val counters = HashMap<Int, Int>()
         var packets = 0
@@ -108,7 +108,7 @@ object FilmKinds {
         val pmt = section(0x100, 2, shorts(1) + bytes(0xC1, 0, 0) + shorts(0xE101, 0xF000) + join(streams.map { (type, pid) -> bytes(type) + shorts(0xE000 or pid, 0xF000) }))
         for (ms in times(lengthMs)) {
             if (isKey(ms)) for ((pid, data) in listOf(pat, pmt)) send(pid, data)
-            send(0x101, if (video == null) ByteArray(1) else pes(0xE0, ms + 500, mpeg2(isKey(ms))), clock = ms)
+            send(0x101, if (video == null) ByteArray(1) else pes(0xE0, ms + 500, mpeg2(isKey(ms))), clock = ms.takeIf { clock })
             if (sound != null) send(0x102, pes(0xBD, ms + 500, TestMedia.AC3))
         }
         return out.toByteArray()

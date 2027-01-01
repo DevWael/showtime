@@ -16,6 +16,7 @@ import app.showtime.player.film.OpenFiles
 import app.showtime.player.subtitles.CueStore
 import app.showtime.player.subtitles.EarlierLines
 import app.showtime.player.subtitles.Line
+import app.showtime.player.subtitles.SubtitleFile
 import app.showtime.player.subtitles.SubtitleFiles
 import app.showtime.player.subtitles.SubtitleText
 import app.showtime.player.subtitles.Track
@@ -26,6 +27,8 @@ import app.showtime.player.subtitles.subtitleToShow
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,7 +151,7 @@ class SubtitleTest {
         val film = File(folder, "My film.mkv").apply { writeText("x") }
         File(folder, "My film.en.srt").writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n")
         File(folder, "Another.en.srt").writeText("x")
-        val files = SubtitleFiles(ApplicationProvider.getApplicationContext(), Dispatchers.Unconfined)
+        val files = SubtitleFiles(ApplicationProvider.getApplicationContext(), io = Dispatchers.Unconfined)
         val found = files.find(Uri.fromFile(film).toString(), film.name)
         assertEquals(listOf("My film.en.srt"), found.map { it.name })
         assertEquals(listOf("Hello"), files.read(found.single())!!.says(1_500))
@@ -174,6 +177,60 @@ class SubtitleTest {
         assertEquals(0, files.count)
         lines.fetch("file:///not/there.mkv", 0, 0, 1_000_000) { error("Nothing is there") }
         lines.fetch(film.uri, 9, 0, 1_000_000) { error("No such track") }
+        assertEquals(0, files.count)
+    }
+
+    private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+    /** Twenty minutes, and one line at the very start. */
+    private fun sparse() = RealPlayer.film(1, TestMedia.mkv(1_200_000, subtitles = mapOf("eng" to listOf(TestMedia.Spoken(500, 500, "Hello")))), 1_200_000)
+
+    @Test
+    fun `reads only the stretch it was asked for, and never more than its limit`() = runBlocking {
+        val drive = RealPlayer.Drive(context)
+        val files = OpenFiles(context, drive)
+        val film = sparse()
+        val size = File(Uri.parse(film.uri).path!!).length()
+        EarlierLines(files, Dispatchers.IO).fetch(film.uri, 0, 600_000_000, 610_000_000) { error("No line there") }
+        assertTrue("${drive.bytes.get()} of $size", drive.bytes.get() < size / 20)
+        drive.bytes.set(0)
+        EarlierLines(files, Dispatchers.IO, mostBytes = 100_000).fetch(film.uri, 0, 0, 1_200_000_000) {}
+        assertTrue("${drive.bytes.get()}", drive.bytes.get() < 400_000)
+        assertEquals(0, files.count)
+    }
+
+    @Test
+    fun `stops in the middle when it is cancelled, and two never read at once`() = runBlocking {
+        val drive = RealPlayer.Drive(context)
+        val files = OpenFiles(context, drive)
+        val lines = EarlierLines(files, Dispatchers.IO)
+        val film = sparse()
+        drive.readMs = 5
+        val first = launch(Dispatchers.Default) { lines.fetch(film.uri, 0, 0, 1_200_000_000) {} }
+        val second = launch(Dispatchers.Default) { lines.fetch(film.uri, 0, 0, 1_200_000_000) {} }
+        repeat(20) {
+            delay(10)
+            assertTrue("${files.count} open", files.count <= 1)
+        }
+        first.cancel()
+        second.cancel()
+        assertTrue("Closed soon after", files.awaitClosed(500))
+    }
+
+    @Test
+    fun `a subtitle file counts as open while it is read`() = runBlocking {
+        val files = OpenFiles(context)
+        var during = -1
+        val strange = object : android.content.ContextWrapper(context) {
+            override fun getContentResolver() = super.getContentResolver().also { during = maxOf(during, files.count) }
+        }
+        val file = File.createTempFile("lines", ".srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n") }
+        assertEquals(listOf("Hello"), SubtitleFiles(strange, files).read(SubtitleFile(Uri.fromFile(file).toString(), file.name))!!.says(1_500))
+        assertEquals(1, during)
+        assertEquals(0, files.count)
+        during = -1
+        app.showtime.player.chapters.ChapterReader(strange, files).read(Uri.fromFile(file).toString())
+        assertEquals(1, during)
         assertEquals(0, files.count)
     }
 

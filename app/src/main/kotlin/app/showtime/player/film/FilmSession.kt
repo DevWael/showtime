@@ -2,6 +2,7 @@
 
 package app.showtime.player.film
 
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -60,8 +61,8 @@ class FilmSession(
     private val sound: FilmSound,
     private val files: OpenFiles = OpenFiles(graph.context),
     private val players: Players = RealPlayers,
-    private val chapterReader: ChapterReader = ChapterReader(graph.context),
-    private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context),
+    private val chapterReader: ChapterReader = ChapterReader(graph.context, files),
+    private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context, files),
     private val earlierLines: EarlierLines = EarlierLines(files),
 ) : PlayerSession, FilmControl {
     override val state = MutableStateFlow(PlayerState())
@@ -99,15 +100,27 @@ class FilmSession(
 
     /** Once, when the app starts. */
     fun start() {
-        scope.launch { graph.navigator.stack.collect { show(it.last().destination as? Destination.Player) } }
-        scope.launch { graph.settings.settings.collect(::applySettings) }
+        scope.launch {
+            // A film opened with settings nobody has read yet would play when it should not, or in the wrong language.
+            graph.settings.loaded.first { it }
+            launch { graph.settings.settings.collect(::applySettings) }
+            // Nobody can have opened a film before that, so one that is there already was open when the app was last killed.
+            var fromBefore = true
+            graph.navigator.stack.collect {
+                show(it.last().destination as? Destination.Player, fromBefore)
+                fromBefore = false
+            }
+        }
     }
 
     fun toFront() {
         if (inFront) return
         inFront = true
         val video = film.value.video ?: return
-        if (film.value.ending != null) return countDown()
+        if (film.value.ending != null) {
+            if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) film.update { it.copy(ending = it.ending?.copy(seconds = null)) }
+            return waitForNext()
+        }
         // The car was started, or the viewer came back from another app.
         if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) wanted = false
         if (player.value == null) open(video.id, positionMs.value)
@@ -120,7 +133,7 @@ class FilmSession(
         closePlayer()
     }
 
-    private fun show(d: Destination.Player?) {
+    private fun show(d: Destination.Player?, fromBefore: Boolean) {
         val before = shown
         shown = d
         if (d == null) {
@@ -135,8 +148,8 @@ class FilmSession(
             return play()
         }
         close()
-        // Opened before the app is in front means: it was there when the unit was switched off.
-        wanted = inFront || settings.whenCarStarts == WhenCarStarts.START_PLAYING
+        // Opened before the app is in front means the same: it was there when the unit was switched off.
+        wanted = (inFront && !fromBefore) || settings.whenCarStarts == WhenCarStarts.START_PLAYING
         open(d.videoId, d.startMs)
     }
 
@@ -222,6 +235,7 @@ class FilmSession(
         gap?.cancel()
         gapDue = false
         work.cancelChildren()
+        files.cutOff()
         sound.letGo()
         p.release()
         inside.follow(null)
@@ -234,7 +248,10 @@ class FilmSession(
     override fun releaseVolume(volumeId: String) {
         if (film.value.video?.volumeId != volumeId) return
         close()
-        files.awaitClosed(CLOSE_MS)
+        // Every reader has been cut off, so this takes no longer than one read. A drive that does not even answer that is
+        // stuck, and waiting on would only freeze the app with it: the drive is then taken out with a file still open, and
+        // it is for the ejector to say that it did not work.
+        if (!files.awaitClosed(CLOSE_MS)) Log.w(TAG, "The drive goes with ${files.count} files still open")
         // Nothing may ask for the film again while its drive is on the way out.
         if (shown != null) leave { graph.navigator.back() }
     }
@@ -317,7 +334,7 @@ class FilmSession(
                 is WhatNext.Film -> {
                     film.update { it.copy(ending = Ending(next.video, if (next.byItself) COUNT_FROM else null)) }
                     graph.tapGuard.viewChanged()
-                    countDown()
+                    waitForNext()
                 }
             }
         }
@@ -332,26 +349,42 @@ class FilmSession(
         play()
     }
 
-    private fun countDown() {
-        if (film.value.ending?.seconds == null) return
-        filmScope.launch {
-            while (true) {
+    /** Only ever one of these, however often the app comes and goes. */
+    private var waiting: Job? = null
+
+    /** Keeps the promise on the end page true while the list and the drives change, and counts the seconds. */
+    private fun waitForNext() {
+        waiting?.cancel()
+        waiting = filmScope.launch {
+            launch { graph.queue.entries.collect { checkNext() } }
+            film.value.video?.let { video ->
+                launch {
+                    graph.videos.observeOne(video.id).collect { now ->
+                        film.update { f -> if (f.ending != null) f.copy(video = now ?: f.video?.copy(available = false)) else f }
+                        checkNext()
+                    }
+                }
+            }
+            while (film.value.ending?.seconds != null) {
                 delay(1_000)
                 // While the app is away nobody sees the seconds go by.
                 if (!inFront) return@launch
-                val video = film.value.video ?: return@launch
-                val seconds = (film.value.ending?.seconds ?: return@launch) - 1
-                // The list can change meanwhile, for instance because its drive came out.
-                val next = after(video)
-                if (next !is WhatNext.Film) {
-                    return@launch leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
-                }
-                if (seconds <= 0) {
+                val left = (film.value.ending?.seconds ?: return@launch) - 1
+                if (left <= 0) {
                     scope.launch { goOn() }
                     return@launch
                 }
-                film.update { it.copy(ending = Ending(next.video, seconds)) }
+                film.update { f -> f.copy(ending = f.ending?.copy(seconds = left)) }
             }
+        }
+    }
+
+    private fun checkNext() {
+        val video = film.value.video ?: return
+        if (film.value.ending == null) return
+        when (val next = after(video)) {
+            is WhatNext.Film -> film.update { f -> f.copy(ending = f.ending?.copy(next = next.video)) }
+            else -> leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
         }
     }
 
@@ -361,6 +394,8 @@ class FilmSession(
         val video = film.value.video ?: return
         if (goingOn) return
         goingOn = true
+        // From here on the list changes because of us.
+        waiting?.cancel()
         try {
             if (settings.repeat == RepeatMode.ALL) graph.queue.add(video.id)
             val next = graph.queue.takeNext()
@@ -394,7 +429,8 @@ class FilmSession(
 
     private suspend fun watchDrive(videoId: Long) {
         graph.videos.observeOne(videoId).first { it != null && !it.available }
-        unplugged()
+        // Once it is over, what counts is the drive of the next one.
+        if (film.value.ending == null) unplugged()
     }
 
     /** Some files are read to the end, or for ever, in search of something to play. */
@@ -405,6 +441,7 @@ class FilmSession(
 
     private fun failed(p: Player, error: PlaybackException) {
         val video = film.value.video ?: return
+        if (film.value.ending != null) return
         positionMs.value = placeIn(p)
         if (!error.isAboutTheFile()) return failed(p, error, video, null)
         filmScope.launch { failed(p, error, video, files.head(video.uri, HEAD_BYTES)) }
@@ -413,6 +450,10 @@ class FilmSession(
     private fun failed(p: Player, error: PlaybackException, video: Video, head: ByteArray?) {
         when (val problem = problemOf(error, video, head)) {
             is Problem.Hopeless -> cantPlay(problem.reason)
+            is Problem.Taken -> if (retried) cantPlay(problem.reason) else filmScope.launch {
+                delay(TAKEN_MS)
+                again(p)
+            }
             Problem.Passing -> if (retried) cantPlay(CantPlayReason.DAMAGED) else again(p)
             Problem.Unreadable -> filmScope.launch {
                 // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
@@ -454,6 +495,7 @@ class FilmSession(
                     film.update { it.copy(durationMs = length) }
                     chapters(foundChapters)
                 }
+                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
                 report()
             }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
@@ -657,7 +699,9 @@ class FilmSession(
     private companion object {
         const val TICK_MS = 50L
         const val COUNT_FROM = 10
-        const val CLOSE_MS = 1_500L
+        const val TAG = "FilmSession"
+        const val CLOSE_MS = 400L
+        const val TAKEN_MS = 1_500L
         const val DRIVE_NEWS_MS = 3_000L
 
         /** Far longer than a slow drive needs to wake up and a large film to open. */

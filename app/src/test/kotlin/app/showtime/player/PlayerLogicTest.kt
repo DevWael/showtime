@@ -80,8 +80,8 @@ class PlayerLogicTest {
         assertEquals(hopeless(CantPlayReason.DAMAGED), why(ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE))
         assertEquals(hopeless(CantPlayReason.TOO_LARGE), why(ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES))
         assertEquals(hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_DECODING_FORMAT_UNSUPPORTED))
-        assertEquals(hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_DECODER_INIT_FAILED))
-        assertEquals(hopeless(CantPlayReason.TOO_LARGE), why(ERROR_CODE_DECODER_INIT_FAILED, width = 7680))
+        assertEquals("Perhaps only for now", Problem.Taken(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_DECODER_INIT_FAILED))
+        assertEquals(Problem.Taken(CantPlayReason.TOO_LARGE), why(ERROR_CODE_DECODER_INIT_FAILED, width = 7680))
         assertEquals(hopeless(CantPlayReason.DAMAGED), why(ERROR_CODE_DECODING_FAILED))
         assertEquals(hopeless(CantPlayReason.TOO_LARGE), why(ERROR_CODE_DECODING_FAILED, width = 7680))
         assertEquals(hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_DRM_SYSTEM_ERROR))
@@ -98,10 +98,10 @@ class PlayerLogicTest {
             ),
             Samples.road.copy(width = 7680, height = 4320),
         )
-        assertEquals(Problem.Hopeless(CantPlayReason.UNKNOWN_KIND), failed(Format.Builder().setSampleMimeType("audio/ac3").build(), C.FORMAT_HANDLED))
+        assertEquals(Problem.Taken(CantPlayReason.UNKNOWN_KIND), failed(Format.Builder().setSampleMimeType("audio/ac3").build(), C.FORMAT_HANDLED))
         val picture = Format.Builder().setSampleMimeType("video/hevc").setWidth(3840).setHeight(2160).build()
-        assertEquals(Problem.Hopeless(CantPlayReason.TOO_LARGE), failed(picture, C.FORMAT_EXCEEDS_CAPABILITIES))
-        assertEquals(Problem.Hopeless(CantPlayReason.UNKNOWN_KIND), failed(picture, C.FORMAT_HANDLED))
+        assertEquals(Problem.Taken(CantPlayReason.TOO_LARGE), failed(picture, C.FORMAT_EXCEEDS_CAPABILITIES))
+        assertEquals(Problem.Taken(CantPlayReason.UNKNOWN_KIND), failed(picture, C.FORMAT_HANDLED))
     }
 
     private fun tracks(vararg t: Pair<String, Int>) = Tracks(

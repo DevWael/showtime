@@ -2,6 +2,7 @@ package app.showtime.player.chapters
 
 import android.content.Context
 import android.net.Uri
+import app.showtime.player.film.OpenFiles
 import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -12,12 +13,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /** Reads the chapters of an mkv or webm file in the background. Every other kind comes with what Media3 finds. */
-class ChapterReader(private val context: Context, private val io: CoroutineDispatcher = Dispatchers.IO) {
+class ChapterReader(
+    private val context: Context,
+    private val files: OpenFiles = OpenFiles(context),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     suspend fun read(uri: String): List<Chapter> = withContext(io) {
         try {
-            context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { file ->
-                FileInputStream(file.fileDescriptor).use { stream ->
-                    MatroskaChapters(ChannelBytes(stream.channel)) { isActive }.read()
+            files.counting {
+                context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { file ->
+                    FileInputStream(file.fileDescriptor).use { stream ->
+                        MatroskaChapters(ChannelBytes(stream.channel)) { isActive }.read()
+                    }
                 }
             }.orEmpty()
         } catch (_: IOException) {

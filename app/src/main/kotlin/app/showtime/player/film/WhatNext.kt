@@ -18,7 +18,7 @@ sealed interface WhatNext {
 /** With "repeat all" a film goes to the end of the list when it is done, so the list goes round. */
 fun whatNext(repeat: RepeatMode, oneAfterAnother: Boolean, waiting: List<QueueEntry>, ended: Video): WhatNext {
     if (repeat == RepeatMode.ONE) return WhatNext.Again
-    val next = waiting.nextPlayable?.video ?: ended.takeIf { repeat == RepeatMode.ALL }
+    val next = waiting.nextPlayable?.video ?: ended.takeIf { repeat == RepeatMode.ALL && it.available }
     return if (next == null) WhatNext.Nothing else WhatNext.Film(next, oneAfterAnother)
 }
 
