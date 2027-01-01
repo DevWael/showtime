@@ -2,6 +2,7 @@
 
 package app.showtime.player.film
 
+import android.database.SQLException
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -18,6 +19,7 @@ import app.showtime.core.device.PlayerSession
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.PlayerState
 import app.showtime.core.model.RepeatMode
+import app.showtime.core.model.ScanState
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
 import app.showtime.core.model.WhenCarStarts
@@ -88,6 +90,13 @@ class FilmSession(
     /** The viewer wants it to play. Stays true while it is held, in the background, or stopped by a broken drive. */
     private var wanted = true
     private var held = false
+
+    /** The page that waits for a drive, and whether its film plays on by itself when the drive is back. */
+    private var comesBack: Pair<Destination.Unplugged, Boolean>? = null
+
+    /** This film was opened the moment its drive came in, before Android can have read it. */
+    private var driveCameBack = false
+    private var tries = 0
     private var choice = TrackChoice(0)
     private var retried = false
     private var leaving = false
@@ -121,6 +130,7 @@ class FilmSession(
     fun toFront() {
         if (inFront) return
         inFront = true
+        if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) comesBack = comesBack?.copy(second = false)
         val video = film.value.video ?: return
         if (film.value.ending != null) {
             if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) film.update { it.copy(ending = it.ending?.copy(seconds = null)) }
@@ -144,6 +154,9 @@ class FilmSession(
         // The entry, as the same film may be asked for from its start twice in a row.
         shown = entry.takeIf { d != null }
         if (d == null) {
+            val out = entry.destination as? Destination.Unplugged
+            if (fromBefore && out != null) comesBack = out to (settings.whenCarStarts == WhenCarStarts.START_PLAYING)
+            if (comesBack?.first != out) comesBack = null
             if (before != null) close()
             return
         }
@@ -156,8 +169,11 @@ class FilmSession(
             return play()
         }
         close()
+        val back = comesBack?.takeIf { (page, _) -> page.videoId == d.videoId && page.positionMs == d.startMs }
+        comesBack = null
+        driveCameBack = back != null
         // Opened before the app is in front means the same: it was there when the unit was switched off.
-        wanted = (inFront && !fromBefore) || settings.whenCarStarts == WhenCarStarts.START_PLAYING
+        wanted = back?.second ?: ((inFront && !fromBefore) || settings.whenCarStarts == WhenCarStarts.START_PLAYING)
         open(d.videoId, d.startMs.takeIf { opened.add(entry) })
     }
 
@@ -230,6 +246,8 @@ class FilmSession(
         foundChapters = emptyList()
         fromFiles = emptyList()
         retried = false
+        driveCameBack = false
+        tries = 0
         film.value = FilmState()
         positionMs.value = 0
         report()
@@ -436,7 +454,9 @@ class FilmSession(
         val video = film.value.video ?: return
         savePlace()
         closePlayer()
-        leave { graph.navigator.replace(Destination.Unplugged(video.id, positionMs.value)) }
+        val page = Destination.Unplugged(video.id, positionMs.value)
+        comesBack = page to wanted
+        leave { graph.navigator.replace(page) }
     }
 
     private suspend fun watchDrive(videoId: Long) {
@@ -469,13 +489,15 @@ class FilmSession(
             Problem.Passing -> if (retried) cantPlay(CantPlayReason.DAMAGED) else again(p)
             Problem.Unreadable -> filmScope.launch {
                 // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
-                // come back, its films get new addresses.
+                // come back, its films get new addresses, and it takes a while until any of them can be opened.
                 val news = withTimeoutOrNull(DRIVE_NEWS_MS) {
                     graph.videos.observeOne(video.id).first { it == null || !it.available || it.uri != video.uri }
                 }
+                val justIn = driveCameBack || graph.library.scan.value is ScanState.Reading
                 when {
                     news != null && !news.available -> unplugged()
                     news != null -> open(video.id, positionMs.value)
+                    justIn && ++tries <= MOST_TRIES -> if (player.value === p) p.prepare()
                     retried -> cantPlay(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) CantPlayReason.GONE else CantPlayReason.DAMAGED,
                     )
@@ -622,7 +644,13 @@ class FilmSession(
 
     private fun remember(new: TrackChoice) {
         choice = new
-        scope.launch { graph.videos.saveTrackChoice(new) }
+        scope.launch {
+            try {
+                graph.videos.saveTrackChoice(new)
+            } catch (_: SQLException) {
+                // The film has left the library while it plays. Then there is nothing to remember it for.
+            }
+        }
     }
 
     /** See [EarlierLines]. */
@@ -715,6 +743,9 @@ class FilmSession(
         const val CLOSE_MS = 400L
         const val TAKEN_MS = 1_500L
         const val DRIVE_NEWS_MS = 3_000L
+
+        /** With the time between them about half a minute. */
+        const val MOST_TRIES = 10
 
         /** Far longer than a slow drive needs to wake up and a large film to open. */
         const val OPENING_MS = 30_000L

@@ -96,6 +96,9 @@ class OpenFiles(context: Context, private val usual: DataSource.Factory = Defaul
             } catch (e: SecurityException) {
                 // Nobody who reads films expects anything but an IOException, and an app that crashes helps nobody.
                 throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_NO_PERMISSION)
+            } catch (e: IllegalArgumentException) {
+                // What Android's index says of a drive it does not know, or not yet.
+                throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
             }
         }
 
