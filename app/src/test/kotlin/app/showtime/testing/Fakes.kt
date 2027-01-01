@@ -2,6 +2,7 @@ package app.showtime.testing
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
 import app.showtime.core.data.ShowtimeDatabase
@@ -16,6 +17,7 @@ import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.nextPlayable
 import app.showtime.core.device.Ejector
+import app.showtime.core.device.LevelBefore
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.device.SeatAudio
 import app.showtime.core.device.VoiceEffects
@@ -141,16 +143,23 @@ class FakeRecentSearches(start: List<String> = listOf("franck", "sintel", "lake 
     }
 }
 
-class FakeVolumeControl(start: Int = 45, override val supported: Boolean = true) : VolumeControl {
+class FakeVolumeControl(
+    start: Int = 45,
+    override val supported: Boolean = true,
+    now: () -> Long = SystemClock::uptimeMillis,
+) : VolumeControl {
+    private val before = LevelBefore(now)
     override val level = MutableStateFlow(start)
     override val muted = MutableStateFlow(false)
     override fun set(level: Int) {
+        before.changing(this.level.value)
         this.level.value = level
         muted.value = level == 0
     }
 
     override fun setMuted(muted: Boolean) {
         this.muted.value = muted
+        if (!muted && level.value == 0) level.value = before.orDefault()
     }
 
     override fun refresh() = Unit
