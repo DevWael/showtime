@@ -11,7 +11,7 @@ Showtime is a video player for Android head units in cars. It plays your own fil
 
 ![Design of the Home page: a film to resume, with four more below it](design/screens/Main.png)
 
-> **Ready to test, not ready to rely on.** The pages are built, and the app finds and plays films. So far only automated tests on a computer have tried it. It has never run on a real head unit. Test versions appear on the [releases page](https://github.com/DevWael/showtime/releases), and [Testing Showtime](docs/TESTING.md) says how to install one and what to try. The pictures on this page are the design, not photos of the app.
+> **Ready to test, not ready to rely on.** The pages are built, and the app finds and plays films. So far only automated tests on a computer have tried it. It has never run on a real head unit. [Testing Showtime](docs/TESTING.md) says how to install a test version and what to try. The pictures on this page are the design, not photos of the app.
 
 ## What it does
 

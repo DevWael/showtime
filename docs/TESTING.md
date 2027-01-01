@@ -12,10 +12,10 @@ You need no technical knowledge. Follow the steps, and tell us where something e
 Your unit needs **Android 10 or newer**. Look in the unit's own settings, under "About", "About device" or "System".
 
 1. **Remove an older Showtime first**, if there is one. Test versions built on different computers do not install over each other. Removing it also removes the places you had reached in your films, your Up next list and your settings. Your films stay.
-2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases). If the unit has a browser, download it there. If not, download it on a computer and copy it to a USB drive.
+2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
 3. Open the file on the unit. Use its file manager, often called "Files", "File manager" or "My files".
 4. Android asks if you allow installing apps from this source. Allow it. The name of this setting differs per unit.
-5. Android or Play Protect may warn that it does not know this app. That is normal for a test version which is not from a shop. Only go on if you got the file from the page above, or from someone you trust.
+5. Android or Play Protect may warn that it does not know this app. That is normal for a test version which is not from a shop. Only go on if you got the file from one of those two places.
 6. Tap **Install**.
 
 The first time you open Showtime, you see its name for a moment, and then a drive-in cinema sign that says **Bring your own films**.
@@ -199,7 +199,7 @@ The drive has only copies on it, so you can do this safely.
 | Step | Do this | This should happen |
 |---|---|---|
 | 64 | In the Library, tap the name **Delete-me**, not its picture. Tap **Delete**, then **Keep it**. | A sign asks **Delete this video?** and names this film. After **Keep it** the film is still there. |
-| 65 | Tap **Delete** again, then **Delete video**. Android may ask once more. Say yes. | You are back in the Library, and the film is gone. If it says **It could not be deleted**, tell us. |
+| 65 | Tap **Delete** again, then **Delete video**. Android may ask once more. Say yes. | You are back in the Library, and the film is gone. The file is gone from the drive too. You can check that on a computer. If it says **It could not be deleted**, tell us. |
 
 That was all. Thank you.
 
@@ -222,9 +222,9 @@ That was all. Thank you.
 
 Tell us about every step where something else happened. It also helps to hear that everything went well. You need no technical logs. A photo of the screen says a lot.
 
-Put it in a [new issue on GitHub](https://github.com/DevWael/showtime/issues), or send it straight to the person who gave you the app.
+Send it to whoever gave you the app. If you can open the project on GitHub, you can also put it in a [new issue](https://github.com/DevWael/showtime/issues).
 
-> **Issues on GitHub are public.** Leave out your name, address and number plate. Check your photos for private film names and for faces.
+> **Other people can read issues on GitHub.** Leave out your name, address and number plate. Check your photos for private film names and for faces.
 
 Copy this and fill it in:
 
