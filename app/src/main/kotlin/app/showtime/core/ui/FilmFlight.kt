@@ -170,8 +170,10 @@ class FilmFlight(inFilm: Boolean = false) {
         this.screen = screen
     }
 
+    /** Also called when it is open already: then it does nothing, or brings to its end what was stopped half-way. */
     internal suspend fun open(videoId: Long, bounds: FilmBounds, reduced: Boolean) {
         val now = picture
+        if (now == null && cover.value == 1f && parts.all { it.value == 1f }) return
         if (now == null || now.videoId != videoId) {
             picture = null
             shown = false
