@@ -116,6 +116,16 @@ class LibraryScreens : ScreenTest() {
         screenTest("Home-empty") { Home() }
     }
 
+    private fun homeEmpty(name: String, vararg drives: app.showtime.core.model.Volume, compact: Boolean = false, rightHand: Boolean = false) {
+        fill(emptyList(), (drives.toList() + Samples.tablet).map { it.copy(videoCount = 0) })
+        screenTest(name, compact = compact, rightHand = rightHand) { Home() }
+    }
+
+    @Test fun homeEmptyNoDrive() = homeEmpty("Home-empty-no-drive")
+    @Test fun homeEmptyUsb() = homeEmpty("Home-empty-usb", Samples.usb)
+    @Test fun homeEmptyCardSmall() { homeEmpty("Home-empty-card-small", Samples.sd, compact = true); assertFits("Look again") }
+    @Test fun homeEmptyDrivesRight() = homeEmpty("Home-empty-drives-right", Samples.usb, Samples.sd, rightHand = true)
+
     // ---- Library
 
     /** Two folders and 19 films: 21 items, 42 videos. */
@@ -155,6 +165,23 @@ class LibraryScreens : ScreenTest() {
     @Test fun libraryOut() { library(out = true); screenTest("Library-out") { Library() } }
     @Test fun libraryOutDay() { library(out = true); screenTest("Library-out-day", day = true) { Library() } }
     @Test fun libraryOutSmall() { library(out = true); screenTest("Library-out-small", compact = true) { Library() } }
+
+    /** Every mark on it is an SD card. */
+    @Test
+    fun libraryCardOut() {
+        library()
+        graph.videos.films.value = shelf.map { it.copy(available = false, volumeId = Samples.SD, volumeKind = VolumeKind.SD) }
+        graph.library.volumes.value = listOf(Samples.usb, Samples.sd.copy(mounted = false), Samples.tablet)
+        screenTest("Library-card-out") { Library(Samples.SD) }
+    }
+
+    @Test
+    fun homeCardOut() {
+        home(out = true)
+        graph.videos.films.value = graph.videos.films.value.map { it.copy(volumeId = Samples.SD, volumeKind = VolumeKind.SD) }
+        graph.library.volumes.value = listOf(Samples.usb, Samples.sd.copy(mounted = false), Samples.tablet)
+        screenTest("Home-card-out", compact = true) { Home() }
+    }
 
     @Test
     fun libraryFourDrives() {

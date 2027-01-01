@@ -78,6 +78,29 @@ class AccessTest {
     }
 
     @Test
+    fun aFinalNoIsRememberedAlsoAfterARestart() {
+        fun inThisRun(f: AskingAgain.() -> Unit) = AskingAgain(app.libraryNotes) { now }.f()
+        fun AskingAgain.ask(before: Boolean, after: Boolean) {
+            assertFalse("asks", isFinal(before))
+            asking(before)
+            now += 1_300
+            assertFalse("a person said it", openSettings(after))
+        }
+        inThisRun {
+            ask(before = false, after = false)
+            ask(before = false, after = true)
+            ask(before = true, after = true)
+            ask(before = true, after = false)
+            assertTrue("no need to ask", isFinal(mayExplain = false))
+        }
+        inThisRun {
+            assertTrue(isFinal(mayExplain = false))
+            assertFalse("Android asks again", isFinal(mayExplain = true))
+            assertFalse("for good", isFinal(mayExplain = false))
+        }
+    }
+
+    @Test
     @Config(sdk = [36])
     fun aQuestionWavedAwayCanBeAskedAgain() {
         assertFalse(ask(before = false, after = false, ms = 2_500))

@@ -89,7 +89,7 @@ class Drives(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** How large a drive is and how much of it is used. Asks the drive itself, so it can take for ever. */
     private val space: (StorageVolume) -> Pair<Long, Long> = { context.spaceOn(it) },
-    private val onSystemScan: (finished: Boolean) -> Unit = {},
+    private val onSystemScan: (id: String?, finished: Boolean) -> Unit = { _, _ -> },
     private val files: DriveFiles = DriveFiles(),
     /** Where the signs are heard. Null for a thread of its own: the main one can be busy just then. */
     private val signs: Looper? = null,
@@ -250,7 +250,7 @@ class Drives(
                 systemScanning += id
             }
         }
-        scope.launch(news) { onSystemScan(finished) }
+        scope.launch(news) { onSystemScan(id, finished) }
     }
 
     /** Its files open again only when a look has found it in. */

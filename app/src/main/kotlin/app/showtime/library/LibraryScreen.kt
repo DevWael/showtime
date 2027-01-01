@@ -73,9 +73,13 @@ internal fun LibraryScreen(graph: AppGraph, module: LibraryModule, d: Destinatio
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var picked by rememberSaveable { mutableStateOf(d.volumeId) }
-    val chosen = picked ?: settings.libraryVolumeId
+    // Opened without a tap on its tab, the page stays with its drive all the same, also when that goes out.
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    val chosen = picked ?: shown ?: settings.libraryVolumeId
     val tabs = tabs(volumes, chosen)
     val volume = openingVolume(tabs, chosen) ?: return
+    // Not with an empty one: when films turn up on another drive, those are what to show.
+    LaunchedEffect(volume.id, volume.videoCount > 0) { if (volume.videoCount > 0) shown = volume.id }
     LaunchedEffect(picked) {
         val id = picked
         if (id != null && id != settings.libraryVolumeId) graph.settings.update { it.copy(libraryVolumeId = id) }
@@ -219,7 +223,7 @@ private fun Shelf(
     val between = if (compact) 20.dp else 24.dp
     val fit = remember(maxWidth, maxHeight, compact) { fitShelf(maxWidth - 80.dp - between, maxHeight, compact) }
     if (films.isEmpty()) {
-        NothingHere(graph, volume, access, onLookAgain, Modifier.fillMaxWidth().height(fit.pageColumn.coerceAtMost(330.dp)))
+        NothingHere(graph, volume, volumes, access, onLookAgain, Modifier.fillMaxWidth().height(fit.pageColumn.coerceAtMost(330.dp)))
         return@BoxWithConstraints
     }
     val items = remember(films, sort, access, volume.mounted) {
@@ -288,6 +292,7 @@ private fun Item(graph: AppGraph, volume: Volume, item: ShelfItem, fit: ShelfFit
             watched = item.video.watched,
             available = item.video.available,
             videoId = item.video.id,
+            kind = item.video.volumeKind,
         )
         is ShelfItem.Folder -> FolderCard(item, volume, fit) { graph.navigator.go(Destination.Folder(volume.id, item.path)) }
         ShelfItem.ChooseMore -> ChooseMoreCard(fit, rememberVideoQuestion(graph))
@@ -358,7 +363,9 @@ private fun DriveOut(graph: AppGraph, volume: Volume, volumes: List<Volume>, mod
 
 /** A drive without films, and why. */
 @Composable
-private fun NothingHere(graph: AppGraph, volume: Volume, access: VideoAccess, onLookAgain: () -> Unit, modifier: Modifier) {
+private fun NothingHere(
+    graph: AppGraph, volume: Volume, volumes: List<Volume>, access: VideoAccess, onLookAgain: () -> Unit, modifier: Modifier,
+) {
     val r = resources()
     val scan by graph.library.scan.collectAsStateWithLifecycle()
     val ask = rememberVideoQuestion(graph)
@@ -379,14 +386,15 @@ private fun NothingHere(graph: AppGraph, volume: Volume, access: VideoAccess, on
         // Nobody has looked there, and looking again would not help.
         !graph.library.canSee(volume.id) -> Notice(
             icon, r.getString(R.string.library_unseen),
-            if (pickFolder != null) r.folderHelp(volume.kind, elsewhere) else r.getString(R.string.library_unseen_text, r.the(volume.kind)),
+            if (pickFolder != null) r.folderHelp(volume, volumes, elsewhere)
+            else r.getString(R.string.library_unseen_text, r.the(volume, volumes)),
             modifier,
         ) {
             if (pickFolder != null) ActionButton(r.getString(R.string.library_choose_folder), pickFolder, icon = R.drawable.ic_folder)
         }
         else -> Notice(
             icon, r.getString(R.string.library_none_here),
-            if (elsewhere) r.folderHelp(volume.kind, true) else r.getString(R.string.library_none_here_why), modifier,
+            if (elsewhere) r.folderHelp(volume, volumes, true) else r.getString(R.string.library_none_here_why), modifier,
         ) {
             ActionButton(r.getString(R.string.library_look_again), onLookAgain, icon = R.drawable.ic_look_again)
             if (pickFolder != null) {

@@ -255,7 +255,7 @@ class PlayerLogicTest {
             when (ms) { 1L -> null; 2L -> { delay(60_000); picture } else -> picture }
         }
         frames.want(listOf(1, 2, 3))
-        advanceTimeBy(4_000)
+        advanceTimeBy(13_000)
         assertEquals("No more at once than are kept", listOf(1L, 2), asked)
         for (ms in 3L..5) {
             frames.want(listOf(ms))
@@ -268,6 +268,31 @@ class PlayerLogicTest {
         frames.want(listOf(1, 2, 5))
         advanceTimeBy(1_000)
         assertEquals(5, asked.size)
+    }
+
+    @Test
+    fun `the first picture of a film may take long`() = runTest {
+        val frames = Frames(backgroundScope, 10, 0) { delay(6_000); picture }
+        frames.want(listOf(1))
+        advanceTimeBy(6_100)
+        assertNotNull(frames[1])
+    }
+
+    @Test
+    fun `a missed place is tried again later, and not for ever`() = runTest {
+        val asked = mutableListOf<Long>()
+        var works = false
+        val frames = Frames(backgroundScope, 10, 0) { ms -> asked += ms; if (works && ms == 1L) picture else null }
+        frames.want(listOf(1, 2))
+        // FilmPictures says no to this film for a minute after it did not answer.
+        advanceTimeBy(60_000)
+        assertEquals("left alone for a while", listOf(1L, 2), asked)
+        works = true
+        advanceTimeBy(6_000)
+        assertNotNull("without another wish", frames[1])
+        advanceTimeBy(600_000)
+        assertEquals(1, asked.count { it == 1L } - 1)
+        assertEquals(3, asked.count { it == 2L })
     }
 
     @Test

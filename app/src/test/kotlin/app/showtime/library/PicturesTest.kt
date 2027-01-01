@@ -44,7 +44,10 @@ class PicturesTest {
     private var blackUntil = 0L
     private var readable = true
 
+    private val tries = AtomicInteger()
+    private var now = 0L
     private val readers = FilmReaders { _, _ ->
+        tries.incrementAndGet()
         if (!readable) throw IOException("broken")
         opened.incrementAndGet()
         object : FilmReader {
@@ -67,6 +70,7 @@ class PicturesTest {
 
     private fun pictures() = FilmPictures(
         PictureFiles(File(folder.root, "p"), 1L shl 20), files, readers, scope, { "${it.id} $stamp" }, memoryBytes = 1 shl 22, idleMs = 200,
+        now = { now },
     )
 
     @After fun stop() = scope.cancel()
@@ -119,6 +123,66 @@ class PicturesTest {
         assertNull("not at every look", poster(p))
         stamp = "repaired"
         assertNotNull(poster(p))
+    }
+
+    private fun waitMinutes(minutes: Int) { now += minutes * 60_000L }
+
+    @Test
+    fun aDriveThatWasSlowGetsItsPicturesLater() {
+        readable = false
+        val p = pictures()
+        assertNull("nothing was asked for yet", runBlocking { p.posterAgainIn(film) })
+        assertNull(poster(p))
+        assertEquals(60_000L, runBlocking { p.posterAgainIn(film) })
+        readable = true
+        now += 59_999
+        assertNull(poster(p))
+        now += 1
+        assertNotNull(poster(p))
+        assertNull(runBlocking { p.posterAgainIn(film) })
+    }
+
+    @Test
+    fun aBrokenFilmIsLeftAloneLongerEachTimeAndThenForGood() {
+        readable = false
+        val p = pictures()
+        poster(p)
+        for ((i, minutes) in listOf(1, 5, 30).withIndex()) {
+            waitMinutes(minutes - 1)
+            poster(p)
+            assertEquals("before $minutes minutes", i + 1, tries.get())
+            waitMinutes(1)
+            poster(p)
+            assertEquals("after $minutes minutes", i + 2, tries.get())
+        }
+        waitMinutes(10_000)
+        assertNull(poster(p))
+        assertEquals(4, tries.get())
+        assertNull("nobody waits for it", runBlocking { p.posterAgainIn(film) })
+        // Its drive was out and is back.
+        p.forget(film.volumeId)
+        readable = true
+        assertNotNull(poster(p))
+    }
+
+    @Test
+    fun aFilmThatStillHangsIsNotOpenedAgain() = runBlocking {
+        var hangs = true
+        val p = hanging(100) { hangs }
+        assertNull(p.poster(film, 256))
+        assertNull(p.frame(film, 5_000, 320))
+        assertEquals(2, hanging.get())
+        waitMinutes(1)
+        assertNull(p.poster(film, 256))
+        assertNull(p.frame(film, 5_000, 320))
+        assertEquals("no second one beside it", 2, hanging.get())
+        hangs = false
+        letGo.countDown()
+        Thread.sleep(300)
+        assertNull("it has to wait again", p.frame(film, 5_000, 320))
+        waitMinutes(5)
+        assertNotNull(p.poster(film, 256))
+        assertNotNull(p.frame(film, 5_000, 320))
     }
 
     @Test
@@ -193,7 +257,7 @@ class PicturesTest {
     private fun hanging(limitMs: Long, hangs: (String) -> Boolean) = FilmPictures(
         PictureFiles(File(folder.root, "p"), 1L shl 20), files,
         { uri, hold -> if (hangs(uri)) { hanging.incrementAndGet(); letGo.await() }; readers.open(uri, hold) },
-        scope, { "${it.id} $stamp" }, memoryBytes = 1 shl 22, idleMs = 200, limitMs = limitMs,
+        scope, { "${it.id} $stamp" }, memoryBytes = 1 shl 22, idleMs = 200, limitMs = limitMs, now = { now },
     )
 
     @Test

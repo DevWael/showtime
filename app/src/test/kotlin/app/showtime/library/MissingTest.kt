@@ -222,6 +222,76 @@ class MissingTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun anotherFileWithTheNumberOfThisFilmIsLeftAlone() = runBlocking {
+        val film = java.io.File.createTempFile("film", ".mp4")
+        val other = java.io.File.createTempFile("other", ".mp4")
+        try {
+            val before = unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+            library.start()
+            unit.await("the film") { unit.shown(BUILT_IN).size == 1 }
+            // Android makes its index anew, and the library has not looked since.
+            unit.media.rows.clear()
+            unit.media.rows += FakeMediaProvider.Row(BUILT_IN, "/", "holiday.mp4", mapOf("_data" to other.path), number = before.id)
+            unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+            unit.allowDelete()
+            assertEquals(DeleteResult.Deleted, library.delete(unit.find("a.mp4")!!.id))
+            assertFalse("the film", film.exists())
+            assertTrue("the other one", other.exists())
+            assertEquals(listOf("holiday.mp4"), unit.media.rows.map { it.name })
+        } finally {
+            film.delete()
+            other.delete()
+        }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun aNumberThatChangesHandsInTheLastMomentDeletesNothing() = runBlocking {
+        val film = java.io.File.createTempFile("film", ".mp4")
+        val other = java.io.File.createTempFile("other", ".mp4")
+        try {
+            val before = unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+            library.start()
+            unit.await("the film") { unit.shown(BUILT_IN).size == 1 }
+            unit.allowDelete()
+            unit.media.beforeDelete = {
+                unit.media.rows.clear()
+                unit.media.rows += FakeMediaProvider.Row(BUILT_IN, "/", "holiday.mp4", mapOf("_data" to other.path), number = before.id)
+            }
+            assertEquals(DeleteResult.Failed, library.delete(unit.find("a.mp4")!!.id))
+            assertTrue(film.exists() && other.exists())
+        } finally {
+            film.delete()
+            other.delete()
+        }
+    }
+
+    @Test
+    fun aFolderWithTheNameOfTheFilmStays() = runBlocking {
+        withFolder("a.mp4", "b.mp4")
+        val a = unit.find("a.mp4")!!.id
+        unit.documents.files -= "$USB:a.mp4"
+        unit.documents.files += listOf("$USB:a.mp4/", "$USB:a.mp4/photo.jpg")
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertTrue(unit.documents.files.containsAll(listOf("$USB:a.mp4/", "$USB:a.mp4/photo.jpg")))
+        assertEquals(DeleteResult.Deleted, library.delete(unit.find("b.mp4")!!.id))
+    }
+
+    @Test
+    fun withoutAWordOnWhereTheFileIsNothingIsDeleted() = runBlocking {
+        unit.video(BUILT_IN, "a.mp4")
+        library.start()
+        unit.await("the film") { unit.shown(BUILT_IN).size == 1 }
+        val a = unit.find("a.mp4")!!.id
+        unit.allowDelete()
+        unit.media.rows.replaceAll { FakeMediaProvider.Row(BUILT_IN, "/", "a.mp4", mapOf("relative_path" to null), number = it.id) }
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertEquals("and nobody is asked", 0, unit.media.deletes + unit.media.asked)
+        assertEquals(setOf("a.mp4"), unit.paths(BUILT_IN))
+    }
+
+    @Test
     @Config(sdk = [36])
     fun anOldYesIsNotGoodForAnotherDelete() = runBlocking {
         unit.media.volumes += ID

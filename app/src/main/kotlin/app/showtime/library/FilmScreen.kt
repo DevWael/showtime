@@ -152,7 +152,7 @@ private fun Picture(graph: AppGraph, film: Video, modifier: Modifier, width: and
         ) {
             LeftToRight {
                 Box(Modifier.fillMaxSize()) {
-                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available)
+                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available, kind = film.volumeKind)
                 }
             }
         }

@@ -50,14 +50,14 @@ fun shelf(videos: List<Video>, sort: SortOrder, chooseMore: Boolean = false): Li
 }
 
 /**
- * The drives with a tab: all that are in, then at most one that is out, the one [chosen] or seen last. Three tabs fit;
- * with four drives in they are drawn smaller and nothing that is out is shown.
+ * The drives with a tab: all that are in, then at most one that is out, the one [chosen] or seen last. Three tabs fit.
+ * Four are drawn smaller: only for four drives that are in, or to keep the chosen one that is out.
  */
 fun tabs(volumes: List<Volume>, chosen: String?): List<Volume> {
     val inNow = volumes.filter { it.mounted }.take(4)
-    if (inNow.size >= 3) return inNow
+    if (inNow.size >= 4) return inNow
     val out = volumes.filter { !it.mounted && it.videoCount > 0 }
-    val one = out.find { it.id == chosen } ?: out.maxByOrNull { it.lastSeenAt }
+    val one = out.find { it.id == chosen } ?: if (inNow.size == 3) null else out.maxByOrNull { it.lastSeenAt }
     return inNow + listOfNotNull(one)
 }
 
