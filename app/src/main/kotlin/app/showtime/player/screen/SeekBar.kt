@@ -97,7 +97,11 @@ fun SeekBar(ui: PlayerUi, position: State<Long>, chapters: Chapters, durationMs:
         }
         val marked by animateFloatAsState(
             if (drag != null) 1f else 0f,
-            if (drag != null) Motion.dragEnds.copy(ms = 0).spec() else Motion.dragEnds.spec(),
+            when {
+                drag != null -> Motion.dragEnds.copy(ms = 0)
+                LocalReducedMotion.current -> Motion.Reduced.badgeOut
+                else -> Motion.dragEnds
+            }.spec(),
             label = "start mark",
         )
         val name = stringResource(R.string.player_position)

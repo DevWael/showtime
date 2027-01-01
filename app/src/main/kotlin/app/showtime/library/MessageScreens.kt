@@ -67,7 +67,7 @@ internal fun WelcomeScreen(graph: AppGraph, module: LibraryModule) {
     LaunchedEffect(films?.isNotEmpty()) {
         if (films?.isNotEmpty() == true && graph.here == Destination.Welcome) {
             graph.settings.update { it.copy(welcomed = true) }
-            graph.navigator.replace(Destination.Home)
+            if (graph.here == Destination.Welcome) graph.navigator.replace(Destination.Home)
         }
     }
     // Only a drive that comes in now. One that was in all along waits for a tap, so the welcome can be read.
@@ -124,7 +124,9 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
         if (!done && !going && graph.library.scan.value !is ScanState.NeedsFolder) graph.library.rescan()
         done = true
     }
-    LaunchedEffect(done, scan, skipped) {
+    val stack by graph.navigator.stack.collectAsStateWithLifecycle()
+    // Again when a film that lay over this page has closed.
+    LaunchedEffect(done, scan, skipped, stack.last().destination == d) {
         if (!done || graph.here != d) return@LaunchedEffect
         when (scan) {
             ScanState.Done -> graph.afterReading(d, skipped)
@@ -171,6 +173,8 @@ private suspend fun AppGraph.afterReading(d: Destination.Reading, skipped: Boole
     val first = !settings.settings.value.welcomed
     if (films.isNotEmpty() && first) settings.update { it.copy(welcomed = true) }
     val id = d.volumeId
+    // A film may have been opened while the list was read.
+    if (here != d) return
     navigator.replace(
         when {
             films.isNotEmpty() && (first || id == null) -> Destination.Home

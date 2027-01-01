@@ -181,7 +181,8 @@ class PathsTest {
             tap("Delete video")
         }
         var before: Any? = null
-        fun androidSays(yes: Boolean) {
+        /** [does] is what Android does itself before it answers: only after it was asked, never earlier. */
+        fun androidSays(yes: Boolean, does: () -> Unit = {}) {
             if (Build.VERSION.SDK_INT < 30) {
                 // Android 10 is asked for the permission to write, not for this one film.
                 val write = Manifest.permission.WRITE_EXTERNAL_STORAGE
@@ -191,12 +192,14 @@ class PathsTest {
                 before = shadowOf(compose.activity).lastRequestedPermission
                 // A person answers: after this "no" Android lets us explain.
                 shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(write, true)
+                does()
                 return answer(*(if (yes) arrayOf(write) else emptyArray()), to = listOf(write))
             }
             // The library asks from another thread.
             compose.waitUntil(5_000) { shadowOf(compose.activity).lastIntentSenderRequest.let { it != null && it !== before } }
             val asked = shadowOf(compose.activity).lastIntentSenderRequest
             before = asked
+            does()
             compose.runOnUiThread {
                 @Suppress("DEPRECATION")
                 compose.activity.activityResultRegistry.dispatchResult(asked.requestCode, if (yes) Activity.RESULT_OK else Activity.RESULT_CANCELED, null)
@@ -213,8 +216,9 @@ class PathsTest {
 
         openDelete()
         // Android 10 lets us delete after the yes. From 11 on it has done so itself by then.
-        if (Build.VERSION.SDK_INT < 30) unit.media.allowDelete = true else unit.media.rows.removeIf { it.name == "Sintel.mp4" }
-        androidSays(yes = true)
+        androidSays(yes = true) {
+            if (Build.VERSION.SDK_INT < 30) unit.media.allowDelete = true else unit.media.rows.removeIf { it.name == "Sintel.mp4" }
+        }
         comesTo(Destination.Home, Destination.Library())
         assertEquals(setOf("Spring"), films())
         assertEquals(listOf("Spring.mp4"), unit.media.rows.map { it.name })

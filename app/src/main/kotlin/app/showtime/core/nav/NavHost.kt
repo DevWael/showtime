@@ -76,7 +76,7 @@ fun NavHost(graph: AppGraph) {
         }
     }
     val pageHidden by remember { derivedStateOf { flight.pageHidden } }
-    val playerUnseen by remember { derivedStateOf { flight.player == 0f } }
+    val playerUnseen by remember { derivedStateOf { flight.playerUnseen } }
     val playerGone by remember { derivedStateOf { flight.playerGone } }
 
     val kept = rememberSaveableStateHolder()
@@ -95,8 +95,11 @@ fun NavHost(graph: AppGraph) {
             }
             FlyingPicture(flight, settings.fit)
             val shown = film ?: lastFilm
+            val plays = (film?.destination as? Destination.Player)?.videoId
+            // Another film started meanwhile, and the picture is not of that one.
+            LaunchedEffect(plays) { if (plays != null && flight.flyingId != null && plays != flight.flyingId) flight.filmShown() }
             if (shown != null && (film != null || !playerGone)) {
-                Box(Modifier.fillMaxSize().leaving(film == null).blockTouch(playerUnseen).graphicsLayer { alpha = maxOf(flight.player, if (film != null) DRAWN else 0f) }) {
+                Box(Modifier.fillMaxSize().leaving(film == null || playerUnseen).graphicsLayer { alpha = maxOf(flight.player, if (film != null) DRAWN else 0f) }) {
                     graph.modules.player.Player(shown.destination as Destination.Player)
                 }
             }
