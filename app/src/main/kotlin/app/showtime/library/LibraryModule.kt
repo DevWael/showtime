@@ -22,7 +22,7 @@ import java.io.File
 
 /** Drives, scanning, pictures, and the pages about them. */
 class LibraryModule(private val graph: AppGraph) : FeatureModule {
-    private val files = OpenFiles()
+    private val files get() = graph.driveFiles
     private val readers by lazy { SystemFilmReaders(graph.context.contentResolver) }
 
     /** Read at once: until then neither the library nor Up next nor search knows what to show. */

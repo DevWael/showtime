@@ -390,6 +390,60 @@ class TogetherTest {
         assertEquals(Destination.Player(lake.id, at), here)
     }
 
+    private fun playLong(): Video {
+        // Too long to be read in one go.
+        Disk.put(STICK, "Films/Lake.mp4", FilmKinds.mp4(900_000, "isom"))
+        start()
+        val lake = known("Lake.mp4")
+        on { graph.navigator.go(Destination.Player(lake.id, 5_000)) }
+        until("the player is there") { session.player.value != null && view()?.surfaceTextureListener != null }
+        // A film that is not read to its end waits for somewhere to be drawn.
+        view()!!.surfaceTextureListener!!.onSurfaceTextureAvailable(SurfaceTexture(0), 1280, 533)
+        plays(lake.id, 5_000)
+        return lake
+    }
+
+    @Test
+    fun `pulled out with a finger on the bar every file is shut, before the main thread has had a turn`() {
+        val lake = playLong()
+        PicturesOfFilms.asked.clear()
+        run(600)
+        compose.onRoot().performTouchInput { down(Offset(700f, 684f)) }
+        run(400)
+        compose.onRoot().performTouchInput { moveTo(Offset(876f, 684f)) }
+        until("pictures of the place under the finger") { PicturesOfFilms.asked.isNotEmpty() }
+        assertTrue("the film, and the one who makes the pictures: ${Disk.open(STICK)}", Disk.open(STICK).size >= 2)
+        val at = place
+        unit.offTheList(STICK)
+        unit.app.sendBroadcast(Intent(Intent.ACTION_MEDIA_EJECT, Uri.parse("file:///storage/$STICK")))
+        // This is the main thread. It does nothing but wait.
+        val end = System.nanoTime() + 3_000_000_000
+        while (Disk.open(STICK).isNotEmpty() && System.nanoTime() < end) Thread.sleep(2)
+        assertEquals(emptyList<String>(), Disk.open(STICK))
+        until("it says so") { here is Destination.Unplugged }
+        near(at, (here as Destination.Unplugged).positionMs, 300)
+        until("the place is kept") { stored(lake.id) == (here as Destination.Unplugged).positionMs }
+        compose.onRoot().performTouchInput { up() }
+        run(1_000)
+        assertTrue("and it stays so: $here", here is Destination.Unplugged)
+        assertEquals(emptyList<String>(), Disk.open(STICK))
+    }
+
+    @Test
+    fun `a drive that stays after all plays again`() {
+        playLong()
+        // The sign, and nothing after it.
+        unit.tell(Intent.ACTION_MEDIA_EJECT, STICK)
+        until("it says so") { here is Destination.Unplugged }
+        val at = (here as Destination.Unplugged).positionMs
+        pace = 20
+        until("it goes on") {
+            assertFalse("It said: $here", here is Destination.CantPlay)
+            session.player.value?.isPlaying == true && place >= at - 200
+        }
+        assertTrue(Disk.open(STICK).isNotEmpty())
+    }
+
     @Test
     fun `Android takes a while to read the drive, and then knows the film under another number`() {
         Disk.put(STICK, "Films/Lake.mkv", data)

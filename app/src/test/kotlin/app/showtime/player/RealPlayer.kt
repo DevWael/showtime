@@ -12,7 +12,6 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -22,8 +21,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.test.utils.FakeAudioRenderer
 import androidx.media3.test.utils.FakeVideoRenderer
 import androidx.test.core.app.ApplicationProvider
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.model.Video
 import app.showtime.core.nav.Destination
+import app.showtime.player.film.DriveSource
 import app.showtime.player.film.FilmExtractors
 import app.showtime.player.film.FilmSession
 import app.showtime.player.film.OpenFiles
@@ -50,11 +52,16 @@ import org.robolectric.Shadows.shadowOf
  * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
  * files, readers, seeking, track choice and time are Media3's own.
  */
-class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
+class RealPlayer(
+    films: List<Video>,
+    waiting: List<Video> = emptyList(),
+    /** False: the player learns of a drive that goes from the faults it makes alone. */
+    told: Boolean = true,
+) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
-    val drive = Drive(context)
-    val files = OpenFiles(context, drive)
+    val drive = Drive(context, graph.driveFiles)
+    val files = OpenFiles(context, graph.driveFiles, drive)
     val made = mutableListOf<ExoPlayer>()
     val effects = RecordedEffects()
 
@@ -98,7 +105,7 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     }
 
     init {
-        graph.videos = FakeVideoStore(films)
+        graph.videos = FakeVideoStore(films, if (told) graph.driveFiles.going else NothingGoing)
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
@@ -146,8 +153,8 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     }
 
     /** The drive the films are on. Pull it out with [out]. */
-    class Drive(context: Context) : DataSource.Factory {
-        private val usual = DefaultDataSource.Factory(context)
+    class Drive(context: Context, files: DriveFiles = DriveFiles()) : DataSource.Factory {
+        private val usual = DriveSource.Factory(context, files)
         private fun takes(ms: Long) {
             val until = System.nanoTime() + ms * 1_000_000
             while (System.nanoTime() < until) Thread.onSpinWait()
