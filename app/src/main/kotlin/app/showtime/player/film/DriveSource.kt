@@ -94,21 +94,14 @@ class DriveSource private constructor(private val context: Context, private val 
 
     /** How much there is from [position] on. */
     private fun moveTo(position: Long, file: Open): Long {
+        // What comes through a pipe has no length. An empty file is over at the first read either way.
+        val known = file.length > 0
         // A jump past the end works, and the first read would then say that the film is over.
-        if (file.length != AssetFileDescriptor.UNKNOWN_LENGTH && position > file.length) outOfRange()
+        if (known && position > file.length) outOfRange()
         val to = file.start + position
         // Not every pipe takes even a jump of nothing.
         if (to > 0 && file.stream.skip(to) != to) outOfRange()
-        val left = if (file.length != AssetFileDescriptor.UNKNOWN_LENGTH) {
-            file.length - position
-        } else {
-            // What comes through a pipe says 0.
-            val size = file.stream.channel.size()
-            if (size == 0L) return C.LENGTH_UNSET.toLong()
-            size - file.start - position
-        }
-        if (left < 0) outOfRange()
-        return left
+        return if (known) file.length - position else C.LENGTH_UNSET.toLong()
     }
 
     private fun outOfRange(): Nothing = throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)

@@ -116,6 +116,10 @@ class Drives(
     private val systemScanning = HashSet<String>()
     private var changes = 0
 
+    /** How many are shutting files right now, and the drives to take off the list once they are done. */
+    private var cutting = 0
+    private val out = HashSet<String>()
+
     /** What the scanner tells us, in the order it came. */
     private val news = io.limitedParallelism(1)
     private val looks = Channel<Unit>(Channel.CONFLATED)
@@ -253,19 +257,36 @@ class Drives(
     private fun letGo(all: Set<String>, sinceNs: Long) {
         val ids = all - BUILT_IN
         if (ids.isEmpty()) return
+        cut(ids, sinceNs, believeMs = BELIEVE_MS)
+        // If it stayed after all, find it again.
+        lookFor(listOf(BELIEVE_MS + 500))
+    }
+
+    /** First the files, and only then does anybody hear that these drives are out. Android does not wait for us either. */
+    private fun cut(ids: Set<String>, sinceNs: Long, believeMs: Long?) {
         synchronized(lock) {
             files.mark(ids)
-            ids.forEach { leaving[it] = now() + BELIEVE_MS }
+            if (believeMs != null) ids.forEach { leaving[it] = now() + believeMs }
             systemScanned -= ids
             systemScanning -= ids
             changes++
-            state.value = state.value?.filter { it.id !in ids }
+            cutting++
+            out += ids
         }
-        // Nobody else waits for the files. Android does not either.
+        try {
+            files.cut(ids, sinceNs)
+        } finally {
+            synchronized(lock) {
+                // Two signs of one drive can come on two threads. The second finds nothing left to shut, and must not
+                // tell it while the first is still at it.
+                if (--cutting == 0) {
+                    state.value = state.value?.filter { it.id !in out }
+                    out.clear()
+                }
+            }
+        }
         ids.forEach { scope.launch(io) { onLeaving(it) } }
-        files.cut(ids, sinceNs)
-        // If it stayed after all, find it again.
-        lookFor(listOf(BELIEVE_MS + 500))
+        refresh()
     }
 
     private fun known(id: String) = state.value.orEmpty().any { it.id == id }
@@ -293,15 +314,9 @@ class Drives(
         } catch (_: RuntimeException) {
             return
         }
-        // Some leave without a word.
-        val gone = before.keys - found.mapNotNull { it.volumeId }.toSet()
-        synchronized(lock) {
-            systemScanned -= gone
-            systemScanning -= gone
-            if (gone.isNotEmpty()) files.mark(gone)
-        }
-        gone.forEach { scope.launch(io) { onLeaving(it) } }
-        if (gone.isNotEmpty()) files.cut(gone, start)
+        // Some leave without a word. Then look again once their files are shut.
+        val gone = before.keys - found.mapNotNull { it.volumeId }.toSet() - away
+        if (gone.isNotEmpty()) return cut(gone, start, believeMs = null)
         val attached by lazy { usbStorageAttached() }
         val drives = found.map { v ->
             val id = v.volumeId!!
@@ -313,11 +328,14 @@ class Drives(
         }
         // While we were asking, something came or went. Then this is old already.
         synchronized(lock) {
-            if (then == changes) {
-                state.value = drives
-                drives.forEach { files.back(it.id) }
-            } else {
-                refresh()
+            when {
+                // Whoever is at it has the last word, and then asks for another look.
+                cutting > 0 -> Unit
+                then == changes -> {
+                    state.value = drives
+                    drives.forEach { files.back(it.id) }
+                }
+                else -> refresh()
             }
         }
     }

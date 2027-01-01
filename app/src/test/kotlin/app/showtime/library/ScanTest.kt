@@ -7,6 +7,7 @@ import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
 import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.VolumeKind
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -411,6 +412,44 @@ class ScanTest {
         unit.await("usable again") {
             try { unit.files.open(ID, 1) { java.io.Closeable { } }.close(); true } catch (_: java.io.IOException) { false }
         }
+    }
+
+    /** The database is busy, as during a scan. Neither the files nor the pages wait for it. */
+    @Test
+    fun aDriveIsOutBeforeTheDatabaseHearsOfIt(): Unit = runBlocking {
+        unit.media.volumes += ID
+        unit.video(ID, "a.mp4")
+        unit.put(USB)
+        start()
+        unit.await("found") { unit.find("a.mp4") != null && library.volumes.value.find { it.id == ID }?.mounted == true }
+        val film = unit.find("a.mp4")!!.id
+        val queue = app.showtime.core.data.RoomQueueRepository(unit.db.queue(), unit.scope, going = unit.files.going)
+        queue.add(film)
+        val seen = java.util.concurrent.atomic.AtomicReference<Boolean?>()
+        val watching = unit.scope.launch { unit.store.observeOne(film).collect { seen.set(it?.available) } }
+        unit.await("watched") { seen.get() == true && queue.entries.value.singleOrNull()?.video?.available == true }
+        val shut = java.util.concurrent.CountDownLatch(1)
+        unit.files.open(ID, film) { java.io.Closeable { shut.countDown() } }
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val goOn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val busy = unit.scope.launch { unit.db.withTransaction { held.complete(Unit); goOn.await() } }
+        held.await()
+        try {
+            unit.pullOut(USB)
+            assertTrue(shut.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            unit.await("everybody says so") {
+                seen.get() == false && queue.entries.value.single().video.available == false &&
+                    library.volumes.value.find { it.id == ID }?.mounted == false
+            }
+            assertEquals("the database is still held", true, busy.isActive)
+        } finally {
+            goOn.complete(Unit)
+        }
+        busy.join()
+        assertEquals(false, unit.store.find(film)!!.available)
+        assertEquals(null, queue.takeNext())
+        assertEquals(null, queue.playAll(listOf(film)))
+        watching.cancel()
     }
 
     // ---- Films that are gone, and films that only seem to be

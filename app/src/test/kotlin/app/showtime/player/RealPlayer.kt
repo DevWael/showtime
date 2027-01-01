@@ -22,6 +22,7 @@ import androidx.media3.test.utils.FakeAudioRenderer
 import androidx.media3.test.utils.FakeVideoRenderer
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.model.Video
 import app.showtime.core.nav.Destination
 import app.showtime.player.film.DriveSource
@@ -51,7 +52,12 @@ import org.robolectric.Shadows.shadowOf
  * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
  * files, readers, seeking, track choice and time are Media3's own.
  */
-class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
+class RealPlayer(
+    films: List<Video>,
+    waiting: List<Video> = emptyList(),
+    /** False: the player learns of a drive that goes from the faults it makes alone. */
+    told: Boolean = true,
+) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
     val drive = Drive(context, graph.driveFiles)
@@ -99,7 +105,7 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     }
 
     init {
-        graph.videos = FakeVideoStore(films)
+        graph.videos = FakeVideoStore(films, if (told) graph.driveFiles.going else NothingGoing)
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
