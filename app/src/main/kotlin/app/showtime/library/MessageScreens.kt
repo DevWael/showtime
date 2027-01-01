@@ -123,7 +123,9 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
         if (!done && !going && graph.library.scan.value !is ScanState.NeedsFolder) graph.library.rescan()
         done = true
     }
-    LaunchedEffect(done, scan, skipped) {
+    val stack by graph.navigator.stack.collectAsStateWithLifecycle()
+    // Again when a film that lay over this page has closed.
+    LaunchedEffect(done, scan, skipped, stack.last().destination == d) {
         if (!done || graph.here != d) return@LaunchedEffect
         when (scan) {
             ScanState.Done -> graph.afterReading(d, skipped)

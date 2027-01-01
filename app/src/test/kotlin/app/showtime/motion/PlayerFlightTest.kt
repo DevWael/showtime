@@ -224,6 +224,26 @@ class PlayerFlightTest {
         assertTrue("$dark, $light", dark < light * 0.7)
     }
 
+    /** Tapped again on its way home: it gets light again by and by, and does not go back into the dark. */
+    @Test
+    fun aFilmOpenedAgainOnItsWayHomeForgetsHowItWas() {
+        start()
+        watch(playing = false)
+        back()
+        pass(48)
+        val dark = shot().light()
+        val place = flight.at!!
+        compose.runOnUiThread { graph.navigator.go(Destination.Player(Samples.cosmos.id)) }
+        film.value = cosmosState().copy(visible = false)
+        pass(16)
+        assertTrue("no jump", shot().light() < dark * 1.5)
+        assertEquals("no jump", place.width, flight.at!!.width, 60f)
+        pass(500)
+        val light = shot().light()
+        assertTrue("$dark, $light", dark < light * 0.7)
+        assertEquals(1280f, flight.at!!.width, 1f)
+    }
+
     @Test
     fun fromASmallFilmBesideAPanelItSetsOffFromThere() {
         start()

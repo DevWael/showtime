@@ -574,6 +574,9 @@ class LibraryFlowTest {
             settle()
             assertEquals(Destination.Player(Samples.sintel.id), here)
             graph.library.listWaits = null
+            compose.runOnUiThread { graph.navigator.back() }
+            settle()
+            assertEquals("the search is long over", if (reading.volumeId == null) Destination.Home else Destination.Library(Samples.USB), here)
             compose.runOnUiThread { graph.navigator.goTo(MenuItem.HOME) }
             settle()
         }

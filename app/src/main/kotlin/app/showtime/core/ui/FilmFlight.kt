@@ -99,6 +99,9 @@ class FilmFlight(inFilm: Boolean = false) {
 
     private class End(val place: Rect, val corner: Float, val dim: Float)
 
+    /** From 0 to 1 the film as it opens takes over from how it was when it closed, after a tap on its way home. */
+    private val anew = Animatable(0f)
+
     /** What the player knows of the film on screen. Sizes are pixels of the whole screen. */
     interface View {
         val videoId: Long?
@@ -175,6 +178,7 @@ class FilmFlight(inFilm: Boolean = false) {
             // When a film is still on its way home, what is left of that goes on from where it is.
             for (part in listOf(film, title, shade, frame)) part.amount.snapTo(0f)
             seen.snapTo(1f)
+            anew.snapTo(0f)
             if (!reduced && cover.value == 0f) picture = pictureOf(videoId, bounds, null)
         }
         if (picture == null) {
@@ -188,6 +192,7 @@ class FilmFlight(inFilm: Boolean = false) {
                 // What is left of the player from before is black by now.
                 launch { cover.animateTo(0f, Motion.page.spec()) }
                 for (part in parts) launch { part.amount.animateTo(1f, part.opens.spec()) }
+                launch { anew.animateTo(1f, film.opens.spec()) }
             }
             // The player is black until the film has its first picture. The card's own stays until then.
             waits = true
@@ -210,14 +215,18 @@ class FilmFlight(inFilm: Boolean = false) {
         val turnsRound = now != null && back && now.videoId == videoId
         when {
             turnsRound -> {
+                // Turned round before it had left its old end behind: it is still somewhere between the two.
+                val between = now!!.end != null && anew.value < 1f
                 val last = if (cover.value > 0f) view?.takeIf { it.videoId == videoId }?.picture() else null
-                picture = Picture(now!!.spot, videoId, now.from, now.screen, last?.let(::BitmapPainter) ?: now.painter, endOf(videoId))
+                picture = Picture(now.spot, videoId, now.from, now.screen, last?.let(::BitmapPainter) ?: now.painter, if (between) now.end else endOf(videoId))
+                if (!between) anew.snapTo(0f)
             }
             // Half-way into a film, and then another film or page came in between.
             now != null -> return fadeAway()
             cover.value == 1f -> {
                 picture = if (back && !reduced && view?.covered != true) pictureOf(videoId, bounds, view?.takeIf { it.videoId == videoId }) else null
                 set(if (picture != null) 1f else 0f)
+                anew.snapTo(0f)
                 seen.snapTo(1f)
             }
         }
@@ -277,8 +286,12 @@ class FilmFlight(inFilm: Boolean = false) {
         val t = film.value
         if (t <= LANDED) return
         val natural = now.painter.intrinsicSize.takeIf { it.isSpecified && it.width > 0 && it.height > 0 } ?: size
-        val end = now.end ?: endOf(now.videoId)
-        val rect = rectOf(now, size, end?.place ?: landing(natural.width / natural.height, fit))
+        val live = endOf(now.videoId)
+        val full = live?.place ?: landing(natural.width / natural.height, fit)
+        val end = now.end?.let {
+            End(lerp(it.place, full, anew.value), lerp(it.corner, live?.corner ?: 0f, anew.value), lerp(it.dim, live?.dim ?: 0f, anew.value))
+        } ?: live
+        val rect = rectOf(now, size, end?.place ?: full)
         val corner = lerp(now.spot.radius.toPx(), end?.corner ?: 0f, t)
         val aside = now.spot.aside.toPx() * (1 - t)
         clipPath(Path().apply { addRoundRect(RoundRect(rect, CornerRadius(corner))) }) {
