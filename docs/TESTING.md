@@ -219,7 +219,7 @@ That was all. Thank you.
 - **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play the only sound in a film, the app says the whole film will not play. Some old films may play without sound.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
-- **Some films may not be listed.** If Showtime already finds films on a drive, rarer kinds such as `.vob`, `.divx` and `.tp` can stay out of sight.
+- **Some films may not be listed.** If Showtime already finds films on a drive, rarer kinds such as `.vob`, `.divx` and `.tp` can stay out of sight. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
 - **Subtitles in `.ass` files** beside a film are often not found. `.srt` files usually are. Subtitles inside the film work too.
 - **Choosing which seats hear the sound** is not in this version. You will not see it.
 - **Say it**, **Eject**, **Clearer voices** and **Soften loud scenes** only show on units that support them. **Say it** may need the internet, through the unit's own voice service.
@@ -267,7 +267,7 @@ You find the make, model and Android version in the unit's own settings, under "
 **Emulator, on API 29, 33 and the newest, at 1280 × 720 and at 1024 × 600**
 
 - Install, start screen, hidden system bars, launcher icon.
-- The question about videos: no, yes, and no twice. After the second no, **Allow videos** has to open the unit's settings, and the app goes on once it is allowed there. From API 34 also "selected videos only": only those show, and the Library has **Choose more videos**.
+- The question about videos: no, yes, and no twice. After the second no, the first tap on **Allow videos** has to open the unit's settings, also after the app was closed and opened again, and the app goes on once it is allowed there. From API 34 also "selected videos only": only those show, and the Library has **Choose more videos**.
 - The question before a film is deleted: yes and no, for a film on the tablet, on USB and on an SD card.
 - Picking a folder, and that it still works after a restart. From Android 11 the root of many SD cards cannot be picked, but a folder on it can.
 - "Animator duration scale" off, in the developer options. Nothing slides, grows or shrinks, pages only fade, and everything still works.
@@ -286,6 +286,7 @@ You find the make, model and Android version in the unit's own settings, under "
 
 - Drives: in and out at Home, in the Library, during the search for videos and while a film plays. Drives that hang, and that Android does not close the app. Telling USB from SD. Drive sizes on Android 10.
 - Units that do not list USB drives: the question for a folder comes once for each drive, and not again after a restart.
+- Look for more films, in Settings, Storage: choosing a folder brings the kinds that Android hides, and the row goes.
 - Which file endings Android lists on each version, and hides on others.
 - Real decoders, the errors they give, and the limits they report. Smooth playback, and pictures while dragging on a slow drive. Broken and half-copied films.
 - Sound focus: navigation prompts should turn the film down, and a phone call should stop it. Whether it plays on after the call. How Clearer voices and Soften loud scenes sound.
