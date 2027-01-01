@@ -1,31 +1,40 @@
 package app.showtime.core.nav
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.core.ui.DuskBackground
+import app.showtime.core.ui.Fading
+import app.showtime.core.ui.FilmFlight
+import app.showtime.core.ui.FlyingPicture
+import app.showtime.core.ui.LocalFilmFlight
+import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.MainMenu
-import app.showtime.core.ui.Motion
+import app.showtime.core.ui.SinksAway
 import app.showtime.core.ui.blockTouch
+import app.showtime.core.ui.leaving
+import app.showtime.core.ui.slidesAside
 
 /**
  * Shows the last place on the stack. The player is a layer over the page it was opened from, and that page stays
@@ -40,7 +49,35 @@ fun NavHost(graph: AppGraph) {
     val page = stack.last { it.destination !is Destination.Player }
     var lastFilm by remember { mutableStateOf(film) }
     if (film != null) lastFilm = film
-    val cover by animateFloatAsState(if (film != null) 1f else 0f, Motion.page.spec(), label = "player")
+    val settings by graph.settings.settings.collectAsStateWithLifecycle()
+    val reduced by rememberUpdatedState(LocalReducedMotion.current)
+    val flight = remember { FilmFlight(inFilm = film != null).also { graph.filmBounds.flight = it } }
+    DisposableEffect(flight) {
+        onDispose {
+            // The graph lives on, and must not keep this window alive.
+            flight.on(null)
+            if (graph.filmBounds.flight === flight) graph.filmBounds.flight = null
+        }
+    }
+    val before = remember { Before(film != null, page.id) }
+    // Follows the navigator. Turning back half-way stops what is running, and goes on from there.
+    LaunchedEffect(flight, film != null, page.id) {
+        val open = film != null
+        val wasOpen = before.open
+        val samePage = before.page == page.id
+        before.open = open
+        before.page = page.id
+        val id = (lastFilm?.destination as? Destination.Player)?.videoId
+        when {
+            id == null || open == wasOpen && open -> Unit
+            open -> flight.open(id, graph.filmBounds, reduced)
+            wasOpen -> flight.close(id, graph.filmBounds, reduced, back = samePage)
+            else -> flight.leave()
+        }
+    }
+    val pageHidden by remember { derivedStateOf { flight.pageHidden } }
+    val playerUnseen by remember { derivedStateOf { flight.player == 0f } }
+    val playerGone by remember { derivedStateOf { flight.playerGone } }
 
     val kept = rememberSaveableStateHolder()
     val known = remember { mutableSetOf<Int>() }
@@ -51,19 +88,28 @@ fun NavHost(graph: AppGraph) {
         known += now
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().blockTouch(film != null).coveredBy(film != null) { cover == 1f }) {
-            Pages(graph, page) { kept.SaveableStateProvider(it.id) { Page(graph.modules, it.destination) } }
-        }
-        val shown = film ?: lastFilm
-        if (shown != null && (film != null || cover > 0f)) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }) {
-                graph.modules.player.Player(shown.destination as Destination.Player)
+    CompositionLocalProvider(LocalFilmFlight provides flight) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned(flight::on)) {
+            Box(Modifier.fillMaxSize().blockTouch(film != null || pageHidden).coveredBy(film != null) { flight.pageCovered }) {
+                Pages(graph, page) { kept.SaveableStateProvider(it.id) { Page(graph.modules, it.destination) } }
             }
+            FlyingPicture(flight, settings.fit)
+            val shown = film ?: lastFilm
+            if (shown != null && (film != null || !playerGone)) {
+                Box(Modifier.fillMaxSize().leaving(film == null).blockTouch(playerUnseen).graphicsLayer { alpha = maxOf(flight.player, if (film != null) DRAWN else 0f) }) {
+                    graph.modules.player.Player(shown.destination as Destination.Player)
+                }
+            }
+            graph.modules.all.forEach { it.Overlay() }
         }
-        graph.modules.all.forEach { it.Overlay() }
     }
 }
+
+/** Too little to see. A player that is not drawn at all has nothing to draw its film on, and would be waited for in vain. */
+private const val DRAWN = 0.005f
+
+/** Where the app was when the flight was last told. */
+private class Before(var open: Boolean, var page: Int)
 
 @Composable
 private fun Pages(graph: AppGraph, page: StackEntry, show: @Composable (StackEntry) -> Unit) {
@@ -71,7 +117,7 @@ private fun Pages(graph: AppGraph, page: StackEntry, show: @Composable (StackEnt
     var withMenu by remember { mutableStateOf(page) }
     var without by remember { mutableStateOf(page) }
     if (page.destination.menu != null) withMenu = page else without = page
-    Crossfade(page.destination.menu != null, animationSpec = Motion.page.spec(), label = "menu") { menu ->
+    Fading(page.destination.menu != null) { menu ->
         if (menu) {
             val waiting by graph.queue.entries.collectAsStateWithLifecycle()
             MenuShell(
@@ -90,7 +136,10 @@ private fun Pages(graph: AppGraph, page: StackEntry, show: @Composable (StackEnt
 
 @Composable
 private fun Changing(entry: StackEntry, modifier: Modifier, show: @Composable (StackEntry) -> Unit) {
-    updateTransition(entry, label = "page").Crossfade(modifier, Motion.page.spec(), contentKey = { it.id }) { show(it) }
+    Fading(entry, modifier, id = { it.id }) {
+        // Home takes its own parts apart.
+        if (it.destination == Destination.Home) show(it) else SinksAway(Modifier.fillMaxSize()) { show(it) }
+    }
 }
 
 /** Dusk, the main menu on the driver's side, and room for a page: 1152 wide on the large canvas, 908 on the small. */
@@ -104,7 +153,7 @@ fun MenuShell(
 ) = Box(Modifier.fillMaxSize()) {
     DuskBackground()
     Row(Modifier.fillMaxSize()) {
-        MainMenu(here, waiting, waitingOut, onGo)
+        MainMenu(here, waiting, waitingOut, onGo, Modifier.slidesAside())
         page()
     }
 }

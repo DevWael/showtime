@@ -1,8 +1,10 @@
 package app.showtime.queue
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -19,16 +21,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.showtime.R
 import app.showtime.core.model.Page
 import app.showtime.core.model.Video
@@ -36,12 +39,14 @@ import app.showtime.core.nav.AppGraph
 import app.showtime.core.nav.Destination
 import app.showtime.core.nav.LocalAppGraph
 import app.showtime.core.nav.Navigator
+import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.Counted
+import app.showtime.core.ui.Fading
 import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.Motion
-import androidx.compose.ui.unit.dp
-import app.showtime.core.ui.ButtonLook
+import app.showtime.core.ui.leaving
+import app.showtime.core.ui.softEdges
 
 @Composable
 internal fun rememberQueueRows(graph: AppGraph): QueueRows {
@@ -118,35 +123,33 @@ internal fun RowPages(
     // First it fades, and then the others close up.
     val move = Motion.RowRemoved.close.let { if (last.closing) it.copy(after = fade.ms) else it }
     val room = rowHeight * page.size + gap * (page.size - 1)
-    AnimatedContent(
-        page.current,
-        modifier.fillMaxWidth().height(room),
+    val turning = updateTransition(page.current, label = "queue page")
+    turning.AnimatedContent(
+        modifier.fillMaxWidth().height(room).softEdges(turning) { _, _ -> !still },
         transitionSpec = {
             if (still) {
                 fadeIn(Motion.Reduced.pageTurn.spec()) togetherWith fadeOut(Motion.Reduced.pageTurn.spec())
             } else {
                 val down = if (targetState > initialState) 1 else -1
                 slideInVertically(Motion.pageTurn.spec()) { it * down } togetherWith
-                    slideOutVertically(Motion.pageTurn.spec()) { -it * down }
+                    slideOutVertically(Motion.pageTurn.spec()) { -it * down } using SizeTransform(clip = false)
             }
         },
-        label = "queue page",
     ) { index ->
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().leaving(transition.targetState != EnterExitState.Visible),
             verticalArrangement = Arrangement.spacedBy(gap),
             userScrollEnabled = false,
         ) {
             items(page.copy(index = index).of(rows), key = { it.entryId }) { item ->
-                Crossfade(
+                Fading(
                     item.removed,
                     Modifier.fillMaxWidth().height(rowHeight).animateItem(
                         fadeInSpec = fade.spec(),
                         placementSpec = if (still) null else move.spec(),
                         fadeOutSpec = fade.spec(),
                     ),
-                    fade.spec(),
-                    label = "queue row",
+                    fade,
                 ) { removed ->
                     Box(Modifier.fillMaxSize()) { if (removed) undo(item) else row(item) }
                 }

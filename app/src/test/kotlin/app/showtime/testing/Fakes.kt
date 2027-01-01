@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
 import app.showtime.core.data.ShowtimeDatabase
@@ -43,6 +45,7 @@ import app.showtime.core.nav.FeatureModule
 import app.showtime.core.nav.Modules
 import app.showtime.core.nav.StackNavigator
 import app.showtime.core.ui.FilmBounds
+import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.TapGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -323,5 +326,16 @@ class FakeAppGraph(override val context: Context) : AppGraph {
 
     /** Put a module in here to have it asked like the real ones. */
     var moreModules = emptyList<FeatureModule>()
-    override val modules by lazy { Modules(this, moreModules) }
+    override val modules by lazy { Modules(this, moreModules + FilmAtOnce()) }
+
+    /** No film plays in here, so its first picture is there as soon as anyone waits for it. Set to false to hold it back. */
+    var filmAtOnce = true
+
+    private inner class FilmAtOnce : FeatureModule {
+        @Composable
+        override fun Overlay() {
+            val flight = LocalFilmFlight.current
+            LaunchedEffect(flight.waits) { if (flight.waits && filmAtOnce) flight.filmShown() }
+        }
+    }
 }

@@ -95,7 +95,7 @@ New database table or column: raise the version, add a migration, commit the new
 | Full-screen messages | `BillboardMessage` with one of `BoardArts`, `WelcomeBillboard`, `PageBillboard` |
 | The name | `Wordmark`, `BrandFooter` (for the foot of Settings, Storage), `StartScreen` |
 | Drawings | `Icon(R.drawable.ic_…)`, `VolumeKind.icon`, `CarFromAbove` |
-| Movement | `Motion` (every number of the guide), `LocalReducedMotion` and `Motion.Reduced`, `FilmBounds` |
+| Movement | `Motion` (every number of the guide), `LocalReducedMotion` and `Motion.Reduced`, `Fading` (never `Crossfade`: what leaves there still takes taps), `softEdges`, `leaving`, `FilmBounds`, `FilmFlight` |
 
 `graph.tapGuard` ignores the second half of a double tap. The navigator tells it when the page changes; anything else that brings new buttons under the finger calls `tapGuard.viewChanged()`.
 
@@ -105,7 +105,7 @@ New database table or column: raise the version, add a migration, commit the new
 - Always check `LocalReducedMotion`: `keepShortFades` keeps animations running when the system turns them off.
 - Plain text is weight 500 as in `tokens.json`; much of the HTML draws 400. Small differences in text are expected.
 - The Sound panel as drawn is too tall for 1024 × 600. Package 3 has to reflow it.
-- A card that grows into the player is only prepared (`FilmBounds`). For now the player fades in.
+- A picture grows into the player when it has a `FilmSpot` (`FilmPicture(spot = …)`) and is whole on screen. `FilmFlight` runs the move; its comment says what the player has to do. Words and marks on the picture need `fadesWith(spot)`.
 - In tests, cancel and join coroutines before closing Room, or the next Compose test fails with `UncaughtExceptionsBeforeTest`.
 - Media3 adds the permissions `ACCESS_NETWORK_STATE` and `WAKE_LOCK`. Neither gives access to the internet.
 - Android 16 and up may ignore landscape-only on large screens.
@@ -126,6 +126,6 @@ class FilmScreens : ScreenTest() {
 - `graph` is a `FakeAppGraph`: everything in memory, filled with the films of the design (`Samples`). `sample("t-sintel")` gives a picture from `design/img`. None of that is in the APK.
 - A part drawn without a page has no background. Give it one in the test.
 
-Tests run on Android 16 in Robolectric, `StartTest` also on 10 and 13.
+Tests run on Android 16 in Robolectric, `StartTest`, `PathsTest` and most of `library` also on 10 and 13. A test of the real activity needs `FreshCompose` as its first rule. To look at a move, `MovesTest` and `FilmFlightTest` stop the clock half-way.
 
 Keep your tests in your own files: `screens/<Something>Screens.kt`, and a folder `app/showtime/<folder>` for logic. `testing/Fakes.kt` and `Samples.kt` are shared: add to them, and do not change the films that are there, because other screens are compared with them.

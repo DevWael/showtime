@@ -45,7 +45,7 @@ import app.showtime.core.ui.PlayMark
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.SmallButton
 import app.showtime.core.ui.Words
-import app.showtime.core.ui.filmSpot
+import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.press
 import app.showtime.core.ui.rememberFilmSpot
@@ -53,8 +53,8 @@ import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.title
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
-import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun FilmScreen(graph: AppGraph, d: Destination.Film) {
@@ -147,12 +147,12 @@ private fun Picture(graph: AppGraph, film: Video, modifier: Modifier, width: and
     val tap = { spot.tapped(); graph.play(film) }
     Box(modifier.press(tap, 28.dp, wording().play(film), brighten = false)) {
         FilmPicture(
-            rememberPoster(film, width), Modifier.fillMaxSize().filmSpot(spot, 28.dp), radius = 28.dp,
+            rememberPoster(film, width), Modifier.fillMaxSize(), radius = 28.dp, spot = spot,
             progress = film.progress, available = film.available,
         ) {
             LeftToRight {
                 Box(Modifier.fillMaxSize()) {
-                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp), available = film.available)
+                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available)
                 }
             }
         }

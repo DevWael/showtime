@@ -45,25 +45,25 @@ import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.FilmPicture
 import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.PageColumn
-import app.showtime.core.ui.PickedTick
 import app.showtime.core.ui.Pickable
+import app.showtime.core.ui.PickedTick
 import app.showtime.core.ui.PlayMark
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.SmallButton
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.clock
-import app.showtime.core.ui.filmSpot
+import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.press
 import app.showtime.core.ui.rememberFilmSpot
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun FolderScreen(graph: AppGraph, d: Destination.Folder) {
@@ -140,12 +140,12 @@ private fun Picked(graph: AppGraph, film: Video, films: List<Video>, width: Dp, 
             .press({ spot.tapped(); graph.play(film) }, 28.dp, words.play(film), brighten = false),
     ) {
         FilmPicture(
-            rememberPoster(film, width), Modifier.fillMaxSize().filmSpot(spot, 28.dp), radius = 28.dp,
+            rememberPoster(film, width), Modifier.fillMaxSize(), radius = 28.dp, spot = spot,
             progress = film.progress, available = film.available,
         ) {
             app.showtime.core.ui.LeftToRight {
                 Box(Modifier.fillMaxSize()) {
-                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp), available = film.available)
+                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available)
                 }
             }
         }

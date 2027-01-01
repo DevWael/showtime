@@ -73,7 +73,7 @@ class QueueScreens : ScreenTest() {
 
     @Test fun upNext() {
         panelFilms()
-        screenTest("UpNext", mostDifferent = 11.6, from = 720, before = { take("Caminandes 3") }) { Panel() }
+        screenTest("UpNext", output = "mockup-UpNext", mostDifferent = 11.6, from = 720, before = { take("Caminandes 3") }) { Panel() }
         assertFits("Spring", "7:44", "42:10", "Sintel", "9 min left", "Undo", "Caminandes 3 removed")
         namesAreLargeEnough("Grandad’s 80th, part 2")
     }
@@ -108,7 +108,7 @@ class QueueScreens : ScreenTest() {
 
     @Test fun upNextEmpty() {
         graph.queue = FakeQueue(emptyList())
-        screenTest("UpNextEmpty", mostDifferent = 4.0, from = 720) { Panel() }
+        screenTest("UpNextEmpty", output = "mockup-UpNextEmpty", mostDifferent = 4.0, from = 720) { Panel() }
     }
 
     @Test fun upNextEmptySmall() {

@@ -70,16 +70,21 @@ class LibraryScreens : ScreenTest() {
     @Test fun main() { home(); screenTest("Main", mostDifferent = 2.0) { Home() } }
     @Test fun homeDay() { home(); screenTest("HomeDay", day = true, mostDifferent = 3.0) { Home() } }
     @Test fun homeSmall() { home(); screenTest("HomeSmall", compact = true, mostDifferent = 3.0) { Home() } }
+    @Test fun homeSmallDay() { home(); screenTest("Home-small-day", compact = true, day = true) { Home() } }
     @Test fun homeOut() { home(out = true); screenTest("HomeOut", mostDifferent = 3.5) { Home() } }
 
-    @Test
-    fun homeRight() {
+    private fun homeTurnedRound() {
         home()
         graph.thumbnails = object : FakeThumbnails() {
             override suspend fun frame(v: Video, atMs: Long, widthPx: Int) = DesignFiles.img("franck-left")
         }
-        // The sheep is cut out by hand in the picture.
-        screenTest("HomeRight", rightHand = true, mostDifferent = 18.0) { Home() }
+    }
+
+    // The sheep is cut out by hand in the picture.
+    @Test fun homeRight() { homeTurnedRound(); screenTest("HomeRight", rightHand = true, mostDifferent = 18.0) { Home() } }
+    @Test fun homeSmallRight() {
+        homeTurnedRound()
+        screenTest("Home-small-right", compact = true, rightHand = true) { Home() }
     }
 
     @Test

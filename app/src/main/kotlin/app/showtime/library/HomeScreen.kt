@@ -18,13 +18,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -45,18 +52,24 @@ import app.showtime.core.ui.ActionButton
 import app.showtime.core.ui.BoardArts
 import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.ButtonRow
+import app.showtime.core.ui.Fading
 import app.showtime.core.ui.FilmCard
 import app.showtime.core.ui.FilmPicture
+import app.showtime.core.ui.FilmSpot
 import app.showtime.core.ui.LeftToRight
+import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.PageBillboard
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.ShowtimeType
 import app.showtime.core.ui.SignFrame
+import app.showtime.core.ui.SinksAway
 import app.showtime.core.ui.TextBlock
 import app.showtime.core.ui.Words
+import app.showtime.core.ui.blockTouch
 import app.showtime.core.ui.clock
-import app.showtime.core.ui.filmSpot
+import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.heldInFlight
 import app.showtime.core.ui.icon
 import app.showtime.core.ui.missingFilter
 import app.showtime.core.ui.rememberFilmSpot
@@ -84,9 +97,9 @@ internal fun HomeScreen(graph: AppGraph, module: LibraryModule) {
             }
         } else if (!searching && !settings.welcomed) graph.navigator.go(Destination.Welcome)
     }
-    val home = remember(films) { homeFilms(films) }
+    val home = heldInFlight(remember(films) { homeFilms(films) })
     when {
-        home != null -> HomePage(graph, home)
+        home != null -> Fading(home, id = { now -> now.big.id to now.cards.map { it.id } }) { HomePage(graph, it) }
         // Otherwise another page is about to come.
         searching && module.showedReading -> StillLooking()
         settings.welcomed && !searching -> EmptyHome(graph, access)
@@ -157,9 +170,13 @@ private fun HomePage(graph: AppGraph, home: HomeFilms) {
         val cardWidth = ((maxWidth.value - gap * (n - 1)) / n).toInt().dp
         val width = maxWidth
         Column(Modifier.fillMaxSize()) {
-            SignFrame(Modifier.fillMaxWidth().weight(1f)) { BigFilm(graph, home.big, volumes, width) }
+            val spot = rememberFilmSpot(home.big.id)
+            val flight = LocalFilmFlight.current
+            // When another film grows out of its card, this one makes way with the rest.
+            val sign = Modifier.graphicsLayer { alpha = if (spot.flying) 1f else 1f - flight.pageFade.value }
+            SignFrame(sign.fillMaxWidth().weight(1f), { spot.frame }) { BigFilm(graph, home.big, spot, volumes, width) }
             Spacer(Modifier.height(if (compact) 14.dp else 16.dp))
-            Box(Modifier.height(if (compact) 200.dp else 208.dp)) {
+            SinksAway(Modifier.height(if (compact) 200.dp else 208.dp)) {
                 LeftToRight {
                     Row(horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                         for (film in home.cards.take(n)) {
@@ -185,23 +202,30 @@ private fun HomePage(graph: AppGraph, home: HomeFilms) {
 }
 
 @Composable
-private fun BigFilm(graph: AppGraph, film: Video, volumes: List<Volume>, width: androidx.compose.ui.unit.Dp) {
-    val spot = rememberFilmSpot(film.id)
+private fun BigFilm(graph: AppGraph, film: Video, spot: FilmSpot, volumes: List<Volume>, width: androidx.compose.ui.unit.Dp) {
     val picture = rememberPlace(graph, film, width)
     val compact = Showtime.compact
+    val right = Showtime.rightHand
     FilmPicture(
         // On the small canvas the picture makes way for the words, as drawn: see below.
         picture.takeIf { !compact },
-        Modifier.filmSpot(spot, 6.dp),
         radius = 6.dp,
+        spot = spot,
         progress = film.progress,
         available = film.available,
         missingBrightness = 0.55f,
     ) {
-        if (compact && picture != null) AsidePicture(picture, film.available)
-        Shade()
+        SideEffect {
+            spot.picture = picture
+            spot.aside = if (!compact) 0.dp else if (right) -ASIDE else ASIDE
+            spot.over = { drawShade(spot.shade, right, compact) }
+        }
+        if (compact && picture != null) AsidePicture(picture, film.available, spot)
+        Box(Modifier.fillMaxSize().drawBehind { drawShade(spot.shade, right, compact) })
         val r = resources()
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // They take taps only while they can be seen.
+        val gone by remember(spot) { derivedStateOf { spot.words == 0f } }
+        BoxWithConstraints(Modifier.fillMaxSize().blockTouch(gone).fadesWith(spot)) {
             val room = with(LocalDensity.current) { (maxWidth * if (compact) 0.72f else 0.66f).roundToPx() }
             TextBlock(Modifier.align(Alignment.BottomStart).padding(32.dp)) {
                 FittedWords(
@@ -292,13 +316,13 @@ private fun bigLine(film: Video): String {
 
 /** The picture 56 away from the driver's side, growing out of the dark. */
 @Composable
-private fun AsidePicture(picture: Painter, available: Boolean) {
+private fun AsidePicture(picture: Painter, available: Boolean, spot: FilmSpot) {
     val dark = Color(0xFF0B0B0C)
     val right = Showtime.rightHand
-    Box(Modifier.fillMaxSize().background(dark)) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (spot.away) 0f else 1f }.background(dark)) {
         Image(
             picture, contentDescription = null,
-            Modifier.fillMaxSize().offset(x = 56.dp).drawWithContent {
+            Modifier.fillMaxSize().offset(x = ASIDE).drawWithContent {
                 drawContent()
                 val fade = listOf(dark, dark.copy(alpha = 0f))
                 drawRect(
@@ -312,14 +336,18 @@ private fun AsidePicture(picture: Painter, available: Boolean) {
     }
 }
 
-/** Dark at the driver's side, so the words can be read on any picture. */
-@Composable
-private fun BoxScope.Shade() {
+private val ASIDE = 56.dp
+
+/** Dark at the driver's side, so the words can be read on any picture. [amount] of it, from 0 to 1. */
+private fun DrawScope.drawShade(amount: Float, rightHand: Boolean, compact: Boolean) {
+    if (amount == 0f) return
     fun dark(alpha: Float) = Color(0xFF08080A).copy(alpha = alpha)
-    val brush = if (Showtime.rightHand) {
-        Brush.horizontalGradient(0f to dark(0f), .36f to dark(.72f), 1f to dark(.86f))
+    val width = size.width * if (compact) .84f else .76f
+    val left = if (rightHand) size.width - width else 0f
+    val brush = if (rightHand) {
+        Brush.horizontalGradient(0f to dark(0f), .36f to dark(.72f), 1f to dark(.86f), startX = left, endX = left + width)
     } else {
-        Brush.horizontalGradient(0f to dark(.86f), .64f to dark(.72f), 1f to dark(0f))
+        Brush.horizontalGradient(0f to dark(.86f), .64f to dark(.72f), 1f to dark(0f), startX = 0f, endX = width)
     }
-    Box(Modifier.fillMaxHeight().fillMaxWidth(if (Showtime.compact) .84f else .76f).align(Alignment.CenterStart).background(brush))
+    drawRect(brush, Offset(left, 0f), Size(width, size.height), alpha = amount)
 }
