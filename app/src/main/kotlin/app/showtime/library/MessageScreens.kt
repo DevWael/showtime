@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
 import android.app.Activity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -309,7 +310,12 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         onConsent[0](it.resultCode == Activity.RESULT_OK)
     }
-    fun delete(agreed: Boolean) {
+    val onAllowed = remember { arrayOf<(Boolean) -> Unit>({}) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAllowed[0](it) }
+    val activity = LocalActivity.current
+    val couldExplain = remember { booleanArrayOf(false) }
+    fun mayExplain() = activity?.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE) == true
+    fun delete(agreed: Boolean, allowed: Boolean = agreed) {
         busy = true
         scope.launch {
             val result = graph.library.delete(d.id)
@@ -317,6 +323,10 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
                 result == DeleteResult.Deleted || result == DeleteResult.NotThere -> leave()
                 // Still busy: the answer is to come. Asked a second time after a "yes": Android could not do it.
                 result is DeleteResult.NeedsConsent && !agreed -> consent.launch(IntentSenderRequest.Builder(result.request).build())
+                result == DeleteResult.NeedsPermission && !allowed -> {
+                    couldExplain[0] = mayExplain()
+                    permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
                 else -> {
                     failed = true
                     busy = false
@@ -325,11 +335,23 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
             }
         }
     }
-    onConsent[0] = { yes ->
-        if (yes) delete(agreed = true) else {
-            graph.library.keep(d.id)
-            busy = false
-            if (graph.here == d) graph.navigator.back()
+    fun keep() {
+        graph.library.keep(d.id)
+        busy = false
+        if (graph.here == d) graph.navigator.back()
+    }
+    onConsent[0] = { yes -> if (yes) delete(agreed = true) else keep() }
+    onAllowed[0] = { yes ->
+        when {
+            yes -> delete(agreed = false, allowed = true)
+            // A person said no: Android may explain now, or could until this second "no".
+            couldExplain[0] || mayExplain() -> keep()
+            // Android said no by itself and showed nothing. Only its settings can change that.
+            else -> {
+                busy = false
+                graph.tapGuard.viewChanged()
+                activity?.openAppSettings()
+            }
         }
     }
 

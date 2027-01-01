@@ -91,7 +91,8 @@ class EndingsTest {
         if ("rm" !in hidden) {
             val rm = unit.db.videos().let { unit.find(names[all.indexOf("rm")])!! }
             assertTrue(rm.uri, "/audio/media/" in rm.uri)
-            assertTrue(unit.library.delete(rm.id) is DeleteResult.NeedsConsent)
+            val asks = unit.library.delete(rm.id)
+            assertTrue("$asks", if (TestUnit.newDelete) asks is DeleteResult.NeedsConsent else asks == DeleteResult.NeedsPermission)
         }
     }
 

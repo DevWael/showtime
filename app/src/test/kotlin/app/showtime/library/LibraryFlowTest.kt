@@ -422,6 +422,80 @@ class LibraryFlowTest {
         assertEquals(Destination.Library(Samples.USB), here)
     }
 
+    private val write = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+    private fun mayExplain(yes: Boolean) =
+        shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(write, yes)
+
+    @Test
+    fun android10AsksForThePermissionAtTheDelete() {
+        toDelete()
+        graph.library.deleteResult = DeleteResult.NeedsPermission
+        assertEquals("not before", emptyList<Any?>(), asked)
+        answer = {
+            graph.library.deleteResult = DeleteResult.Deleted
+            true
+        }
+        tap("Delete video")
+        assertEquals(listOf<Any?>(write), asked)
+        assertEquals(listOf(Destination.Home, Destination.Library(Samples.USB)), way)
+    }
+
+    @Test
+    fun noToThePermissionKeepsTheFilm() {
+        toDelete()
+        graph.library.deleteResult = DeleteResult.NeedsPermission
+        answer = {
+            mayExplain(true)
+            false
+        }
+        tap("Delete video")
+        assertEquals(1, asked.size)
+        assertEquals(Destination.Film(2), here)
+        assertTrue(stillThere)
+        // The second no is the last one, and a person gave it too.
+        on(Destination.Delete(2))
+        answer = {
+            mayExplain(false)
+            false
+        }
+        tap("Delete video")
+        assertEquals(2, asked.size)
+        assertEquals(Destination.Film(2), here)
+        assertTrue(stillThere)
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    private fun aNoThatAndroidGivesByItself(takesMs: Long) {
+        toDelete()
+        graph.library.deleteResult = DeleteResult.NeedsPermission
+        answer = {
+            android.os.SystemClock.sleep(takesMs)
+            false
+        }
+        tap("Delete video")
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
+        assertEquals(Destination.Delete(2), here)
+        compose.onNodeWithText("It could not\nbe deleted").assertDoesNotExist()
+        assertTrue(stillThere)
+        // Allowed there, the same button deletes.
+        graph.library.deleteResult = DeleteResult.Deleted
+        tap("Delete video")
+        assertEquals(Destination.Library(Samples.USB), here)
+    }
+
+    @Test fun aNoThatAndroidGivesByItselfOpensTheSettings() = aNoThatAndroidGivesByItself(takesMs = 0)
+    @Test fun aSlowOneToo() = aNoThatAndroidGivesByItself(takesMs = 1_300)
+
+    @Test
+    fun aYesThatChangesNothingIsNotAskedForAgain() {
+        toDelete()
+        graph.library.deleteResult = DeleteResult.NeedsPermission
+        answer = { true }
+        tap("Delete video")
+        assertEquals(1, asked.size)
+        compose.onNodeWithText("It could not\nbe deleted").assertExists()
+    }
+
     // ---- The first start
 
     private val onlyTablet = listOf(Samples.tablet.copy(id = BUILT_IN, videoCount = 0))
