@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import app.showtime.R
 import app.showtime.core.model.Page
@@ -34,6 +37,7 @@ import app.showtime.core.ui.PageColumn
 import app.showtime.core.ui.PageHeader
 import app.showtime.core.ui.PageRow
 import app.showtime.core.ui.PickRow
+import app.showtime.core.ui.PanelFrame
 import app.showtime.core.ui.PlayMark
 import app.showtime.core.ui.SmallButton
 import app.showtime.core.ui.StepperRow
@@ -54,6 +58,14 @@ class GalleryScreens : ScreenTest() {
     @Test fun rows() = screenTest("Gallery-rows") { Rows() }
     @Test fun rowsDay() = screenTest("Gallery-rows-day", day = true) { Rows() }
     @Test fun rowsRight() = screenTest("Gallery-rows-right", rightHand = true) { Rows() }
+    @Test fun rowsInASmallPanel() {
+        screenTest("Gallery-panel-small", compact = true) { SmallPanel() }
+        assertFits("Text size", "Medium", "Speed", "1.25×", "Timing", "0.5 s later", "Sooner", "Later")
+        for (button in listOf("Smaller text", "Larger text", "Slower", "Faster", "Half a second sooner", "Half a second later")) {
+            compose.onNodeWithContentDescription(button).assertWidthIsAtLeast(76.dp).assertHeightIsAtLeast(76.dp)
+        }
+    }
+
     @Test fun cards() = screenTest("Gallery-cards") { Cards() }
     @Test fun cardsDay() = screenTest("Gallery-cards-day", day = true) { Cards() }
     @Test fun icons() = screenTest("Gallery-icons") { Icons() }
@@ -119,6 +131,18 @@ class GalleryScreens : ScreenTest() {
                 LevelRow(0, {}, "Brightness", icon = R.drawable.ic_brightness)
                 LevelRow(18, {}, "Volume")
             }
+        }
+    }
+
+    @Composable
+    private fun SmallPanel() = PanelFrame("Subtitles", {}) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StepperRow("Text size", "Medium", {}, {}, "Smaller text", "Larger text")
+            StepperRow("Speed", "1.25×", {}, {}, "Slower", "Faster")
+            StepperRow(
+                "Timing", "0.5 s later", {}, {}, "Half a second sooner", "Half a second later",
+                lessWord = "Sooner", moreWord = "Later",
+            )
         }
     }
 

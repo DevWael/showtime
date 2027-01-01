@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,9 +131,9 @@ fun <T> ChoiceRow(
     chosen: T,
     onChoose: (T) -> Unit,
     modifier: Modifier = Modifier,
-    optionsWidth: Dp = if (LocalCompact.current) 360.dp else 456.dp,
+    optionsWidth: Dp = if (LocalCompact.current) 348.dp else 456.dp,
 ) = RowCard(modifier) {
-    Words(label, ShowtimeType.row, Modifier.weight(1f), maxLines = 1, fitDownTo = 24.sp)
+    Words(label, ShowtimeType.row, Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, fitDownTo = 24.sp)
     LeftToRight {
         Row(Modifier.width(optionsWidth).selectableGroup(), Arrangement.spacedBy(12.dp)) {
             for ((value, text) in options) {
@@ -189,6 +190,7 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier:
 /**
  * Less, the value, more. Null for [onLess] or [onMore] means it is at its end.
  * With [lessWord] and [moreWord] the buttons carry words, "Sooner" and "Later", and no signs.
+ * On the small canvas the value takes less than [valueWidth], so the label fits in a panel there too.
  */
 @Composable
 fun StepperRow(
@@ -203,7 +205,8 @@ fun StepperRow(
     moreWord: String? = null,
     valueWidth: Dp = 150.dp,
 ) = RowCard(modifier) {
-    Words(label, ShowtimeType.row, Modifier.weight(1f), maxLines = 1, fitDownTo = 24.sp)
+    Words(label, ShowtimeType.row, Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, fitDownTo = 24.sp)
+    val room = if (LocalCompact.current) valueWidth.coerceAtMost(if (lessWord == null) 104.dp else 120.dp) else valueWidth
     // Less stays left of more, whichever side the driver sits.
     LeftToRight {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +214,7 @@ fun StepperRow(
             Words(
                 value,
                 if (lessWord == null) type(30, 38, 700, tabular = true) else type(26, 32, 700, tabular = true),
-                Modifier.width(valueWidth).semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.width(room).semantics { liveRegion = LiveRegionMode.Polite },
                 maxLines = 1,
                 align = TextAlign.Center,
                 fitDownTo = 24.sp,
@@ -229,17 +232,19 @@ private fun StepButton(@DrawableRes icon: Int, word: String?, label: String, onC
         )
         return
     }
+    val compact = LocalCompact.current
     val c = LocalColors.current
     val paint = if (onClick != null) ButtonPaint(c.s3, c.ink) else ButtonPaint(Color.Transparent, c.off, c.s3)
     Box(
         Modifier
             .height(76.dp)
+            .widthIn(min = 76.dp)
             .press(onClick ?: {}, 30.dp, label, enabled = onClick != null)
             .surface(paint, 30.dp, 3.dp)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (compact) 8.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Words(word, type(26, 32, 650), color = paint.ink, maxLines = 1)
+        Words(word, if (compact) type(24, 30, 650) else type(26, 32, 650), color = paint.ink, maxLines = 1)
     }
 }
 
