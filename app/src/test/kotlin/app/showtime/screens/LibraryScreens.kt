@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -46,7 +48,7 @@ class LibraryScreens : ScreenTest() {
 
     @Composable
     private fun InShell(item: MenuItem, page: @Composable () -> Unit) {
-        val queue = graph.queue.entries.value
+        val queue by graph.queue.entries.collectAsState()
         MenuShell(item, queue.size, queue.isNotEmpty() && queue.none { it.video.available }, {}) {
             Box(Modifier.weight(1f).fillMaxHeight()) { page() }
         }

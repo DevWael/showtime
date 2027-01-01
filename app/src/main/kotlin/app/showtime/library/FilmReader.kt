@@ -3,8 +3,8 @@ package app.showtime.library
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.net.toUri
 import java.io.Closeable
 import java.io.IOException
 
@@ -28,7 +28,7 @@ fun interface FilmReaders {
 class SystemFilmReaders(private val resolver: ContentResolver) : FilmReaders {
     override fun open(uri: String): FilmReader {
         val file = try {
-            resolver.openFileDescriptor(Uri.parse(uri), "r")
+            resolver.openFileDescriptor(uri.toUri(), "r")
         } catch (e: RuntimeException) {
             throw IOException(e)
         } ?: throw IOException("Nothing at $uri")

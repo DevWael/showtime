@@ -41,7 +41,6 @@
     <string name="library_looking_why">They show up here as we find them.</string>
     <string name="library_not_allowed">Showtime may not see your videos</string>
     <string name="library_not_allowed_why">Allow it, and they show up here.</string>
-    <string name="library_folder_needed">Show us your videos</string>
 
     <!-- Sort -->
     <string name="library_sort_by">Sort by</string>

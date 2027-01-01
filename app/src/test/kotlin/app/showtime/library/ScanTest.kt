@@ -119,6 +119,8 @@ class ScanTest {
 
         // Not behind other apps.
         library.onBackground()
+        // The look that follows once a new drive can be trusted has to be over.
+        Thread.sleep(500)
         unit.scan()
         val before = unit.media.queries
         change()

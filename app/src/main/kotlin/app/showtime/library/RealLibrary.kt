@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.room.withTransaction
 import app.showtime.core.data.FolderGrantRow
 import app.showtime.core.data.LibraryRepository
@@ -430,13 +432,13 @@ class RealLibrary(
 
     private fun foldersAsked(): Set<String> = notes.getStringSet(ASKED, null).orEmpty()
     private fun noteAsked(volumeId: String, asked: Boolean) =
-        notes.edit().putStringSet(ASKED, if (asked) foldersAsked() + volumeId else foldersAsked() - volumeId).apply()
+        notes.edit { putStringSet(ASKED, if (asked) foldersAsked() + volumeId else foldersAsked() - volumeId) }
 
     private suspend fun usableFolders(): Map<String, PickedFolder> {
         val allowed = resolver.persistedUriPermissions.filter { it.isReadPermission }.mapTo(HashSet()) { it.uri.toString() }
         val usable = HashMap<String, PickedFolder>()
         for (grant in dao.grants()) {
-            val folder = pickedFolder(Uri.parse(grant.treeUri))
+            val folder = pickedFolder(grant.treeUri.toUri())
             if (grant.treeUri in allowed && folder != null) {
                 usable[grant.volumeId] = folder
             } else {
@@ -496,7 +498,7 @@ class RealLibrary(
         val film = store.find(id) ?: return@withContext DeleteResult.Deleted
         if (!isIn(film.volumeId)) return@withContext DeleteResult.Failed
         files.closeVideo(id)
-        val uri = Uri.parse(film.uri)
+        val uri = film.uri.toUri()
         val result = try {
             if (uri.authority == DRIVES_AUTHORITY) deleteDocument(uri) else deleteIndexed(id, uri)
         } catch (_: RuntimeException) {

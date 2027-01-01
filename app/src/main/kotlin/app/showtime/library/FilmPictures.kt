@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.util.LruCache
+import androidx.core.graphics.get
 import app.showtime.core.data.Thumbnails
 import app.showtime.core.model.Video
 import kotlinx.coroutines.CoroutineDispatcher
@@ -70,7 +71,7 @@ class PictureFiles(private val dir: File, private val maxBytes: Long) {
 internal fun isBlack(picture: Bitmap): Boolean {
     var light = 0
     for (y in 1..12) for (x in 1..16) {
-        val c = picture.getPixel(picture.width * x / 17, picture.height * y / 13)
+        val c = picture[picture.width * x / 17, picture.height * y / 13]
         if ((Color.red(c) * 3 + Color.green(c) * 6 + Color.blue(c)) / 10 > 26) light++
     }
     return light < 8

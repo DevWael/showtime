@@ -302,7 +302,7 @@ private fun AsidePicture(picture: Painter, available: Boolean) {
 private fun BoxScope.Shade() {
     fun dark(alpha: Float) = Color(0xFF08080A).copy(alpha = alpha)
     val brush = if (Showtime.rightHand) {
-        Brush.horizontalGradient(.24f to dark(0f), .42f to dark(.6f), 1f to dark(.86f))
+        Brush.horizontalGradient(0f to dark(0f), .36f to dark(.72f), 1f to dark(.86f))
     } else {
         Brush.horizontalGradient(0f to dark(.86f), .64f to dark(.72f), 1f to dark(0f))
     }
