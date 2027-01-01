@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import androidx.core.net.toUri
 import java.io.Closeable
+import java.io.FileInputStream
 import java.io.IOException
 
 /** Looks inside a film: its length, its size, a frame. */
@@ -22,16 +23,18 @@ interface FilmReader : Closeable {
 
 /** Opens a film, or throws when it cannot be read. */
 fun interface FilmReaders {
-    fun open(uri: String): FilmReader
+    /** @param hold gets the file before anything is read from it, so that it can be shut while that hangs. */
+    fun open(uri: String, hold: (Closeable) -> Unit): FilmReader
 }
 
 class SystemFilmReaders(private val resolver: ContentResolver) : FilmReaders {
-    override fun open(uri: String): FilmReader {
+    override fun open(uri: String, hold: (Closeable) -> Unit): FilmReader {
         val file = try {
             resolver.openFileDescriptor(uri.toUri(), "r")
         } catch (e: RuntimeException) {
             throw IOException(e)
         } ?: throw IOException("Nothing at $uri")
+        hold(file)
         return try {
             SystemFilmReader(file)
         } catch (e: RuntimeException) {
@@ -77,5 +80,28 @@ private class SystemFilmReader(private val file: ParcelFileDescriptor) : FilmRea
         } finally {
             file.close()
         }
+    }
+}
+
+/** Reads how a file starts, for the ones whose name does not say what they are. */
+fun interface FileHeads {
+    /** The first [bytes] of it, or less when it is shorter. Throws when it cannot be read. */
+    fun read(uri: String, bytes: Int, hold: (Closeable) -> Unit): ByteArray
+}
+
+class SystemFileHeads(private val resolver: ContentResolver) : FileHeads {
+    override fun read(uri: String, bytes: Int, hold: (Closeable) -> Unit): ByteArray {
+        val file = try {
+            resolver.openFileDescriptor(uri.toUri(), "r")
+        } catch (e: RuntimeException) {
+            throw IOException(e)
+        } ?: throw IOException("Nothing at $uri")
+        hold(file)
+        val head = ByteArray(bytes)
+        var have = 0
+        FileInputStream(file.fileDescriptor).use { input ->
+            while (have < bytes) have += input.read(head, have, bytes - have).takeIf { it > 0 } ?: break
+        }
+        return head.copyOf(have)
     }
 }

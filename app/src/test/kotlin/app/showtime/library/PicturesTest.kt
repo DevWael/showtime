@@ -43,7 +43,7 @@ class PicturesTest {
     private var blackUntil = 0L
     private var readable = true
 
-    private val readers = FilmReaders {
+    private val readers = FilmReaders { _, _ ->
         if (!readable) throw IOException("broken")
         opened.incrementAndGet()
         object : FilmReader {
@@ -162,5 +162,94 @@ class PicturesTest {
         for (i in 1..5) File(dir, "$i").apply { writeBytes(ByteArray(1_000)); setLastModified(i * 10_000L) }
         store.trim()
         assertEquals(setOf("3", "4", "5"), dir.list()!!.toSet())
+    }
+
+    @Test
+    fun halfAPictureIsNotKept() {
+        val dir = File(folder.root, "half")
+        val red = Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        PictureFiles(dir, 1L shl 20).write("old", red)
+        val failing = listOf<(Bitmap, java.io.OutputStream) -> Boolean>(
+            { b, out -> b.compress(Bitmap.CompressFormat.JPEG, 86, out); false },
+            { _, out -> out.write(1); throw IOException("No space left") },
+        )
+        for (pack in failing) {
+            val files = PictureFiles(dir, 1L shl 20, pack)
+            files.write("new", red)
+            assertEquals("nothing left lying about", emptyList<String>(), dir.list()!!.filter { it.endsWith(".tmp") })
+            assertNull(files.read("new", 16))
+            files.write("old", red)
+            assertNotNull("the good one stays", files.read("old", 16))
+        }
+    }
+
+    // ---- Films that hang
+
+    private val letGo = java.util.concurrent.CountDownLatch(1)
+    @After fun letThemGo() = letGo.countDown()
+
+    private fun hanging(limitMs: Long, hangs: (String) -> Boolean) = FilmPictures(
+        PictureFiles(File(folder.root, "p"), 1L shl 20), files,
+        { uri, hold -> if (hangs(uri)) letGo.await(); readers.open(uri, hold) },
+        scope, { "${it.id} $stamp" }, memoryBytes = 1 shl 22, idleMs = 200, limitMs = limitMs,
+    )
+
+    @Test
+    fun filmsThatHangDoNotHoldUpTheOthers() = runBlocking {
+        val bad = List(4) { film.copy(id = 50L + it, uri = "hangs") }
+        val p = hanging(300) { it == "hangs" }
+        val waiting = bad.map { async { p.poster(it, 256) } }
+        val good = kotlinx.coroutines.withTimeoutOrNull(3_000) { p.poster(film, 256) }
+        assertNotNull("a good one behind four bad ones", good)
+        waiting.awaitAll().forEach { assertNull(it) }
+
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(3_000) { p.frame(bad[0], 5_000, 320) ?: 0 }.takeIf { it != 0 })
+        assertNotNull("dragging goes on", kotlinx.coroutines.withTimeoutOrNull(3_000) { p.frame(film, 5_000, 320) })
+        val from = System.nanoTime()
+        assertNull(p.frame(bad[0], 6_000, 320))
+        assertTrue("it is not waited for twice", System.nanoTime() - from < 250_000_000)
+    }
+
+    @Test
+    fun aFileIsShutWhileItIsStillBeingOpened() {
+        val shut = java.util.concurrent.CountDownLatch(1)
+        val held = java.util.concurrent.CountDownLatch(1)
+        var error: Throwable? = null
+        val opening = Thread {
+            try {
+                files.open("usb", 1) { hold ->
+                    hold(java.io.Closeable { shut.countDown() })
+                    held.countDown()
+                    // As setDataSource does: it ends when its file is shut.
+                    if (!shut.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw AssertionError("nobody shut it")
+                    java.io.Closeable { }
+                }
+            } catch (e: Throwable) {
+                error = e
+            }
+        }.apply { start() }
+        held.await()
+        files.close("usb")
+        opening.join()
+        assertTrue("$error", error is IOException)
+        assertEquals(0, files.count)
+    }
+
+    @Test
+    fun theFileIsHandedOverBeforeItIsRead() {
+        // A file that is no film: reading it fails, and by then it must be known.
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val file = File(folder.root, "no.mp4").apply { writeText("no film") }
+        val handed = mutableListOf<java.io.Closeable>()
+        try {
+            SystemFilmReaders(app.contentResolver).open(android.net.Uri.fromFile(file).toString()) {
+                handed += it
+                throw IOException("The drive is going out")
+            }
+            throw AssertionError("It went on")
+        } catch (e: IOException) {
+            assertEquals("The drive is going out", e.message)
+        }
+        assertEquals(1, handed.size)
     }
 }

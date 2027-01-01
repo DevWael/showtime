@@ -53,14 +53,12 @@ import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.title
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
 internal fun FilmScreen(graph: AppGraph, d: Destination.Film) {
-    // A list, so that "not read yet" and "gone" are two things.
-    val found by remember(d.id) { graph.videos.observeOne(d.id).map { listOfNotNull(it) } }.collectAsStateWithLifecycle(null)
+    val found = rememberFilm(graph, d.id)
     LaunchedEffect(found) { if (found?.isEmpty() == true && graph.here == d) graph.navigator.back() }
     val film = found?.firstOrNull() ?: return
 

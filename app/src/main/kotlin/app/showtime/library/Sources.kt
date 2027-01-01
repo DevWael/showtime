@@ -24,37 +24,64 @@ data class FoundVideo(
     val modifiedAt: Long = 0,
 )
 
+/** What the index has of a drive. [whole] is false when only its videos could be asked for, not its other files. */
+class Listing(val videos: List<FoundVideo>, val whole: Boolean)
+
 /** What Android's own index holds about a drive. */
 class SystemIndex(private val resolver: ContentResolver) {
     /**
      * The videos on a drive, or null when the index cannot say, as for a drive it does not know. Files in the bin or
      * still being written do not come along: that is Android's default.
+     *
+     * Android goes by the ending to tell what a file is, and knows only some. Others it takes for sound (rm), and may
+     * show us until Android 12. Most it lists as "something" (divx, vob, mk3d and more) and hides from us altogether; a
+     * folder the viewer opens is the only way to those.
      */
-    suspend fun videos(volumeId: String): List<FoundVideo>? {
+    suspend fun videos(volumeId: String): Listing? {
         val all = MediaStore.Video.Media.getContentUri(volumeId)
+        val known = arrayOf(MediaStore.Video.Media.DURATION, MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT)
+        val videos = list(volumeId, all, known, null) { id, _ -> ContentUris.withAppendedId(all, id).toString() } ?: return null
+
+        val endings = videoEndings.joinToString(" OR ") { "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE '%.$it'" }
+        val type = MediaStore.Files.FileColumns.MEDIA_TYPE
+        val files = MediaStore.Files.getContentUri(volumeId)
+        val others = list(
+            volumeId, files, arrayOf(type), "$type != ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO} AND ($endings)",
+        ) { id, kind ->
+            // Android asks for consent to delete by the address of its kind only.
+            val sound = kind == MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO.toLong()
+            ContentUris.withAppendedId(if (sound) MediaStore.Audio.Media.getContentUri(volumeId) else files, id).toString()
+        }
+        return Listing(videos + others.orEmpty(), whole = others != null)
+    }
+
+    /** [more] holds length, width and height, or the kind of file. */
+    private suspend fun list(
+        volumeId: String, from: Uri, more: Array<String>, where: String?, uriOf: (id: Long, kind: Long) -> String,
+    ): List<FoundVideo>? {
         val columns = arrayOf(
-            MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.RELATIVE_PATH,
-            MediaStore.Video.Media.DATA, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.WIDTH,
-            MediaStore.Video.Media.HEIGHT, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_ADDED,
-            MediaStore.Video.Media.DATE_MODIFIED,
-        )
+            MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.Video.Media.DATA, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+        ) + more
         val found = ArrayList<FoundVideo>()
-        val cursor = query(all, columns) ?: return null
+        val cursor = query(from, columns, where) ?: return null
         cursor.use { c ->
             val at = columns.map { c.getColumnIndex(it) }
             fun text(i: Int) = if (at[i] < 0 || c.isNull(at[i])) null else c.getString(at[i])
-            fun number(i: Int) = if (at[i] < 0 || c.isNull(at[i])) 0L else c.getLong(at[i])
+            fun number(i: Int) = if (i >= at.size || at[i] < 0 || c.isNull(at[i])) 0L else c.getLong(at[i])
             while (c.moveToNext()) {
                 currentCoroutineContext().ensureActive()
                 val path = pathOnDrive(text(2), text(1), text(3)) ?: continue
-                if (isOutOfSight(path)) continue
+                if (isOutOfSight(path) || !isVideoFile(path.substringAfterLast('/'), if (where == null) "video/*" else null)) continue
                 // A stick is read anew by every car, so "added" only says when it was plugged in there. The file's
                 // own date puts new films first, and a folder scan gives the same.
-                val modified = number(9) * 1000
-                val added = if (volumeId == BUILT_IN) number(8) * 1000 else modified
+                val modified = number(6) * 1000
+                val added = if (volumeId == BUILT_IN) number(5) * 1000 else modified
+                val film = where == null
                 found += FoundVideo(
-                    path, ContentUris.withAppendedId(all, number(0)).toString(), number(4).coerceAtLeast(0),
-                    number(5).toInt(), number(6).toInt(), number(7), added, modified,
+                    path, uriOf(number(0), number(7)), if (film) number(7).coerceAtLeast(0) else 0,
+                    if (film) number(8).toInt() else 0, if (film) number(9).toInt() else 0, number(4), added, modified,
                 )
             }
         }
@@ -77,8 +104,8 @@ class SystemIndex(private val resolver: ContentResolver) {
             yes
         } == true
 
-    private fun query(uri: Uri, columns: Array<String>): Cursor? = try {
-        resolver.query(uri, columns, null, null, null)
+    private fun query(uri: Uri, columns: Array<String>, where: String? = null): Cursor? = try {
+        resolver.query(uri, columns, where, null, null)
     } catch (_: RuntimeException) {
         // No such drive, no permission, or the index is being rebuilt.
         null
@@ -111,8 +138,11 @@ fun pickedFolder(tree: Uri): PickedFolder? {
     return PickedFolder(tree, if (root == "primary") BUILT_IN else root.lowercase(Locale.US), id.substringAfter(':', "").trim('/'))
 }
 
-/** What was seen on the way through a folder. [complete] is false when a part of it could not be read. */
-data class Walk(val files: Int, val complete: Boolean)
+/**
+ * What was seen on the way through a folder. [complete] is false when a part of it could not be read. [nothing] is true
+ * when the folder itself was empty, which is also what a drive shows that is being pulled out.
+ */
+data class Walk(val files: Int, val complete: Boolean, val nothing: Boolean)
 
 /** Goes through a picked folder, one folder at a time, for units whose index leaves the drive out. */
 class FolderWalk(private val resolver: ContentResolver) {
@@ -121,6 +151,7 @@ class FolderWalk(private val resolver: ContentResolver) {
         val seen = HashSet(waiting)
         var files = 0
         var complete = true
+        var nothing: Boolean? = null
         while (waiting.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             val here = children(folder.tree, waiting.removeFirst())
@@ -128,6 +159,7 @@ class FolderWalk(private val resolver: ContentResolver) {
                 complete = false
                 continue
             }
+            if (nothing == null) nothing = here.isEmpty()
             // The owner's wish to keep a folder out of every gallery.
             if (here.any { it.name == ".nomedia" }) continue
             val videos = ArrayList<FoundVideo>()
@@ -147,7 +179,7 @@ class FolderWalk(private val resolver: ContentResolver) {
             }
             if (videos.isNotEmpty()) onVideos(videos)
         }
-        return Walk(files, complete)
+        return Walk(files, complete, nothing == true)
     }
 
     private class Child(val id: String, val name: String, val mime: String?, val size: Long, val modified: Long) {

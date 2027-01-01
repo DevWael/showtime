@@ -67,13 +67,48 @@ private fun cameraDate(name: String, locale: Locale): String? {
     }
 }
 
-private val videoEndings = setOf(
-    "mp4", "m4v", "mkv", "webm", "avi", "mov", "qt", "ts", "m2ts", "mts", "mpg", "mpeg", "m2v", "vob", "wmv", "asf", "flv",
-    "f4v", "3gp", "3g2", "ogv", "ogm", "divx", "rm", "rmvb",
+/** Every ending a film can have. Android's own tables lack some of them: see [SystemIndex.videos]. */
+internal val videoEndings = setOf(
+    "mp4", "m4v", "mov", "qt", "3gp", "3g2", "f4v", "mkv", "mk3d", "webm", "avi", "divx", "ts", "m2t", "m2ts", "mts", "tp",
+    "trp", "mpg", "mpeg", "mpe", "m2p", "vob", "mod", "tod", "flv", "wmv", "asf", "rm", "rmvb", "ogv", "ogm", "m2v",
 )
 
+/**
+ * Endings that other files have as well: TypeScript (ts, mts), music of old trackers (mod), and whatever else people
+ * call so. What such a file starts with decides: [startsLikeAFilm].
+ */
+private val doubtfulEndings = setOf("ts", "mts", "m2t", "tp", "trp", "m2p", "vob", "mod", "tod", "rm")
+
+private fun ending(name: String) = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+// The menus of a DVD. Its films are VTS_01_1.VOB and on.
+private val discMenu = Regex("(?:VIDEO_TS|VTS_\\d\\d_0)\\.VOB", RegexOption.IGNORE_CASE)
+
 fun isVideoFile(name: String, mime: String?): Boolean =
-    mime?.startsWith("video/") == true || name.substringAfterLast('.', "").lowercase(Locale.ROOT) in videoEndings
+    !discMenu.matches(name) && (mime?.startsWith("video/") == true || ending(name) in videoEndings)
+
+fun isDoubtful(name: String): Boolean = ending(name) in doubtfulEndings
+
+/** No film of a doubtful kind is this small, and nearly every TypeScript file is. */
+const val TOO_SMALL_FOR_A_FILM = 64L * 1024
+
+/** How much of a file [startsLikeAFilm] needs: a broken packet and six whole ones of the longest kind. */
+const val HEAD_BYTES = 1_500
+
+/** Whether the first bytes of a file are those of a film. */
+fun startsLikeAFilm(head: ByteArray): Boolean {
+    fun at(i: Int, vararg bytes: Int) = bytes.indices.all { head.size > i + it && head[i + it].toInt() and 0xFF == bytes[it] }
+    fun at(i: Int, text: String) = at(i, *IntArray(text.length) { text[it].code })
+    // MPEG: a pack or a sequence. Real, MP4 and QuickTime, Matroska and WebM, AVI.
+    if (at(0, 0, 0, 1, 0xBA) || at(0, 0, 0, 1, 0xB3) || at(0, ".RMF") || at(4, "ftyp") || at(4, "moov") || at(4, "mdat")) return true
+    if (at(0, 0x1A, 0x45, 0xDF, 0xA3) || at(0, "RIFF") && at(8, "AVI ")) return true
+    // Words, such as TypeScript, have none of the lowest bytes. A stream has them everywhere.
+    if (head.none { it in 0..8 || it in 14..26 }) return false
+    // A transport stream: a mark at every packet. A recording can start in the middle of one.
+    return listOf(188, 192, 204).any { step ->
+        (0 until step).any { from -> from + step * 5 < head.size && (0..5).all { head[from + step * it] == 0x47.toByte() } }
+    }
+}
 
 private val systemFolders = setOf("lost.dir", "system volume information", "\$recycle.bin")
 

@@ -157,6 +157,7 @@ fun FilmCard(
     width: Dp = 256.dp,
     pictureHeight: Dp = 130.dp,
     titleStyle: TextStyle = ShowtimeType.cardTitle,
+    titleLines: Int = 1,
     detailStyle: TextStyle = ShowtimeType.detail,
     titleGap: Dp = 12.dp,
     progress: Float = 0f,
@@ -178,7 +179,7 @@ fun FilmCard(
             Spacer(Modifier.height(titleGap))
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(end = 30.dp)) {
-                    Words(title, titleStyle, maxLines = 1, fitDownTo = 26.sp)
+                    Words(title, titleStyle, maxLines = titleLines, fitDownTo = 26.sp.takeIf { titleLines == 1 })
                     Words(detail, detailStyle, color = LocalColors.current.dim, maxLines = 1)
                 }
                 Icon(

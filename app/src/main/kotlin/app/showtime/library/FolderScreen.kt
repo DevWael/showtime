@@ -181,8 +181,8 @@ private fun Picked(graph: AppGraph, film: Video, films: List<Video>, width: Dp, 
                 r.getString(R.string.library_play_all, playable.size),
                 {
                     scope.launch {
-                        graph.queue.replaceAll(playable.drop(1).map { it.id })
-                        graph.navigator.go(Destination.Player(playable.first().id))
+                        val first = graph.queue.playAll(playable.map { it.id }) ?: return@launch
+                        graph.navigator.go(Destination.Player(first))
                     }
                 },
                 Modifier.weight(1f),

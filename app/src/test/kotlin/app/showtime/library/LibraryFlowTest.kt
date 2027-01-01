@@ -263,9 +263,10 @@ class LibraryFlowTest {
         tapLabel("Details of Flight 1")
         assertEquals(Destination.Film(21), here)
         tapLabel("Back")
+        compose.runOnUiThread { graph.queue.entries.value = listOf(app.showtime.core.model.QueueEntry(7, Samples.spring)) }
         tap("Play all 3")
         assertEquals(Destination.Player(20), here)
-        assertEquals(listOf(21L, 22L), graph.queue.entries.value.map { it.video.id })
+        assertEquals("the list is kept", listOf(21L, 22L, Samples.spring.id), graph.queue.entries.value.map { it.video.id })
     }
 
     @Test
@@ -586,7 +587,7 @@ class LibraryFlowTest {
         answer = { ActivityResult(Activity.RESULT_OK, Intent().setData(folder)) }
         graph.library.folderAnswer = FolderAnswer.OTHER_DRIVE
         tap("Choose folder")
-        compose.onNodeWithText("That was somewhere else. Please choose the SD card.").assertExists()
+        compose.onNodeWithText("That was somewhere else. Please open a folder on the SD card.").assertExists()
         graph.library.folderAnswer = FolderAnswer.SAVED
         tap("Choose folder")
         graph.videos.films.value = Samples.films + Samples.spring.copy(id = 99, volumeId = Samples.SD, volumeKind = VolumeKind.SD)
@@ -618,5 +619,155 @@ class LibraryFlowTest {
         settle()
         assertEquals("no question over a film", Destination.Player(1), here)
         assertNull(graph.library.foldersUsed.firstOrNull())
+    }
+
+    // ---- A drive the unit does not list
+
+    private fun unseen(picker: Boolean) {
+        graph.videos = FakeVideoStore(emptyList())
+        graph.library = FakeLibrary(graph.videos, listOf(Samples.sd.copy(videoCount = 0), Samples.tablet))
+        graph.library.unseen += Samples.SD
+        if (picker) graph.library.folderPicker = Intent("pick")
+    }
+
+    @Test
+    fun aDriveNobodyLookedAtIsNotCalledEmpty() {
+        unseen(picker = true)
+        show(Destination.EmptyDrive(Samples.SD))
+        compose.onNodeWithText("No videos\non this card").assertDoesNotExist()
+        compose.onNodeWithText("We looked everywhere and found no video.").assertDoesNotExist()
+        compose.onNodeWithText("Look again").assertDoesNotExist()
+        val folder = android.net.Uri.parse("content://folder")
+        answer = { ActivityResult(Activity.RESULT_OK, Intent().setData(folder)) }
+        graph.library.folderAnswer = FolderAnswer.OTHER_DRIVE
+        tap("Choose folder")
+        compose.onNodeWithText("That was somewhere else.", substring = true).assertExists()
+        graph.library.folderAnswer = FolderAnswer.SAVED
+        graph.library.unseen.clear()
+        graph.videos.films.value = listOf(Samples.spring.copy(volumeId = Samples.SD))
+        tap("Choose folder")
+        assertEquals(Destination.Library(Samples.SD), here)
+    }
+
+    @Test
+    fun withoutAPickerThereIsNoButtonThatCannotHelp() {
+        unseen(picker = false)
+        show(Destination.EmptyDrive(Samples.SD))
+        compose.onNodeWithText("This unit does not show apps what is on the SD card.").assertExists()
+        for (button in listOf("Look again", "Choose folder")) compose.onNodeWithText(button).assertDoesNotExist()
+        on(Destination.Library(Samples.SD))
+        compose.onNodeWithText("We cannot see its videos yet").assertExists()
+        compose.onNodeWithText("We looked and found none.").assertDoesNotExist()
+        for (button in listOf("Look again", "Choose folder")) compose.onNodeWithText(button).assertDoesNotExist()
+    }
+
+    @Test
+    fun theLibraryAsksForTheFolderToo() {
+        unseen(picker = true)
+        show(Destination.Library(Samples.SD))
+        compose.onNodeWithText("Look again").assertDoesNotExist()
+        answer = { ActivityResult(Activity.RESULT_CANCELED, null) }
+        tap("Choose folder")
+        assertEquals(listOf<Any?>(null), graph.library.foldersUsed)
+    }
+
+    @Test
+    @Config(sdk = [29, 30, 36])
+    fun aCardIsGivenByAFolderFromAndroid11On() {
+        unseen(picker = true)
+        show(Destination.EmptyDrive(Samples.SD))
+        compose.onNodeWithText(
+            if (android.os.Build.VERSION.SDK_INT < 30) "This unit does not list the SD card. Tap Choose folder, then Use this folder."
+            else "This unit does not list the SD card. Open the folder with your films, then tap Use this folder.",
+        ).assertExists()
+    }
+
+    // ---- Coming back from Reading during the first search
+
+    @Test
+    fun readingIsOpenedOnceForASearch() {
+        graph.videos = FakeVideoStore(emptyList())
+        graph.library = FakeLibrary(graph.videos)
+        graph.library.scan.value = ScanState.Reading(0, null, Samples.USB)
+        show()
+        assertEquals(Destination.Reading(), here)
+        assertEquals("the search that runs is enough", 0, graph.library.rescans)
+        goBack()
+        assertEquals(Destination.Home, here)
+        compose.onNodeWithText("Still looking\nfor videos").assertExists()
+        graph.library.scan.value = ScanState.Reading(0, .5f, Samples.SD)
+        settle()
+        assertEquals("not sent away again", Destination.Home, here)
+        tap("Library")
+        assertEquals(Destination.Library(), here)
+        goBack()
+        assertEquals(Destination.Home, here)
+        graph.library.scan.value = ScanState.Done
+        settle()
+        compose.onNodeWithText("Still looking\nfor videos").assertDoesNotExist()
+        compose.onNodeWithText("Look again").assertExists()
+        // The next search may be shown again.
+        graph.library.scan.value = ScanState.Reading(0, null, Samples.USB)
+        settle()
+        assertEquals(Destination.Reading(), here)
+    }
+
+    // ---- Films that are no longer chosen
+
+    @Test
+    fun pagesOfAFilmThatIsNoLongerChosenClose() {
+        toDelete()
+        graph.library.hidden.value = setOf(2)
+        settle()
+        assertEquals(listOf(Destination.Home, Destination.Library(Samples.USB)), way)
+        graph.library.hidden.value = emptySet()
+        settle()
+        on(Destination.Film(2))
+        graph.library.hidden.value = setOf(2)
+        settle()
+        assertEquals(Destination.Library(Samples.USB), here)
+        assertTrue("its row stays", stillThere)
+    }
+
+    @Test
+    fun choosingMoreVideosLooksAgain() {
+        start(listOf(Samples.spring), at = Destination.Library(Samples.USB))
+        graph.library.access.value = VideoAccess.SELECTED
+        settle()
+        val before = graph.library.rescans
+        answer = {
+            // A person takes a while.
+            android.os.SystemClock.sleep(2_000)
+            emptyMap<String, Boolean>()
+        }
+        tap("Choose more videos")
+        assertEquals(before + 1, graph.library.rescans)
+        assertNull("not the settings", shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    // ---- Delete, while it runs
+
+    @Test
+    fun aFilmErasedFromElsewhereClosesItsDeletePage() {
+        toDelete()
+        graph.videos.films.value = graph.videos.films.value.filter { it.id != 2L }
+        settle()
+        assertEquals(listOf(Destination.Home, Destination.Library(Samples.USB)), way)
+    }
+
+    @Test
+    fun thereIsNoTurningBackWhileItIsErased() {
+        toDelete()
+        val end = kotlinx.coroutines.CompletableDeferred<Unit>()
+        graph.library.deleteWaits = end
+        tap("Delete video")
+        compose.onNodeWithText("Keep it").assertDoesNotExist()
+        compose.onNodeWithText("Delete video").assertDoesNotExist()
+        compose.onNodeWithText("Deleting…").assertExists()
+        goBack()
+        assertEquals(Destination.Delete(2), here)
+        end.complete(Unit)
+        settle()
+        assertEquals(listOf(Destination.Home, Destination.Library(Samples.USB)), way)
     }
 }

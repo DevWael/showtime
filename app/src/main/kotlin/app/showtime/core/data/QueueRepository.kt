@@ -41,6 +41,14 @@ interface QueueRepository {
     suspend fun replaceAll(videoIds: List<Long>)
     suspend fun clear()
 
+    /**
+     * Plays several films one after another and loses nothing: gives back the first of [videoIds] to play now, puts the
+     * others at the front in that order, and keeps what was in the list behind them. A film that was in the list already
+     * moves, so it is in there once, and the one to play now is not in there. Films that are gone or on a missing drive
+     * are left out. Null when there is none to play.
+     */
+    suspend fun playAll(videoIds: List<Long>): Long?
+
     /** Takes the next film that can play off the list. Films on a missing drive are passed over and stay. */
     suspend fun takeNext(): QueueEntry?
 }
@@ -99,6 +107,18 @@ class RoomQueueRepository(private val dao: QueueDao, scope: CoroutineScope) : Qu
     override suspend fun replaceAll(videoIds: List<Long>) = dao.edit { rows ->
         rows.clear()
         videoIds.filter { dao.hasVideo(it) }.forEachIndexed { i, id -> rows.add(QueueRow(dao.insert(QueueRow(videoId = id, position = i)), id, i)) }
+    }
+
+    override suspend fun playAll(videoIds: List<Long>): Long? {
+        var first: Long? = null
+        dao.edit { rows ->
+            val films = videoIds.distinct().filter { dao.canPlay(it) }
+            first = films.firstOrNull() ?: return@edit
+            val before = rows.associateBy { it.videoId }
+            rows.removeAll { it.videoId in films }
+            rows.addAll(0, films.drop(1).map { id -> before[id] ?: QueueRow(dao.insert(QueueRow(videoId = id, position = 0)), id, 0) })
+        }
+        return first
     }
 
     override suspend fun clear() = dao.clear()

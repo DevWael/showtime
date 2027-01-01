@@ -3,6 +3,7 @@ package app.showtime.library
 import android.content.ActivityNotFoundException
 import android.content.res.Resources
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +76,8 @@ import app.showtime.core.ui.heading
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.title
 import app.showtime.core.ui.type
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 // ---- Words
@@ -114,6 +117,20 @@ internal fun Resources.theDrive(video: Video, volumes: List<Volume>): String {
 
 internal fun Resources.plugIn(kind: VolumeKind) =
     getString(if (kind == VolumeKind.SD) R.string.library_plug_in_sd else R.string.library_plug_in_usb)
+
+/**
+ * What to do in the folder picker. From Android 11 on it does not give away an SD card as a whole, only a folder on it;
+ * a USB drive it does.
+ */
+internal fun Resources.folderHelp(kind: VolumeKind, elsewhere: Boolean): String {
+    val inside = kind == VolumeKind.SD && Build.VERSION.SDK_INT >= 30
+    return when {
+        elsewhere && inside -> getString(R.string.library_folder_other_sd)
+        elsewhere -> getString(R.string.library_folder_other, the(kind))
+        inside -> getString(R.string.library_folder_text_sd)
+        else -> getString(R.string.library_folder_text, the(kind))
+    }
+}
 
 internal fun SortOrder.title() = when (this) {
     SortOrder.NEWEST -> R.string.library_sort_newest
@@ -266,7 +283,7 @@ internal fun Notice(
             Icon(icon, if (compact) 52.dp else 64.dp, color = Showtime.colors.dim)
             Column(Modifier.weight(1f)) {
                 Words(title, heading(if (compact) 30 else 36), Modifier.semantics { heading() }, maxLines = 2)
-                if (text != null) Words(text, type(28, 36), color = Showtime.colors.dim, maxLines = 2)
+                if (text != null) Words(text, type(28, 36), color = Showtime.colors.dim, maxLines = 3)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), content = buttons)
@@ -329,6 +346,12 @@ internal fun rememberVolumes(graph: AppGraph): List<Volume> = graph.library.volu
 @Composable
 internal fun rememberFilms(graph: AppGraph, volumeId: String? = null): List<Video>? =
     remember(volumeId) { graph.library.videos(volumeId) }.collectAsStateWithLifecycle(null).value
+
+/** A list, so that "not read yet" (null) and "gone, or not ours to see" (empty) are two things. */
+@Composable
+internal fun rememberFilm(graph: AppGraph, id: Long): List<Video>? = remember(id) {
+    graph.library.videos(null).map { films -> films.filter { it.id == id } }.distinctUntilChanged()
+}.collectAsStateWithLifecycle(null).value
 
 @Composable
 internal fun resources(): Resources = LocalResources.current

@@ -38,7 +38,9 @@ class ScanTest {
         unit.await("the first scan") { library.scan.value in TestUnit.finished || library.scan.value is ScanState.NeedsFolder }
     }
 
-    private fun withPicker() {
+    private fun withPicker() = shadowPicker(unit)
+
+    private fun shadowPicker(unit: TestUnit) {
         val picker = android.content.ComponentName("com.android.documentsui", "com.android.documentsui.Picker")
         shadowOf(unit.app.packageManager).apply {
             addActivityIfNotPresent(picker)
@@ -274,6 +276,14 @@ class ScanTest {
         start()
         library.useFolder(ID, TestUnit.tree("$USB:"))
         unit.await("both") { unit.paths(ID).size == 2 }
+        unit.documents.refused += "$USB:A"
+        repeat(2) {
+            unit.scan()
+            unit.later += 60_000
+        }
+        assertEquals(2, unit.paths(ID).size)
+        unit.documents.refused.clear()
+        // Android's own way: empty, and no error.
         unit.documents.broken += "$USB:A"
         unit.scan()
         assertEquals(2, unit.paths(ID).size)
@@ -289,8 +299,8 @@ class ScanTest {
         unit.await("both") { unit.paths(ID).size == 2 }
         library.useFolder(ID, TestUnit.tree("$USB:A"))
         unit.documents.files -= "$USB:A/a.mp4"
-        unit.scan()
-        assertEquals(setOf("b.mp4"), unit.paths(ID))
+        unit.documents.files += "$USB:A/notes.txt"
+        unit.await("the one that is gone") { unit.scan(); unit.paths(ID) == setOf("b.mp4") }
     }
 
     @Test
@@ -384,5 +394,354 @@ class ScanTest {
         unit.await("usable again") {
             try { unit.files.open(ID, 1) { java.io.Closeable { } }.close(); true } catch (_: java.io.IOException) { false }
         }
+    }
+
+    // ---- Films that are gone, and films that only seem to be
+
+    /** A stick with a folder opened on it, and [films] found. */
+    private fun withFolder(vararg films: String): Unit = runBlocking {
+        withPicker()
+        unit.put(USB)
+        unit.documents.files += films.flatMap { f -> listOfNotNull(f.substringBeforeLast('/', "").ifEmpty { null }?.let { "$USB:$it/" }, "$USB:$f") }.distinct()
+        start()
+        library.useFolder(ID, TestUnit.tree("$USB:"))
+        unit.await("all films") { unit.paths(ID).size == films.size }
+        unit.scan()
+    }
+
+    /** Scans again and again, with more than any waiting time in between. */
+    private fun lookOften() = repeat(3) {
+        unit.later += 60_000
+        unit.scan()
+    }
+
+    @Test
+    fun aStickPulledWhileItsFolderIsReadLosesNothing() = runBlocking {
+        withFolder("A/a.mp4", "B/b.mp4", "c.mp4")
+        val a = unit.find("A/a.mp4")!!
+        unit.store.savePosition(a.id, 9_000)
+        // The first folder is read, then the stick goes. Nobody has said so yet.
+        unit.documents.onAsk = { if (it == "$USB:A") unit.documents.gone += USB }
+        unit.later += 60_000
+        unit.scan()
+        assertEquals(3, unit.paths(ID).size)
+        // And still nobody does.
+        lookOften()
+        assertEquals(setOf("A/a.mp4", "B/b.mp4", "c.mp4"), unit.paths(ID))
+        unit.pullOut(USB)
+        unit.await("out") { unit.store.find(a.id)?.available == false }
+        unit.documents.onAsk = {}
+        unit.plugIn(USB)
+        unit.await("back") { unit.store.find(a.id)?.available == true }
+        lookOften()
+        assertEquals(3, unit.paths(ID).size)
+        assertEquals(9_000, unit.store.find(a.id)!!.positionMs)
+    }
+
+    @Test
+    fun aFilmIsGoneFromAFolderOnlyAtTheSecondLookSomeTimeLater() = runBlocking {
+        unit.close()
+        val unit = TestUnit(TestUnit.quick.copy(sureMs = 10_000))
+        try {
+            shadowPicker(unit)
+            unit.put(USB)
+            unit.documents.files += listOf("$USB:a.mp4", "$USB:b.mp4")
+            unit.library.start()
+            unit.await("the question") { unit.library.scan.value is ScanState.NeedsFolder }
+            unit.library.useFolder(ID, TestUnit.tree("$USB:"))
+            unit.await("both") { unit.paths(ID).size == 2 }
+            unit.scan()
+            unit.documents.files -= "$USB:a.mp4"
+            unit.scan()
+            unit.scan()
+            assertEquals("looked twice, but at once", 2, unit.paths(ID).size)
+            unit.later += 5_000
+            unit.scan()
+            assertEquals(2, unit.paths(ID).size)
+            // It was only a hiccup.
+            unit.documents.files += "$USB:a.mp4"
+            unit.scan()
+            unit.documents.files -= "$USB:a.mp4"
+            unit.later += 6_000
+            unit.scan()
+            assertEquals("counted from the last time it was there", 2, unit.paths(ID).size)
+            unit.later += 11_000
+            unit.scan()
+            assertEquals(setOf("b.mp4"), unit.paths(ID))
+        } finally {
+            unit.close()
+        }
+    }
+
+    @Test
+    fun aSecondLookComesByItself() = runBlocking {
+        withFolder("a.mp4", "b.mp4")
+        unit.documents.files -= "$USB:a.mp4"
+        unit.scan()
+        unit.await("gone without being asked again") { unit.paths(ID) == setOf("b.mp4") }
+    }
+
+    @Test
+    fun anEmptyDriveWithAFolderLosesNothing() = runBlocking {
+        withFolder("a.mp4", "b.mp4")
+        unit.documents.broken += "$USB:"
+        lookOften()
+        assertEquals(2, unit.paths(ID).size)
+    }
+
+    @Test
+    fun oneFileInTheIndexDoesNotThrowOutTheFolder() = runBlocking {
+        withFolder("A/a.mp4", "A/b.mp4", "c.mp4")
+        unit.store.savePosition(unit.find("A/b.mp4")!!.id, 4_000)
+        unit.media.volumes += ID
+        unit.video(ID, "c.mp4", "duration" to 77_000L)
+        unit.video(ID, "onlyIndex.mp4")
+        lookOften()
+        assertEquals(setOf("A/a.mp4", "A/b.mp4", "c.mp4", "onlyIndex.mp4"), unit.paths(ID))
+        assertEquals(4_000, unit.find("A/b.mp4")!!.positionMs)
+        val c = unit.find("c.mp4")!!
+        assertEquals("the index knows more about it", 77_000, c.durationMs)
+        assertTrue(c.uri, c.uri.startsWith("content://media/"))
+
+        // Gone from one of them: still there. Gone from both: gone.
+        unit.media.rows.removeIf { it.name == "c.mp4" }
+        unit.documents.files -= "$USB:A/a.mp4"
+        unit.video(ID, "A/a.mp4")
+        lookOften()
+        assertEquals(setOf("A/a.mp4", "A/b.mp4", "c.mp4"), unit.paths(ID) - "onlyIndex.mp4")
+        unit.media.rows.removeIf { it.name == "a.mp4" }
+        lookOften()
+        assertEquals(setOf("A/b.mp4", "c.mp4"), unit.paths(ID) - "onlyIndex.mp4")
+    }
+
+    @Test
+    fun theIndexIsNotBelievedInTheFirstHalfMinute() = runBlocking {
+        unit.close()
+        // The real waiting time, on a clock the test moves.
+        val unit = TestUnit(TestUnit.quick.copy(trustMs = Patience().trustMs))
+        try {
+            unit.media.volumes += ID
+            val a = unit.video(ID, "a.mp4")
+            unit.video(ID, "b.mp4")
+            unit.put(USB)
+            unit.library.start()
+            unit.await("both") { unit.paths(ID).size == 2 }
+            unit.scan()
+            unit.media.rows -= a
+            unit.later += 25_000
+            unit.scan()
+            assertEquals("Android may still be at it", 2, unit.paths(ID).size)
+            unit.later += 6_000
+            unit.scan()
+            assertEquals(setOf("b.mp4"), unit.paths(ID))
+        } finally {
+            unit.close()
+        }
+    }
+
+    // ---- Things that hang
+
+    private fun hanging(patience: Patience, test: suspend (TestUnit) -> Unit) = runBlocking {
+        unit.close()
+        val unit = TestUnit(patience)
+        try {
+            test(unit)
+        } finally {
+            unit.close()
+        }
+    }
+
+    @Test
+    fun aFilmThatHangsHoldsUpNobody() = hanging(TestUnit.quick.copy(readFilmMs = 300)) { unit ->
+        for (name in listOf("hangs.mkv", "good.mkv")) unit.video(BUILT_IN, name, "duration" to null)
+        unit.readers.hangs += "/${unit.media.rows[0].id}"
+        unit.readers.films = mapOf("/${unit.media.rows[1].id}" to 90_000L)
+        unit.library.start()
+        unit.await("the other one", seconds = 4) { unit.find("good.mkv")?.durationMs == 90_000L }
+        unit.await("the end of it") { unit.library.scan.value == ScanState.Done }
+        unit.await("its file is shut") { unit.files.count == 0 }
+    }
+
+    @Test
+    fun aScanEndsWhenItsDriveLeaves() = hanging(TestUnit.quick.copy(readFilmMs = 60_000)) { unit ->
+        unit.media.volumes += ID
+        unit.video(ID, "hangs.mkv", "duration" to null)
+        unit.readers.hangs += "/${unit.media.rows[0].id}"
+        unit.put(USB)
+        unit.library.start()
+        unit.await("reading it") { unit.readers.opened.isNotEmpty() }
+        assertTrue(unit.library.scan.value is ScanState.Reading)
+        unit.pullOut(USB)
+        unit.await("no more reading", seconds = 4) { unit.library.scan.value == ScanState.Done }
+        assertEquals(0, unit.files.count)
+    }
+
+    @Test
+    fun aDriveAndroidNeverFinishesIsGivenUpAfterTwoMinutes() = hanging(TestUnit.quick.copy(limitMs = Patience().limitMs)) { unit ->
+        shadowPicker(unit)
+        unit.media.volumes += ID
+        unit.media.scanning = ID
+        unit.put(USB)
+        unit.library.start()
+        unit.await("reading") { (unit.library.scan.value as? ScanState.Reading)?.volumeId == ID }
+        Thread.sleep(300)
+        unit.later += 110_000
+        Thread.sleep(300)
+        assertTrue("not yet", unit.library.scan.value is ScanState.Reading)
+        unit.later += 11_000
+        unit.await("given up", seconds = 4) { unit.library.scan.value == ScanState.Done }
+        assertFalse("and not called empty", unit.library.canSee(ID))
+    }
+
+    @Test
+    fun everyDriveIsListedBeforeTheSlowPart() = hanging(TestUnit.quick.copy(readFilmMs = 60_000)) { unit ->
+        unit.video(BUILT_IN, "hangs.mkv", "duration" to null)
+        unit.readers.hangs += "/${unit.media.rows[0].id}"
+        unit.media.volumes += ID
+        unit.video(ID, "other.mp4")
+        unit.put(USB)
+        unit.library.start()
+        unit.await("the film on the other drive", seconds = 4) { unit.paths(ID) == setOf("other.mp4") }
+    }
+
+    @Test
+    fun theSlowPartMakesWayForANewScan() = hanging(TestUnit.quick.copy(readFilmMs = 400)) { unit ->
+        repeat(30) { unit.video(BUILT_IN, "slow$it.mkv", "duration" to null) }
+        unit.readers.hangs += unit.media.rows.map { "/${it.id}" }
+        unit.library.start()
+        unit.await("the slow part") { unit.readers.opened.size >= 2 }
+        unit.video(BUILT_IN, "new.mp4")
+        unit.library.onForeground()
+        unit.await("the new film", seconds = 4) { "new.mp4" in unit.paths(BUILT_IN) }
+        assertTrue("${unit.readers.opened.size} of 30", unit.readers.opened.size < 15)
+        unit.library.onBackground()
+    }
+
+    // ---- A drive nobody has looked at
+
+    @Test
+    fun aDriveThatIsNotListedIsNotCalledEmpty() = runBlocking {
+        withPicker()
+        unit.media.volumes += ID
+        unit.put(USB)
+        start()
+        unit.await("the question") { library.scan.value is ScanState.NeedsFolder }
+        assertFalse(library.canSee(ID))
+        library.useFolder(ID, null)
+        unit.scan()
+        assertFalse("after Not now", library.canSee(ID))
+        assertTrue(library.canSee(BUILT_IN))
+
+        // Only a folder on it: that says nothing of the rest.
+        unit.documents.files += listOf("$USB:A/", "$USB:A/x.txt")
+        library.useFolder(ID, TestUnit.tree("$USB:A"))
+        unit.scan()
+        assertFalse(library.canSee(ID))
+        assertNull(library.filesSeen(ID))
+        library.useFolder(ID, TestUnit.tree("$USB:"))
+        unit.scan()
+        assertTrue(library.canSee(ID))
+        assertEquals(1, library.filesSeen(ID))
+    }
+
+    @Test
+    fun aDriveAndroidHasReadIsReallyEmpty() {
+        start()
+        unit.media.volumes += ID
+        unit.plugIn(USB)
+        unit.tell(Intent.ACTION_MEDIA_SCANNER_FINISHED, USB)
+        unit.await("the drive") { library.volumes.value.any { it.id == ID } }
+        unit.scan()
+        assertTrue(library.canSee(ID))
+    }
+
+    // ---- Chosen videos only
+
+    private fun chooseOnly() {
+        unit.deny()
+        shadowOf(unit.app).grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        library.checkAccess()
+    }
+
+    private suspend fun seen(of: app.showtime.core.data.LibraryRepository = library) = of.videos(null).first().map { it.fileName }.toSet()
+    private fun count(volume: String = BUILT_IN) = library.volumes.value.first { it.id == volume }.videoCount
+
+    @Test
+    @Config(sdk = [36])
+    fun filmsThatAreNoLongerChosenAreLeftOutAndComeBack() = runBlocking {
+        val a = unit.video(BUILT_IN, "a.mp4")
+        unit.video(BUILT_IN, "b.mp4")
+        start()
+        val id = unit.find("a.mp4")!!.id
+        unit.store.savePosition(id, 5_000)
+        unit.media.rows -= a
+        chooseOnly()
+        unit.await("only the chosen one") { seen() == setOf("b.mp4") && count() == 1 }
+        assertEquals("its row stays", setOf("a.mp4", "b.mp4"), unit.paths(BUILT_IN))
+
+        // The app starts afresh: not for one moment are they all there.
+        val next = RealLibrary(unit.app, unit.scope, unit.db, unit.store, unit.files, unit.readers, TestUnit.quick)
+        assertEquals(setOf("b.mp4"), seen(next))
+
+        unit.media.rows += a
+        unit.scan()
+        assertEquals(setOf("a.mp4", "b.mp4"), seen())
+        assertEquals(5_000, unit.find("a.mp4")!!.positionMs)
+
+        unit.media.rows -= a
+        unit.scan()
+        assertEquals(setOf("b.mp4"), seen())
+        unit.media.rows += a
+        shadowOf(unit.app).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO)
+        library.checkAccess()
+        assertEquals("at once", setOf("a.mp4", "b.mp4"), seen())
+        unit.await("the count") { count() == 2 }
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun aHalfReadIndexHidesNothing() = runBlocking {
+        val a = unit.video(BUILT_IN, "a.mp4")
+        unit.video(BUILT_IN, "b.mp4")
+        start()
+        unit.media.rows -= a
+        unit.media.scanning = BUILT_IN
+        chooseOnly()
+        unit.scan()
+        assertEquals(setOf("a.mp4", "b.mp4"), seen())
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun deletingAChosenFilmWithConsent() = runBlocking {
+        unit.video(BUILT_IN, "a.mp4")
+        unit.video(BUILT_IN, "b.mp4")
+        start()
+        chooseOnly()
+        unit.scan()
+        val (a, b) = listOf("a.mp4", "b.mp4").map { unit.find(it)!!.id }
+        // Not to be seen, and nobody agreed to anything: that is not a delete.
+        val rowB = unit.media.rows.first { it.name == "b.mp4" }
+        unit.media.rows -= rowB
+        assertEquals(DeleteResult.Failed, library.delete(b))
+        assertTrue(library.delete(a) is DeleteResult.NeedsConsent)
+        unit.media.rows.removeIf { it.name == "a.mp4" }
+        assertEquals(DeleteResult.Deleted, library.delete(a))
+        assertEquals(setOf("b.mp4"), unit.paths(BUILT_IN))
+    }
+
+    // ---- Delete and the drive
+
+    @Test
+    fun aMissingFileIsOnlyDeletedWhenItsDriveIsIn() = runBlocking {
+        withFolder("a.mp4", "b.mp4")
+        val (a, b) = listOf("a.mp4", "b.mp4").map { unit.find(it)!!.id }
+        // Someone else erased it.
+        unit.documents.files -= "$USB:a.mp4"
+        assertEquals(DeleteResult.Deleted, library.delete(a))
+        // The stick is out, and no broadcast has come yet.
+        unit.vanish(USB)
+        assertEquals(DeleteResult.Failed, library.delete(b))
+        assertEquals(setOf("b.mp4"), unit.paths(ID))
     }
 }

@@ -29,13 +29,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.Page
 import app.showtime.core.model.ScanState
 import app.showtime.core.model.SortOrder
@@ -101,17 +105,38 @@ private fun Modifier.under(panel: Boolean): Modifier {
     return if (panel) deaf.clearAndSetSemantics {}.focusProperties { canFocus = false } else deaf
 }
 
+/** How much a tab shows. With little room the counts go first, then the pictures. A name is never cut for either. */
+private enum class TabLook(val icon: Boolean, val count: Boolean) { ALL(true, true), NO_COUNT(true, false), NAME(false, false) }
+
 @Composable
-private fun Tabs(tabs: List<Volume>, volumes: List<Volume>, open: Volume, onPick: (Volume) -> Unit) {
+private fun Tabs(tabs: List<Volume>, volumes: List<Volume>, open: Volume, onPick: (Volume) -> Unit) = BoxWithConstraints {
     val compact = Showtime.compact
     val c = Showtime.colors
     val r = resources()
+    val names = tabs.map { r.nameOf(it, volumes) }
+    val numbers = type(26, 32, tabular = true)
     // Four drives are rare. Then the names alone have to do.
     val crowded = tabs.size > 3
-    Row(Modifier.selectableGroup(), Arrangement.spacedBy(if (crowded) 8.dp else 12.dp)) {
-        for (v in tabs) {
+    val between = if (crowded) 8.dp else 12.dp
+    val inside = if (compact || crowded) 16.dp else 24.dp
+    val gap = if (compact) 8.dp else 14.dp
+    val side = if (compact) 36.dp else 40.dp
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val look = remember(names, tabs, maxWidth, density) {
+        fun wide(text: String, style: TextStyle) =
+            with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1, density = density).size.width.toDp() }
+        TabLook.entries.firstOrNull { look ->
+            val all = tabs.indices.fold(between * (tabs.size - 1)) { sum, i ->
+                sum + inside * 2 + wide(names[i], ShowtimeType.smallButton) + (if (look.icon) side + gap else 0.dp) +
+                    if (look.count) gap + wide(tabs[i].videoCount.toString(), numbers) else 0.dp
+            }
+            !(crowded && look.icon) && all <= maxWidth
+        } ?: TabLook.NAME
+    }
+    Row(Modifier.selectableGroup(), Arrangement.spacedBy(between)) {
+        tabs.forEachIndexed { i, v ->
             val here = v.id == open.id
-            val name = r.nameOf(v, volumes)
             val count = r.getQuantityString(R.plurals.videos, v.videoCount, v.videoCount)
             val ink = if (v.mounted) c.ink else if (c.isDay) c.dim else c.track
             Row(
@@ -119,25 +144,22 @@ private fun Tabs(tabs: List<Volume>, volumes: List<Volume>, open: Volume, onPick
                     .height(if (compact) 76.dp else 84.dp)
                     .pressToPick(
                         here, { onPick(v) }, 28.dp,
-                        label = if (v.mounted) "$name, $count" else r.getString(R.string.library_tab_out, name),
+                        label = if (v.mounted) "${names[i]}, $count" else r.getString(R.string.library_tab_out, names[i]),
                         role = Role.Tab,
                     )
                     .background(if (here) c.s3 else c.s1, RoundedCornerShape(28.dp))
-                    .padding(horizontal = if (compact || crowded) 16.dp else 24.dp),
-                Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
+                    .padding(horizontal = inside),
+                Arrangement.spacedBy(gap),
                 Alignment.CenterVertically,
             ) {
-                if (!crowded) {
+                if (look.icon) {
                     Icon(
-                        if (!v.mounted && v.kind.icon == R.drawable.ic_usb) R.drawable.ic_usb_off else v.kind.icon,
-                        if (compact) 36.dp else 40.dp,
+                        if (!v.mounted && v.kind.icon == R.drawable.ic_usb) R.drawable.ic_usb_off else v.kind.icon, side,
                         color = if (here && v.mounted) c.red else ink,
                     )
                 }
-                Words(name, ShowtimeType.smallButton, color = ink, maxLines = 1)
-                if (!crowded) {
-                    Words(v.videoCount.toString(), type(26, 32, tabular = true), color = if (here && v.mounted) ink else c.dim, maxLines = 1)
-                }
+                Words(names[i], ShowtimeType.smallButton, color = ink, maxLines = 1)
+                if (look.count) Words(v.videoCount.toString(), numbers, color = if (here && v.mounted) ink else c.dim, maxLines = 1)
             }
         }
     }
@@ -174,7 +196,8 @@ internal data class ShelfFit(val columns: Int, val rows: Int, val card: Dp, val 
 internal fun fitShelf(width: Dp, height: Dp, compact: Boolean): ShelfFit {
     val gap = if (compact) 20.dp else 24.dp
     val least = if (compact) 240.dp else 314.dp
-    val words = if (compact) 75.dp else 77.dp
+    // On the small canvas a long title takes two lines. There is room for them under both rows.
+    val words = if (compact) 91.dp else 77.dp
     val columns = ((width + gap) / (least + gap)).toInt().coerceAtLeast(1)
     val card = ((width - gap * (columns - 1)) / columns).value.toInt().dp
     val picture = (card.value * 9 / 16 + 0.5f).toInt().dp
@@ -233,10 +256,22 @@ private fun Shelf(
     }
 }
 
+/** Whether a card's title can stand in one line beside the arrow without getting too small. */
+@Composable
+private fun fitsOneLine(title: String, room: Dp): Boolean {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(title, room, density) {
+        val wide = measurer.measure(title, ShowtimeType.cardTitle.copy(fontSize = 26.sp), softWrap = false, maxLines = 1, density = density)
+        with(density) { wide.size.width.toDp() } <= room
+    }
+}
+
 @Composable
 private fun Item(graph: AppGraph, volume: Volume, item: ShelfItem, fit: ShelfFit) {
     val words = wording()
     val compact = Showtime.compact
+    val long = compact && item is ShelfItem.Film && !fitsOneLine(item.video.cardTitle, fit.card - 30.dp)
     when (item) {
         is ShelfItem.Film -> FilmCard(
             item.video.cardTitle, words.detail(item.video), rememberPoster(item.video, fit.card),
@@ -245,7 +280,8 @@ private fun Item(graph: AppGraph, volume: Volume, item: ShelfItem, fit: ShelfFit
             playLabel = words.play(item.video),
             width = fit.card,
             pictureHeight = fit.picture,
-            titleStyle = if (compact) ShowtimeType.cardTitle else ShowtimeType.bigCardTitle,
+            titleStyle = if (long) type(24, 26, 650) else if (compact) ShowtimeType.cardTitle else ShowtimeType.bigCardTitle,
+            titleLines = if (long) 2 else 1,
             detailStyle = type(26, 31, tabular = true),
             titleGap = 8.dp,
             progress = item.video.progress,
@@ -326,7 +362,8 @@ private fun NothingHere(graph: AppGraph, volume: Volume, access: VideoAccess, on
     val r = resources()
     val scan by graph.library.scan.collectAsStateWithLifecycle()
     val ask = rememberVideoQuestion(graph)
-    val pickFolder = rememberFolderPicker(graph, volume.id) {}
+    var elsewhere by rememberSaveable(volume.id) { mutableStateOf(false) }
+    val pickFolder = rememberFolderPicker(graph, volume.id) { elsewhere = it == FolderAnswer.OTHER_DRIVE }
     val icon = volume.kind.icon
     when {
         scan is ScanState.Reading ->
@@ -339,7 +376,18 @@ private fun NothingHere(graph: AppGraph, volume: Volume, access: VideoAccess, on
         access == VideoAccess.SELECTED -> Notice(
             icon, r.getString(R.string.library_none_chosen), r.getString(R.string.library_choose_more_why), modifier,
         ) { ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus) }
-        else -> Notice(icon, r.getString(R.string.library_none_here), r.getString(R.string.library_none_here_why), modifier) {
+        // Nobody has looked there, and looking again would not help.
+        !graph.library.canSee(volume.id) -> Notice(
+            icon, r.getString(R.string.library_unseen),
+            if (pickFolder != null) r.folderHelp(volume.kind, elsewhere) else r.getString(R.string.library_unseen_text, r.the(volume.kind)),
+            modifier,
+        ) {
+            if (pickFolder != null) ActionButton(r.getString(R.string.library_choose_folder), pickFolder, icon = R.drawable.ic_folder)
+        }
+        else -> Notice(
+            icon, r.getString(R.string.library_none_here),
+            if (elsewhere) r.folderHelp(volume.kind, true) else r.getString(R.string.library_none_here_why), modifier,
+        ) {
             ActionButton(r.getString(R.string.library_look_again), onLookAgain, icon = R.drawable.ic_look_again)
             if (pickFolder != null) {
                 ActionButton(

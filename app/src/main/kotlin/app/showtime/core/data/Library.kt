@@ -19,6 +19,8 @@ interface LibraryRepository {
     /** Includes known drives that are out, with `mounted = false`. */
     val volumes: StateFlow<List<Volume>>
     val scan: StateFlow<ScanState>
+
+    /** Without the ones Android hides from us while the viewer allows only some. */
     fun videos(volumeId: String?): Flow<List<Video>>
     suspend fun rescan()
     suspend fun delete(id: Long): DeleteResult
@@ -32,6 +34,9 @@ interface LibraryRepository {
 
     /** How many files were looked through on a drive, when that is really known. */
     fun filesSeen(volumeId: String): Int? = null
+
+    /** False while this unit shows us nothing of a drive and no folder on it was opened. Then "no videos" is not known. */
+    fun canSee(volumeId: String): Boolean = true
 
     /** Opens the system's folder picker on this drive. Null when it makes no sense or the unit has no picker. */
     fun folderRequest(volumeId: String): Intent? = null

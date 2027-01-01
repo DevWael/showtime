@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.app.Activity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +27,7 @@ import app.showtime.R
 import app.showtime.core.model.DeleteResult
 import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
+import app.showtime.core.model.Video
 import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.Volume
 import app.showtime.core.model.VolumeKind
@@ -39,8 +42,10 @@ import app.showtime.core.ui.FilmPicture
 import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.WelcomeBillboard
+import app.showtime.core.ui.Words
 import app.showtime.core.ui.icon
 import app.showtime.core.ui.rememberPoster
+import app.showtime.core.ui.type
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -113,7 +118,9 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
     val question = (scan as? ScanState.NeedsFolder)?.volume
 
     LaunchedEffect(d, done) {
-        if (!done && graph.library.scan.value !is ScanState.NeedsFolder) graph.library.rescan()
+        // Opened by Home for a search that is going on: that one is enough.
+        val going = d.volumeId == null && graph.library.scan.value is ScanState.Reading
+        if (!done && !going && graph.library.scan.value !is ScanState.NeedsFolder) graph.library.rescan()
         done = true
     }
     LaunchedEffect(done, scan, skipped) {
@@ -191,10 +198,8 @@ private fun FolderQuestion(graph: AppGraph, volume: Volume, onSaved: () -> Unit,
         }
     }
     BackHandler(onBack = skip)
-    val drive = r.the(volume.kind)
     BillboardMessage(
-        r.getString(R.string.library_folder_title),
-        r.getString(if (elsewhere) R.string.library_folder_other else R.string.library_folder_text, drive),
+        r.getString(R.string.library_folder_title), r.folderHelp(volume.kind, elsewhere),
         art = BoardArts.drivePlugged,
     ) {
         if (pick != null) ActionButton(r.getString(R.string.library_choose_folder), pick, icon = R.drawable.ic_folder)
@@ -217,8 +222,15 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
     val files = graph.library.filesSeen(d.volumeId)
     val chosenOnly = access == VideoAccess.SELECTED
     val ask = rememberVideoQuestion(graph)
+    // Nobody has looked at a drive this unit does not list. Then only its folder helps, and looking again does not.
+    val unseen = !chosenOnly && volume != null && !graph.library.canSee(d.volumeId)
+    var elsewhere by rememberSaveable { mutableStateOf(false) }
+    val pick = rememberFolderPicker(graph, d.volumeId) { answer ->
+        elsewhere = answer == FolderAnswer.OTHER_DRIVE
+        if (answer == FolderAnswer.SAVED && graph.here == d) graph.navigator.replace(Destination.Reading(d.volumeId))
+    }
     BillboardMessage(
-        r.getString(
+        if (unseen) r.getString(if (pick != null) R.string.library_folder_title else R.string.library_unseen_title) else r.getString(
             when (volume?.kind) {
                 VolumeKind.TABLET -> R.string.library_empty_title_tablet
                 VolumeKind.SD -> R.string.library_empty_title_sd
@@ -227,6 +239,8 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
         ),
         when {
             chosenOnly -> r.getString(R.string.library_choose_more_why) + "."
+            unseen && pick != null -> r.folderHelp(volume.kind, elsewhere)
+            unseen -> r.getString(R.string.library_unseen_text, r.the(volume.kind))
             files == null -> r.getString(R.string.library_empty_text)
             files == 0 -> r.getString(R.string.library_empty_nothing)
             else -> r.getQuantityString(R.plurals.library_empty_files, files, files)
@@ -236,9 +250,13 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
         // Three buttons only just fit as drawn. Longer names and the small canvas take the icons away first.
         val compact = Showtime.compact
         val other = otherDrives(volumes).firstOrNull { it.id != d.volumeId && !chosenOnly }
-        val tight = compact || other != null && r.nameOf(other, volumes).length > 7
+        val tight = compact || unseen || other != null && r.nameOf(other, volumes).length > 7
         if (chosenOnly) {
             ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus.takeIf { !compact })
+        } else if (unseen) {
+            if (pick != null) {
+                ActionButton(r.getString(R.string.library_choose_folder), pick, icon = R.drawable.ic_folder.takeIf { !compact })
+            }
         } else {
             ActionButton(
                 r.getString(R.string.library_look_again), { graph.navigator.replace(Destination.Reading(d.volumeId)) },
@@ -272,7 +290,7 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
 internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
     val r = resources()
     val scope = rememberCoroutineScope()
-    val film by remember(d.id) { graph.videos.observeOne(d.id) }.collectAsStateWithLifecycle(null)
+    val found = rememberFilm(graph, d.id)
     val volumes = rememberVolumes(graph)
     var failed by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -291,19 +309,40 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
         busy = true
         scope.launch {
             val result = graph.library.delete(d.id)
-            busy = false
             when {
                 result == DeleteResult.Deleted -> leave()
-                // Asked a second time after a "yes": Android could not do it.
+                // Still busy: the answer is to come. Asked a second time after a "yes": Android could not do it.
                 result is DeleteResult.NeedsConsent && !agreed -> consent.launch(IntentSenderRequest.Builder(result.request).build())
-                else -> failed = true
+                else -> {
+                    failed = true
+                    busy = false
+                    graph.tapGuard.viewChanged()
+                }
             }
         }
     }
-    onConsent[0] = { yes -> if (yes) delete(agreed = true) else if (graph.here == d) graph.navigator.back() }
+    onConsent[0] = { yes ->
+        if (yes) delete(agreed = true) else {
+            busy = false
+            if (graph.here == d) graph.navigator.back()
+        }
+    }
 
-    LaunchedEffect(film?.available) { if (film?.available == false && graph.here == d) graph.navigator.back() }
-    val shown = film ?: return
+    val film = found?.firstOrNull()
+    LaunchedEffect(found?.isEmpty(), film?.available, busy) {
+        when {
+            busy || graph.here != d -> Unit
+            // Erased from somewhere else, or no longer one of the chosen ones.
+            found?.isEmpty() == true -> leave()
+            film?.available == false -> graph.navigator.back()
+        }
+    }
+    // Too late to turn back. It takes a moment.
+    BackHandler(enabled = busy) {}
+    // Its words stay until this page goes.
+    val last = remember { arrayOf<Video?>(null) }
+    if (film != null) last[0] = film
+    val shown = last[0] ?: return
     val drive = r.theDrive(shown, volumes)
     BillboardMessage(
         r.getString(if (failed) R.string.library_delete_failed_title else R.string.library_delete_title),
@@ -313,6 +352,12 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
         },
         cars = false,
     ) {
+        if (busy) {
+            Box(Modifier.height(if (Showtime.compact) 84.dp else 96.dp), Alignment.CenterStart) {
+                Words(r.getString(R.string.library_deleting), type(30, 38, 650), maxLines = 1)
+            }
+            return@BillboardMessage
+        }
         if (failed) {
             ActionButton(r.getString(R.string.library_go_back), graph.navigator::back, look = ButtonLook.LIGHT)
         } else {
@@ -320,7 +365,7 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
         }
         ActionButton(
             r.getString(if (failed) R.string.library_try_again else R.string.library_delete_video),
-            { if (!busy) delete(agreed = false) }, icon = R.drawable.ic_delete, look = ButtonLook.ON_BOARD,
+            { delete(agreed = false) }, icon = R.drawable.ic_delete, look = ButtonLook.ON_BOARD,
         )
     }
 }

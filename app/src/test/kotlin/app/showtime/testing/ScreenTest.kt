@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
@@ -66,6 +67,8 @@ abstract class ScreenTest {
      * @param name the picture's file name in design/screens. Any other name just gives a picture, with no pair.
      * @param mostDifferent fail when more than this percentage of pixels is clearly different. Set it a little above
      *   what you get once the screen looks right, so later changes cannot spoil it unseen.
+     * @param output another name for the files it writes, for a mock-up of a page that is built for real elsewhere. It is
+     *   held against the design like any other, but app/build/screens/<name>.png stays the real page.
      * @param before taps and waits before the picture is taken.
      */
     fun screenTest(
@@ -75,6 +78,7 @@ abstract class ScreenTest {
         rightHand: Boolean = false,
         reducedMotion: Boolean = false,
         mostDifferent: Double? = null,
+        output: String = name,
         before: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
@@ -95,7 +99,7 @@ abstract class ScreenTest {
         before()
         compose.waitForIdle()
 
-        val file = File(screens, "$name.png").apply { parentFile?.mkdirs() }
+        val file = File(screens, "$output.png").apply { parentFile?.mkdirs() }
         compose.onNodeWithTag("screen").captureRoboImage(file.path)
         val built = BitmapFactory.decodeFile(file.path)
         assertEquals("size of $name", "$width x $height", "${built.width} x ${built.height}")
@@ -107,13 +111,13 @@ abstract class ScreenTest {
             return
         }
         val off = differentPercent(drawn, built)
-        val line = "%-14s %5.2f%% of pixels clearly different".format(name, off)
+        val line = "%-14s %5.2f%% of pixels clearly different".format(output, off)
         println(line)
         File(screens, "compare").mkdirs()
-        File(screens, "compare/$name.txt").writeText(line + "\n")
-        sideBySide(drawn, built).save(File(screens, "compare/$name.png"))
+        File(screens, "compare/$output.txt").writeText(line + "\n")
+        sideBySide(drawn, built).save(File(screens, "compare/$output.png"))
         if (mostDifferent != null) {
-            assert(off <= mostDifferent) { "$line, more than $mostDifferent%. See compare/$name.png" }
+            assert(off <= mostDifferent) { "$line, more than $mostDifferent%. See compare/$output.png" }
         }
     }
 
@@ -137,6 +141,18 @@ abstract class ScreenTest {
                 val size = 24 * line.multiParagraph.maxIntrinsicWidth / smallest.multiParagraph.maxIntrinsicWidth
                 assertTrue("$text is drawn at ${size}sp", size >= 23.9f)
             }
+        }
+    }
+
+    /** After [screenTest]: each of these texts is there once and not cut, on however many lines, and no smaller than 24sp. */
+    fun assertWhole(vararg texts: String) {
+        for (text in texts) {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { layout -> layout(results) }
+            val words = results.single()
+            assertFalse("$text is cut off", words.hasVisualOverflow || (0 until words.lineCount).any(words::isLineEllipsized))
+            assertTrue("$text is ${words.layoutInput.style.fontSize}", words.layoutInput.style.fontSize.value >= 24f)
         }
     }
 

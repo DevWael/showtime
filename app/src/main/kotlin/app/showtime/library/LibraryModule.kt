@@ -47,8 +47,9 @@ class LibraryModule(private val graph: AppGraph) : FeatureModule {
             // Whatever goes wrong, the start picture does not wait for it for ever.
             withTimeoutOrNull(READY_AT_MOST_MS) {
                 library.drivesKnown.first { it }
-                combine(graph.videos.observe(), library.scan, library.access) { films, scan, access ->
-                    films.isNotEmpty() || access == VideoAccess.NONE || scan !is ScanState.Idle && scan !is ScanState.Reading
+                // From then on Home has something to show: films, the search for them, or what is in the way.
+                combine(library.videos(null), library.scan, library.access) { films, scan, access ->
+                    films.isNotEmpty() || access == VideoAccess.NONE || scan !is ScanState.Idle
                 }.first { it }
             }
             ready.value = true
@@ -70,6 +71,9 @@ class LibraryModule(private val graph: AppGraph) : FeatureModule {
         sortOpen = false
         graph.tapGuard.viewChanged()
     }
+
+    /** Home opened Reading for the search that is going on. Who comes back from there is not sent there again. */
+    internal var showedReading by mutableStateOf(false)
 
     /** The drive someone asked for before the question about permission came between. */
     internal var wanted: String? = null

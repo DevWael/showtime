@@ -215,6 +215,42 @@ class DatabaseTest {
     }
 
     @Test
+    fun playingAllKeepsTheList() = runBlocking {
+        val (a, b, c, d) = listOf("a", "b", "c", "d").map { id(it) }
+        // Nothing in the list yet.
+        assertEquals(a, queue.playAll(listOf(a, b, c)))
+        assertEquals(listOf("b", "c"), titles())
+
+        // What was there stays, behind the new ones and in its old order.
+        queue.replaceAll(listOf(d, c))
+        val old = db.queue().rows()
+        assertEquals(a, queue.playAll(listOf(a, b)))
+        assertEquals(listOf("b", "d", "c"), titles())
+        assertEquals(old.map { it.entryId }, db.queue().rows().drop(1).map { it.entryId })
+
+        // A film in the list moves, also when it was in there twice. The first one plays now.
+        queue.replaceAll(listOf(c, a, d, b, c))
+        assertEquals(a, queue.playAll(listOf(a, c, b)))
+        assertEquals(listOf("c", "b", "d"), titles())
+        assertEquals(listOf(0, 1, 2), db.queue().rows().map { it.position })
+    }
+
+    @Test
+    fun playingAllPassesOverWhatCannotPlay() = runBlocking {
+        val (a, b, c, d) = listOf("a", "b", "c", "d").map { id(it) }
+        queue.add(c)
+        store.remove(a)
+        assertEquals("the first one is gone", b, queue.playAll(listOf(a, b, c)))
+        assertEquals(listOf("c"), titles())
+        // Only the card is in, and only d is on it.
+        db.volumes().setMounted(listOf("sd"))
+        assertEquals(d, queue.playAll(listOf(b, d, c)))
+        assertEquals(listOf("c"), titles())
+        assertNull(queue.playAll(listOf(b, c)))
+        assertEquals("nothing to play, nothing changed", listOf("c"), titles())
+    }
+
+    @Test
     fun takeNextPassesOverAMissingDrive() = runBlocking {
         queue.replaceAll(listOf(id("a"), id("d"), id("b")))
         db.volumes().setMounted(listOf("sd"))

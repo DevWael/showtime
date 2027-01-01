@@ -11,20 +11,29 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /** Pictures on disk, the ones not looked at for longest going first when there are too many. */
-class PictureFiles(private val dir: File, private val maxBytes: Long) {
+class PictureFiles(
+    private val dir: File,
+    private val maxBytes: Long,
+    private val pack: (Bitmap, OutputStream) -> Boolean = { picture, out -> picture.compress(Bitmap.CompressFormat.JPEG, 86, out) },
+) {
     private var writes = 0
 
     fun read(key: String, widthPx: Int): Bitmap? {
@@ -44,14 +53,19 @@ class PictureFiles(private val dir: File, private val maxBytes: Long) {
     }
 
     fun write(key: String, picture: Bitmap) {
-        try {
+        var half: File? = null
+        val whole = try {
             dir.mkdirs()
             // Under another name first, so half a picture is never read.
-            val half = File.createTempFile("new", null, dir)
-            half.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 86, it) }
-            if (!half.renameTo(File(dir, key))) half.delete()
+            half = File.createTempFile("new", null, dir)
+            half.outputStream().use { pack(picture, it) } && half.renameTo(File(dir, key))
         } catch (_: IOException) {
-            return // The unit is full. The picture is made again next time.
+            false
+        }
+        if (!whole) {
+            // The unit is full. The picture is made again next time.
+            half?.delete()
+            return
         }
         val trim = synchronized(this) { writes++ % 25 == 0 }
         if (trim) trim()
@@ -92,6 +106,8 @@ class FilmPictures(
     memoryBytes: Int = (Runtime.getRuntime().maxMemory() / 10).coerceAtMost(48L shl 20).toInt(),
     private val idleMs: Long = 4_000,
     private val work: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2),
+    /** A film that gives no picture in this time is left alone. */
+    private val limitMs: Long = 10_000,
     /** Frames under a dragging finger do not wait behind posters. */
     private val dragging: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
 ) : Thumbnails {
@@ -99,7 +115,9 @@ class FilmPictures(
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val making = Array(16) { Mutex() }
-    private val none = ConcurrentHashMap.newKeySet<String>()
+    /** Films without a picture to be had, and their drives. */
+    private val none = ConcurrentHashMap<String, String>()
+    private val atATime = Semaphore(2)
 
     override suspend fun poster(v: Video, widthPx: Int): Bitmap? = withContext(work) {
         val stamp = stampOf(v) ?: return@withContext null
@@ -114,43 +132,44 @@ class FilmPictures(
     }
 
     private suspend fun make(v: Video, key: String): Bitmap? {
-        if (!v.available || key in none) return null
-        currentCoroutineContext().ensureActive()
-        val picture = try {
-            files.open(v.volumeId, v.id) { readers.open(v.uri) }.use { open ->
-                val film = open.file
-                val length = film.durationMs.takeIf { it > 0 } ?: v.durationMs
-                var best: Bitmap? = null
-                // A little way in, past the logos. Further when it is black there.
-                for (part in listOf(0.1, 0.25, 0.5, 0.0)) {
-                    currentCoroutineContext().ensureActive()
-                    val frame = film.frame((length * part).toLong(), POSTER_PX) ?: continue
-                    if (best == null) best = frame
-                    if (!isBlack(frame)) {
-                        best = frame
-                        break
-                    }
-                }
-                best
-            }
-        } catch (_: IOException) {
-            null
-        } catch (e: RuntimeException) {
-            currentCoroutineContext().ensureActive()
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            null
+        if (!v.available || none.containsKey(key)) return null
+        val caller = currentCoroutineContext().job
+        // Whoever no longer wants it still waits for its end: two at a time means two.
+        val picture = atATime.withPermit {
+            caller.ensureActive()
+            withContext(NonCancellable) { files.readInTime(scope, v.id, limitMs) { bestFrame(v, caller) } }
         }
         currentCoroutineContext().ensureActive()
-        if (picture != null) saved.write(key, picture) else if (!files.isLeaving(v.volumeId)) none += key
+        if (picture != null) saved.write(key, picture) else if (!files.isLeaving(v.volumeId)) none[key] = v.volumeId
         return picture
     }
+
+    private fun bestFrame(v: Video, caller: Job): Bitmap? =
+        files.open(v.volumeId, v.id) { hold -> readers.open(v.uri, hold) }.use { open ->
+            val film = open.file
+            val length = film.durationMs.takeIf { it > 0 } ?: v.durationMs
+            var best: Bitmap? = null
+            // A little way in, past the logos. Further when it is black there.
+            for (part in listOf(0.1, 0.25, 0.5, 0.0)) {
+                caller.ensureActive()
+                val frame = film.frame((length * part).toLong(), POSTER_PX) ?: continue
+                if (best == null) best = frame
+                if (!isBlack(frame)) return@use frame
+            }
+            best
+        }
 
     // ---- Frames while dragging
 
     private class Open(val videoId: Long, val volumeId: String, val film: OpenFiles.Held<FilmReader>)
 
     private val one = Mutex()
+    private class Shot(val film: OpenFiles.Held<FilmReader>, val picture: Bitmap?)
+
     private var open: Open? = null
+
+    /** Films that did not answer in time, and their drives. */
+    private val stuck = ConcurrentHashMap<Long, String>()
     private var idle: Job? = null
 
     override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = withContext(dragging) {
@@ -159,24 +178,28 @@ class FilmPictures(
         if (!v.available) return@withContext place?.let { saved.read(it, widthPx) }
         one.withLock {
             currentCoroutineContext().ensureActive()
+            if (stuck.containsKey(v.id)) return@withLock null
             idle?.cancel()
-            try {
-                val now = open?.takeIf { it.videoId == v.id } ?: run {
-                    open?.film?.close()
-                    open = null
-                    Open(v.id, v.volumeId, files.open(v.volumeId, v.id) { readers.open(v.uri) }).also { open = it }
+            if (open?.videoId != v.id) shut()
+            val kept = open?.film
+            var late = false
+            val shot = withContext(NonCancellable) {
+                files.readInTime(scope, v.id, limitMs, onLate = { late = true }) {
+                    val film = kept ?: files.open(v.volumeId, v.id) { hold -> readers.open(v.uri, hold) }
+                    var fine = false
+                    try {
+                        Shot(film, film.file.frame(atMs, widthPx)).also { fine = true }
+                    } finally {
+                        if (!fine) film.close()
+                    }
                 }
-                now.film.file.frame(atMs, widthPx)
-            } catch (_: IOException) {
-                null
-            } catch (_: RuntimeException) {
-                // Shut because the drive is going, or a broken film. Start afresh next time.
-                open?.film?.close()
-                open = null
-                null
-            } finally {
-                closeWhenIdle()
             }
+            if (late) stuck[v.id] = v.volumeId
+            // Without one the drive is going, or the film is broken. Start afresh next time.
+            open = shot?.let { Open(v.id, v.volumeId, it.film) }
+            val picture = shot?.picture
+            closeWhenIdle()
+            picture
         }?.also { if (place != null) saved.write(place, it) }
     }
 
@@ -194,6 +217,8 @@ class FilmPictures(
 
     /** The drive is going; its files are shut already. */
     fun forget(volumeId: String) {
+        none.values.removeAll { it == volumeId }
+        stuck.values.removeAll { it == volumeId }
         scope.launch(dragging) { one.withLock { if (open?.volumeId == volumeId) shut() } }
     }
 

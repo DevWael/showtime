@@ -145,7 +145,7 @@ class LibraryScreens : ScreenTest() {
     // The count is on two lines now, and the chevrons are centred: docs/DESIGN-NOTES.md.
     @Test fun library_() { library(); screenTest("Library", mostDifferent = 3.0) { Library() } }
     @Test fun libraryDay() { library(); screenTest("LibraryDay", day = true, mostDifferent = 3.5) { Library() } }
-    @Test fun librarySmall() { library(); screenTest("Library-small", compact = true) { Library() } }
+    @Test fun librarySmall() { library(); screenTest("Library-small", compact = true) { Library() }; assertWhole("Cosmos Laundromat", "Tears of Steel"); assertFits("Tears of Steel", "USB drive", "SD card", "This tablet", "42", "118") }
     @Test fun libraryRight() { library(); screenTest("Library-right", rightHand = true) { Library() } }
     @Test fun libraryOut() { library(out = true); screenTest("Library-out") { Library() } }
     @Test fun libraryOutDay() { library(out = true); screenTest("Library-out-day", day = true) { Library() } }
@@ -258,6 +258,77 @@ class LibraryScreens : ScreenTest() {
 
     @Test fun welcome() { new(); screenTest("Welcome", mostDifferent = 2.5) { graph.modules.library.Welcome() } }
     @Test fun welcomeDay() { new(); screenTest("WelcomeDay", day = true, mostDifferent = 2.5) { graph.modules.library.Welcome() } }
+
+    @Test
+    fun welcomeSmall() {
+        new()
+        screenTest("Welcome-small", compact = true) { graph.modules.library.Welcome() }
+        assertFits("Use videos on this tablet")
+    }
+
+    @Test
+    fun permissionSmall() {
+        new()
+        graph.library.access.value = VideoAccess.NONE
+        screenTest("Permission-small", compact = true) { graph.modules.library.Permission() }
+        assertFits("Allow videos", "Go back")
+    }
+
+    @Test
+    fun homeStillLooking() {
+        fill(emptyList())
+        graph.library.scan.value = ScanState.Reading(0, null, Samples.USB)
+        graph.modules.library.showedReading = true
+        screenTest("Home-still-looking", compact = true) { Home() }
+    }
+
+    @Test
+    fun driveNotListed() {
+        fill(emptyList(), listOf(Samples.sd.copy(videoCount = 0), Samples.tablet))
+        graph.library.unseen += Samples.SD
+        graph.library.folderPicker = Intent("pick")
+        screenTest("EmptyDrive-not-listed", compact = true) { graph.modules.library.EmptyDrive(Destination.EmptyDrive(Samples.SD)) }
+        assertFits("Choose folder", "This tablet")
+    }
+
+    @Test
+    fun driveNotListedWithoutAPicker() {
+        fill(emptyList(), listOf(Samples.usb.copy(videoCount = 0), Samples.tablet))
+        graph.library.unseen += Samples.USB
+        screenTest("EmptyDrive-not-listed-no-picker") { Empty() }
+        assertFits("This tablet")
+    }
+
+    private fun notListed(compact: Boolean) {
+        library()
+        graph.library.unseen += Samples.SD
+        graph.library.folderPicker = Intent("pick")
+        screenTest(if (compact) "Library-not-listed-small" else "Library-not-listed", compact = compact) { Library(Samples.SD) }
+        assertFits("Choose folder", "We cannot see its videos yet")
+    }
+
+    @Test fun libraryNotListed() = notListed(compact = false)
+    @Test fun libraryNotListedSmall() = notListed(compact = true)
+
+    @Test
+    fun deleteRunning() {
+        fill(Samples.films)
+        graph.library.deleteWaits = kotlinx.coroutines.CompletableDeferred()
+        screenTest("Delete-running", before = { compose.onNodeWithText("Delete video").performClick() }) {
+            graph.modules.library.Delete(Destination.Delete(2))
+        }
+    }
+
+    /** More videos than most sticks hold. */
+    private fun manyVideos(compact: Boolean) {
+        library()
+        graph.library.volumes.value = Samples.volumes.map { it.copy(videoCount = 12_345) }
+        screenTest(if (compact) "Library-many-small" else "Library-many", compact = compact) { Library() }
+        assertFits("USB drive", "SD card", "This tablet")
+    }
+
+    @Test fun libraryMany() = manyVideos(compact = false)
+    @Test fun libraryManySmall() = manyVideos(compact = true)
 
     @Test
     fun permission() {

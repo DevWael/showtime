@@ -37,7 +37,9 @@
     <string name="library_none_here">No videos here yet</string>
     <string name="library_none_here_why">We looked and found none.</string>
     <string name="library_none_chosen">None of your chosen videos is here</string>
+    <string name="library_unseen">We cannot see its videos yet</string>
     <string name="library_looking">Looking for videos</string>
+    <string name="library_still_looking">Still looking\nfor videos</string>
     <string name="library_looking_why">They show up here as we find them.</string>
     <string name="library_not_allowed">Showtime may not see your videos</string>
     <string name="library_not_allowed_why">Allow it, and they show up here.</string>
@@ -93,6 +95,7 @@
     <string name="library_delete_text">%1$s will be erased from %2$s for good.</string>
     <string name="library_keep">Keep it</string>
     <string name="library_delete_video">Delete video</string>
+    <string name="library_deleting">Deleting…</string>
     <string name="library_delete_failed_title">It could not\nbe deleted</string>
     <string name="library_delete_failed_text">%1$s is still on %2$s. The drive may be locked against changes.</string>
     <string name="library_try_again">Try again</string>
@@ -119,8 +122,15 @@
     <string name="library_folder_title">Show us\nyour videos</string>
     <string name="library_folder_text">This unit does not list %1$s. Tap Choose folder, then Use this folder.</string>
     <string name="library_folder_other">That was somewhere else. Please choose %1$s.</string>
+    <!-- An SD card from Android 11 on: a folder on it can be used, the whole card cannot. -->
+    <string name="library_folder_text_sd">This unit does not list the SD card. Open the folder with your films, then tap Use this folder.</string>
+    <string name="library_folder_other_sd">That was somewhere else. Please open a folder on the SD card.</string>
     <string name="library_choose_folder">Choose folder</string>
     <string name="library_not_now">Not now</string>
+
+    <!-- A drive the unit does not list, when it has no folder picker either -->
+    <string name="library_unseen_title">We cannot\nsee inside</string>
+    <string name="library_unseen_text">This unit does not show apps what is on %1$s.</string>
 
     <!-- EmptyDrive -->
     <string name="library_empty_title">No videos\non this drive</string>

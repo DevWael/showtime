@@ -17,9 +17,10 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import app.showtime.core.model.VolumeKind
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +75,9 @@ class Drives(
     private val scope: CoroutineScope,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val onLeaving: (String) -> Unit = {},
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** How large a drive is and how much of it is used. Asks the drive itself, so it can take for ever. */
+    private val space: (StorageVolume) -> Pair<Long, Long> = { context.spaceOn(it) },
     private val onSystemScan: (finished: Boolean) -> Unit = {},
 ) {
     private val storage = context.getSystemService(StorageManager::class.java)
@@ -83,15 +87,32 @@ class Drives(
     /** Null until the first look. */
     val mounted: StateFlow<List<Drive>?> = state
 
+    /**
+     * For the marks below only. Nothing that asks the system or a drive happens while it is held: a drive on its way
+     * out can keep such a question waiting for a long time.
+     */
+    private val lock = Any()
+
     // Drives Android has told us to let go of, and until when to believe that over the list, which can lag behind.
     private val leaving = HashMap<String, Long>()
     private val systemScanned = HashSet<String>()
     private val systemScanning = HashSet<String>()
-    private var later: Job? = null
+    private var changes = 0
+
+    /** What Android tells us, in the order it came. */
+    private val news = io.limitedParallelism(1)
+    private val looks = Channel<Unit>(Channel.CONFLATED)
 
     /** True when Android has read this drive to the end since it came in. */
-    fun systemHasRead(id: String) = synchronized(this) { id in systemScanned }
-    fun systemIsReading(id: String) = synchronized(this) { id in systemScanning }
+    fun systemHasRead(id: String) = synchronized(lock) { id in systemScanned }
+    fun systemIsReading(id: String) = synchronized(lock) { id in systemScanning }
+
+    /** Asks Android this moment, as the list can be a little old. */
+    fun isInNow(id: String): Boolean = synchronized(lock) { id !in leaving } && try {
+        storage.storageVolumes.any { it.volumeId == id && it.isIn }
+    } catch (_: RuntimeException) {
+        false
+    }
 
     fun start() {
         val comeAndGo = IntentFilter().apply {
@@ -119,11 +140,12 @@ class Drives(
         }
         if (Build.VERSION.SDK_INT >= 30) {
             try {
-                storage.registerStorageVolumeCallback({ scope.launch(Dispatchers.IO) { it.run() } }, Callback())
+                storage.registerStorageVolumeCallback({ scope.launch(news) { it.run() } }, Callback())
             } catch (_: RuntimeException) {
                 // A unit without it still has the broadcasts.
             }
         }
+        scope.launch(io) { for (x in looks) look() }
         refresh()
     }
 
@@ -131,33 +153,34 @@ class Drives(
     private inner class Callback : StorageManager.StorageVolumeCallback() {
         override fun onStateChanged(volume: StorageVolume) {
             val id = volume.volumeId
-            if (id != null) if (volume.isIn) synchronized(this@Drives) { leaving -= id } else if (known(id)) letGo(id)
-            look()
+            if (id != null) if (volume.isIn) cameBack(id) else if (known(id)) letGo(id)
+            refresh()
         }
     }
 
+    /** On the main thread, which must not wait for anything here. */
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val id = intent.volumeId()
             when (intent.action) {
-                Intent.ACTION_MEDIA_SCANNER_STARTED -> systemScan(id, finished = false)
-                Intent.ACTION_MEDIA_SCANNER_FINISHED -> systemScan(id, finished = true)
-                Intent.ACTION_MEDIA_MOUNTED -> {
-                    if (id != null) synchronized(this@Drives) { leaving -= id }
-                    refresh()
-                }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> lookFor(MOUNTING_TAKES_MS)
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> lookFor(listOf(0L, 1_000L))
-                else -> scope.launch(Dispatchers.IO) {
-                    if (id != null) letGo(id)
-                    look()
-                }
+                else -> scope.launch(news) { heard(intent.action, intent.volumeId()) }
             }
         }
     }
 
+    private fun heard(action: String?, id: String?) {
+        when (action) {
+            Intent.ACTION_MEDIA_SCANNER_STARTED -> systemScan(id, finished = false)
+            Intent.ACTION_MEDIA_SCANNER_FINISHED -> systemScan(id, finished = true)
+            Intent.ACTION_MEDIA_MOUNTED -> if (id != null) cameBack(id)
+            else -> if (id != null) letGo(id)
+        }
+        if (action != Intent.ACTION_MEDIA_SCANNER_STARTED && action != Intent.ACTION_MEDIA_SCANNER_FINISHED) refresh()
+    }
+
     private fun systemScan(id: String?, finished: Boolean) {
-        if (id != null) synchronized(this) {
+        if (id != null) synchronized(lock) {
             if (finished) {
                 systemScanning -= id
                 systemScanned += id
@@ -168,14 +191,22 @@ class Drives(
         onSystemScan(finished)
     }
 
+    private fun cameBack(id: String) = synchronized(lock) {
+        leaving -= id
+        changes++
+    }
+
     private fun letGo(id: String) {
         if (id == BUILT_IN) return
-        synchronized(this) {
+        synchronized(lock) {
             leaving[id] = now() + BELIEVE_MS
             systemScanned -= id
             systemScanning -= id
+            changes++
+            state.value = state.value?.filter { it.id != id }
         }
-        onLeaving(id)
+        // Shutting files can take a while. Nothing else waits for it.
+        scope.launch(io) { onLeaving(id) }
         // If it stayed after all, find it again.
         lookFor(listOf(BELIEVE_MS + 500))
     }
@@ -183,48 +214,45 @@ class Drives(
     private fun known(id: String) = state.value.orEmpty().any { it.id == id }
 
     private fun lookFor(afterMs: List<Long>) {
-        later?.cancel()
-        later = scope.launch(Dispatchers.IO) {
-            var waited = 0L
-            for (at in afterMs) {
-                delay(at - waited)
-                waited = at
-                look()
-            }
+        for (ms in afterMs) scope.launch(io) {
+            delay(ms)
+            refresh()
         }
     }
 
     fun refresh() {
-        scope.launch(Dispatchers.IO) { look() }
+        looks.trySend(Unit)
     }
 
-    @Synchronized
     private fun look() {
+        val (then, away) = synchronized(lock) {
+            leaving.entries.removeIf { it.value <= now() }
+            changes to leaving.keys.toSet()
+        }
         val before = state.value.orEmpty().associateBy { it.id }
-        leaving.entries.removeIf { it.value <= now() }
-        val attached by lazy { usbStorageAttached() }
         val found = try {
-            storage.storageVolumes
+            storage.storageVolumes.filter { it.isIn && it.volumeId != null && it.volumeId !in away }.distinctBy { it.volumeId }
         } catch (_: RuntimeException) {
             return
         }
-        val drives = found.filter { it.isIn }.mapNotNull { v ->
-            val id = v.volumeId ?: return@mapNotNull null
-            if (id in leaving) return@mapNotNull null
-            val root = v.root()
-            val (total, used) = space(v, root)
+        // Some leave without a word.
+        val gone = before.keys - found.mapNotNull { it.volumeId }.toSet()
+        synchronized(lock) {
+            systemScanned -= gone
+            systemScanning -= gone
+        }
+        gone.forEach { scope.launch(io) { onLeaving(it) } }
+        val attached by lazy { usbStorageAttached() }
+        val drives = found.map { v ->
+            val id = v.volumeId!!
+            val (total, used) = space(v)
             Drive(
-                id, volumeKind(v.isPrimary, v.getDescription(context), root?.path, attached, before[id]?.kind),
+                id, volumeKind(v.isPrimary, v.getDescription(context), v.root()?.path, attached, before[id]?.kind),
                 v, total, used, before[id]?.since ?: now(),
             )
-        }.distinctBy { it.id }
-        // Some leave without a word.
-        (before.keys - drives.map { it.id }.toSet()).forEach { id ->
-            systemScanned -= id
-            systemScanning -= id
-            onLeaving(id)
         }
-        state.value = drives
+        // While we were asking, something came or went. Then this is old already.
+        synchronized(lock) { if (then == changes) state.value = drives else refresh() }
     }
 
     private fun usbStorageAttached(): Boolean? = try {
@@ -236,29 +264,6 @@ class Drives(
         }
     } catch (_: RuntimeException) {
         null
-    }
-
-    private fun space(v: StorageVolume, root: File?): Pair<Long, Long> {
-        val stats = context.getSystemService(StorageStatsManager::class.java)
-        val uuid = when {
-            v.isPrimary && v.isEmulated -> StorageManager.UUID_DEFAULT
-            Build.VERSION.SDK_INT >= 31 -> v.storageUuid
-            else -> null
-        }
-        if (uuid != null && stats != null) {
-            try {
-                val total = stats.getTotalBytes(uuid)
-                return total to (total - stats.getFreeBytes(uuid)).coerceAtLeast(0)
-            } catch (_: IOException) {
-                // Not for this drive.
-            } catch (_: RuntimeException) {
-            }
-        }
-        return try {
-            StatFs((root ?: return 0L to 0L).path).let { it.totalBytes to it.totalBytes - it.availableBytes }
-        } catch (_: RuntimeException) {
-            0L to 0L
-        }
     }
 
     private companion object {
@@ -276,6 +281,29 @@ private fun StorageVolume.root(): File? = when {
     Build.VERSION.SDK_INT >= 30 -> directory
     isPrimary -> @Suppress("DEPRECATION") Environment.getExternalStorageDirectory()
     else -> uuid?.let { File("/storage/$it") }
+}
+
+private fun Context.spaceOn(v: StorageVolume): Pair<Long, Long> {
+    val stats = getSystemService(StorageStatsManager::class.java)
+    val uuid = when {
+        v.isPrimary && v.isEmulated -> StorageManager.UUID_DEFAULT
+        Build.VERSION.SDK_INT >= 31 -> v.storageUuid
+        else -> null
+    }
+    if (uuid != null && stats != null) {
+        try {
+            val total = stats.getTotalBytes(uuid)
+            return total to (total - stats.getFreeBytes(uuid)).coerceAtLeast(0)
+        } catch (_: IOException) {
+            // Not for this drive.
+        } catch (_: RuntimeException) {
+        }
+    }
+    return try {
+        StatFs((v.root() ?: return 0L to 0L).path).let { it.totalBytes to it.totalBytes - it.availableBytes }
+    } catch (_: RuntimeException) {
+        0L to 0L
+    }
 }
 
 /** Which drive a broadcast is about: from the drive it carries, or from its path, "/storage/1234-ABCD". */

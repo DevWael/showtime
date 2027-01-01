@@ -43,7 +43,22 @@ import java.util.concurrent.CopyOnWriteArrayList
 class FakeMediaProvider : ContentProvider() {
     class Row(val volume: String, val folder: String, val name: String, val values: Map<String, Any?> = emptyMap()) {
         val id = nextId++
+
+        /** From the ending, by the tables of Android's own source for the version the test runs on. */
+        val kind: Int = name.substringAfterLast('.').lowercase().let {
+            when {
+                it in video || Build.VERSION.SDK_INT >= 30 && it in videoFrom11 -> VIDEO
+                it == "rm" -> AUDIO
+                else -> NONE
+            }
+        }
+
+        /** What we may see with the permission for videos: nothing of no kind, and sound until 12. */
+        val shown get() = kind == VIDEO || kind == AUDIO && Build.VERSION.SDK_INT < 33
     }
+
+    /** A unit whose index answers for videos only. */
+    @Volatile var filesFail = false
 
     val rows = CopyOnWriteArrayList<Row>()
 
@@ -63,11 +78,15 @@ class FakeMediaProvider : ContentProvider() {
         val id = parts.last().toLongOrNull()
         if (parts.size == 3 && parts[1] == "video") queries++
         return MatrixCursor(columns).apply {
-            for (r in rows.filter { it.volume == parts[0] && (id == null || it.id == id) }) {
+            if (parts[1] == "file" && where != null && filesFail) throw IllegalStateException("no such column")
+            val endings = where?.let { w -> Regex("'%(\\.\\w+)'").findAll(w).map { it.groupValues[1] }.toList() }
+            for (r in rows.filter { it.volume == parts[0] && (id == null || it.id == id) && it.shown }) {
+                if (parts[1] == "video" && r.kind != VIDEO || parts[1] == "audio" && r.kind != AUDIO) continue
+                if (endings != null && (r.kind == VIDEO || endings.none { r.name.endsWith(it, ignoreCase = true) })) continue
                 val all = mapOf(
                     MediaStore.MediaColumns._ID to r.id, MediaStore.MediaColumns.DISPLAY_NAME to r.name,
                     MediaStore.MediaColumns.RELATIVE_PATH to r.folder, MediaStore.MediaColumns.SIZE to 1_000L,
-                    "duration" to 60_000L, "width" to 1920, "height" to 1080, "date_added" to 100L, "date_modified" to 200L,
+                    "duration" to 60_000L, "width" to 1920, "height" to 1080, "date_added" to 100L, "date_modified" to 200L, "media_type" to r.kind,
                 ) + r.values
                 addRow(columns!!.map { all[it] })
             }
@@ -96,6 +115,11 @@ class FakeMediaProvider : ContentProvider() {
 
     companion object {
         private var nextId = 1L
+        const val NONE = 0
+        const val AUDIO = 2
+        const val VIDEO = 3
+        val video = ("mp4 m4v mov qt 3gp 3g2 mkv webm avi ts m2ts mts mpg mpeg mpe flv wmv asf ogv").split(" ").toSet()
+        val videoFrom11 = setOf("f4v", "m2t", "m2v")
     }
 }
 
@@ -103,11 +127,25 @@ class FakeMediaProvider : ContentProvider() {
 class FakeDocumentsProvider : ContentProvider() {
     /** "1234-ABCD:Films/a.mp4" and its size. Folders end in "/". */
     val files = CopyOnWriteArrayList<String>()
+    val sizes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Folders that cannot be read. Android shows them as empty and says nothing. */
     val broken = CopyOnWriteArrayList<String>()
+
+    /** Drives that are not in. */
+    val gone = CopyOnWriteArrayList<String>()
+
+    /** Folders we may no longer see. That is an error. */
+    val refused = CopyOnWriteArrayList<String>()
+    val asked = CopyOnWriteArrayList<String>()
+    @Volatile var onAsk: (String) -> Unit = {}
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
         val parent = DocumentsContract.getDocumentId(uri)
-        if (parent in broken) throw IllegalArgumentException("Cannot read $parent")
+        asked += parent
+        onAsk(parent)
+        if (parent in refused) throw SecurityException("No permission for $parent")
+        if (parent in broken || parent.substringBefore(':') in gone) return MatrixCursor(columns)
         val start = if (parent.endsWith(":")) parent else "$parent/"
         return MatrixCursor(columns).apply {
             for (f in files.filter { it.startsWith(start) && it != start && '/' !in it.removePrefix(start).trimEnd('/') }) {
@@ -118,7 +156,7 @@ class FakeDocumentsProvider : ContentProvider() {
                         "document_id" -> id
                         "_display_name" -> id.substringAfterLast('/').substringAfter(':')
                         "mime_type" -> if (dir) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
-                        "_size" -> 1_000L
+                        "_size" -> sizes[id] ?: 1_000L
                         "last_modified" -> 200_500L
                         else -> null
                     }
@@ -129,7 +167,12 @@ class FakeDocumentsProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         @Suppress("DEPRECATION") val uri = extras?.getParcelable<Uri>("uri")
-        if (method == "android:deleteDocument" && uri != null) files -= DocumentsContract.getDocumentId(uri)
+        if (method == "android:deleteDocument" && uri != null) {
+            val id = DocumentsContract.getDocumentId(uri)
+            if (id.substringBefore(':') in gone || !files.remove(id)) {
+                throw acrossProcesses(java.io.FileNotFoundException("Missing file for $id"))
+            }
+        }
         return Bundle()
     }
 
@@ -140,11 +183,19 @@ class FakeDocumentsProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
 }
 
+/** As Android hands an error from one app to another. The class is hidden. */
+private fun acrossProcesses(e: Exception) =
+    Class.forName("android.os.ParcelableException").getConstructor(Throwable::class.java).newInstance(e) as RuntimeException
+
 /** What a film says about itself. By the end of its uri; a name without an entry cannot be read. */
 class FakeReaders(var films: Map<String, Long> = emptyMap()) : FilmReaders {
     val opened = CopyOnWriteArrayList<String>()
-    override fun open(uri: String): FilmReader {
+    /** Films that never answer, and how to let them go again. */
+    val hangs = CopyOnWriteArrayList<String>()
+    val letGo = java.util.concurrent.CountDownLatch(1)
+    override fun open(uri: String, hold: (java.io.Closeable) -> Unit): FilmReader {
         opened += uri
+        if (hangs.any { uri.endsWith(it) }) letGo.await()
         val length = films.entries.find { uri.endsWith(it.key) }?.value ?: throw IOException("broken")
         return object : FilmReader {
             override val durationMs = length
@@ -156,6 +207,16 @@ class FakeReaders(var films: Map<String, Long> = emptyMap()) : FilmReaders {
     }
 }
 
+/** How files start, by the end of their uri. Without an entry they cannot be read. */
+class FakeHeads : FileHeads {
+    val starts = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    val read = CopyOnWriteArrayList<String>()
+    override fun read(uri: String, bytes: Int, hold: (java.io.Closeable) -> Unit): ByteArray {
+        read += uri
+        return starts.entries.find { Uri.decode(uri).endsWith(it.key) }?.value?.take(bytes)?.toByteArray() ?: throw IOException("Cannot read $uri")
+    }
+}
+
 /** A car unit with its own storage, sockets for drives, and the real library on top. */
 class TestUnit(patience: Patience = quick) {
     val app: Application = ApplicationProvider.getApplicationContext()
@@ -163,6 +224,7 @@ class TestUnit(patience: Patience = quick) {
     val documents: FakeDocumentsProvider =
         Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(DRIVES_AUTHORITY).get()
     val readers = FakeReaders()
+    val heads = FakeHeads()
     val files = OpenFiles()
     val db = Room.inMemoryDatabaseBuilder(app, ShowtimeDatabase::class.java).build()
     val store = RoomVideoStore(db.videos())
@@ -170,13 +232,16 @@ class TestUnit(patience: Patience = quick) {
     private val storage = shadowOf(app.getSystemService(StorageManager::class.java))
     private val drives = LinkedHashMap<String, StorageVolume>()
 
+    /** Added to the clock the library goes by, so a test need not sit out its waiting times. */
+    @Volatile var later = 0L
+
     init {
         put("primary", primary = true)
         allow()
     }
 
     val library = RealLibrary(
-        app, scope, db, store, files, readers, patience, now = { System.nanoTime() / 1_000_000 },
+        app, scope, db, store, files, readers, patience, heads, now = { System.nanoTime() / 1_000_000 + later },
     )
 
     fun allow() = shadowOf(app).grantPermissions(*videoPermissions().take(1).toTypedArray())
@@ -189,14 +254,21 @@ class TestUnit(patience: Patience = quick) {
         list()
     }
 
+    /** Off the system's list, with no word to anyone. */
+    fun vanish(uuid: String) {
+        drives -= uuid
+        list()
+        documents.gone += uuid
+    }
+
     fun plugIn(uuid: String, description: String = "SanDisk USB drive") {
         put(uuid, description)
+        documents.gone -= uuid
         tell(Intent.ACTION_MEDIA_MOUNTED, uuid)
     }
 
     fun pullOut(uuid: String) {
-        drives -= uuid
-        list()
+        vanish(uuid)
         tell(Intent.ACTION_MEDIA_EJECT, uuid)
     }
 
@@ -231,12 +303,13 @@ class TestUnit(patience: Patience = quick) {
     fun scan() = runBlocking { library.rescan() }
 
     fun close() = runBlocking {
+        readers.letGo.countDown()
         scope.coroutineContext.job.cancelAndJoin()
         db.close()
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, sureMs = 150)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)

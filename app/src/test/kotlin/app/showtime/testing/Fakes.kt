@@ -129,6 +129,17 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
         entries.value = videoIds.mapNotNull { id -> film(id)?.let { QueueEntry(nextId++, it) } }
     }
 
+    override suspend fun playAll(videoIds: List<Long>): Long? {
+        val all = videoIds.distinct().mapNotNull(::film).filter { it.available }
+        val first = all.firstOrNull() ?: return null
+        edit { list ->
+            val before = list.associateBy { it.video.id }
+            list.removeAll { entry -> all.any { it.id == entry.video.id } }
+            list.addAll(0, all.drop(1).map { before[it.id] ?: QueueEntry(nextId++, it) })
+        }
+        return first.id
+    }
+
     override suspend fun clear() {
         entries.value = emptyList()
     }
@@ -194,12 +205,23 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     override val scan = MutableStateFlow<ScanState>(ScanState.Done)
     var deleteResult: DeleteResult = DeleteResult.Deleted
     var rescans = 0
-    override fun videos(volumeId: String?) = store.observe(volumeId)
+
+    /** Films Android does not show while only some are chosen. */
+    val hidden = MutableStateFlow(emptySet<Long>())
+    override fun videos(volumeId: String?) =
+        kotlinx.coroutines.flow.combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
+
+    /** Drives this unit does not list. */
+    val unseen = mutableSetOf<String>()
+    override fun canSee(volumeId: String) = volumeId !in unseen
     override suspend fun rescan() {
         rescans++
     }
 
+    /** A delete takes until this is done. */
+    var deleteWaits: kotlinx.coroutines.Deferred<Unit>? = null
     override suspend fun delete(id: Long): DeleteResult {
+        deleteWaits?.await()
         if (deleteResult == DeleteResult.Deleted) store.remove(id)
         return deleteResult
     }

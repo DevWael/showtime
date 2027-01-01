@@ -75,14 +75,20 @@ internal fun HomeScreen(graph: AppGraph, module: LibraryModule) {
 
     val searching = access != VideoAccess.NONE && (scan is ScanState.Idle || scan is ScanState.Reading)
     LaunchedEffect(films.isEmpty(), searching, scan is ScanState.Reading, settings.welcomed) {
+        if (!searching) module.showedReading = false
         if (films.isNotEmpty() || graph.here != Destination.Home) return@LaunchedEffect
-        if (scan is ScanState.Reading) graph.navigator.go(Destination.Reading())
-        else if (!searching && !settings.welcomed) graph.navigator.go(Destination.Welcome)
+        if (scan is ScanState.Reading) {
+            if (!module.showedReading) {
+                module.showedReading = true
+                graph.navigator.go(Destination.Reading())
+            }
+        } else if (!searching && !settings.welcomed) graph.navigator.go(Destination.Welcome)
     }
     val home = remember(films) { homeFilms(films) }
     when {
         home != null -> HomePage(graph, home)
         // Otherwise another page is about to come.
+        searching && module.showedReading -> StillLooking()
         settings.welcomed && !searching -> EmptyHome(graph, access)
     }
 }
@@ -124,6 +130,15 @@ private fun EmptyHome(graph: AppGraph, access: VideoAccess) {
             )
         }
     }
+}
+
+/** Back from the search before it found anything. It goes on, and films show up here as they are found. */
+@Composable
+private fun StillLooking() {
+    val r = resources()
+    PageBillboard(
+        r.getString(R.string.library_still_looking), r.getString(R.string.library_looking_why), art = BoardArts.drivePlugged,
+    ) {}
 }
 
 @Composable
