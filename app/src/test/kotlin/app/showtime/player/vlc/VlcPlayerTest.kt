@@ -645,6 +645,17 @@ class VlcPlayerTest {
     }
 
     @Test
+    fun `tells of its tracks all at once`() {
+        lines.seen = SeenTracks(subtitles = listOf(text("3", "en")))
+        open()
+        run(5_000)
+        assertTrue("only subtitles would look like a damaged film", player.currentTracks.isEmpty)
+        film.begins()
+        run(500)
+        assertEquals(4, player.currentTracks.groups.size)
+    }
+
+    @Test
     fun `VLC's chapters are where the app looks for them`() {
         open()
         film.inside = film.inside.copy(chapters = listOf(VlcChapter(0, "Start"), VlcChapter(20_000, null)))

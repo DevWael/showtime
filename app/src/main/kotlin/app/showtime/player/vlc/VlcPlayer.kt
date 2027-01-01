@@ -538,7 +538,9 @@ class VlcPlayer(
         invalidateState()
     }
 
+    /** All at once: a film with nothing but subtitles looks damaged, and one without them has none to pick. */
     private fun showTracks() {
+        if (found.picture == null && found.sounds.isEmpty()) return
         tracks = FilmTracks.of(found, seen ?: return)
         pickSound()
         pickLines()

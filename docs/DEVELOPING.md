@@ -27,6 +27,19 @@ python3 tools/condense_design.py OUT_DIR       # the design HTML, short enough t
 
 Each machine signs with a debug key of its own, so an APK from another machine only installs after the old app is removed. `TESTING.md` has to say so.
 
+## With VLC
+
+VLC is not in git. The app is built with it when our own build of it is there, and without it otherwise:
+
+```
+app/libs/libvlc.aar                                       # the usual place, ignored by git
+./gradlew assembleDebug -Pshowtime.vlc=/path/libvlc.aar   # or any other
+```
+
+- With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` expects the single `app-debug.apk`, so run it without VLC.
+- Never use `org.videolan.android:libvlc-all` from Maven in an app: it has GPL code in it. Its version 3.7.8 is good enough to compile against, and the build refuses to put it in an APK. It knows only that one file, so other versions are up to you.
+- VLC does not run in the tests. They use `FakeVlc`. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
+
 ## Setting up a machine
 
 JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM, so no emulator runs there. To install the SDK on Linux:

@@ -99,6 +99,15 @@ interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>;
 - Right-hand drive is `LayoutDirection.Rtl` around the layout, with text kept left to right, and film pictures never mirrored. Seek bars, time and arrows that mean time stay as `HomeRight` and `PlayerRight` show.
 - Text lives in `strings_<folder>.xml`, one per feature folder, with names that start with the folder. Words used by several folders are in `strings.xml`.
 
+## Two engines
+
+Media3 comes first. VLC (`player/vlc`) is for wmv, asf, rm, rmvb, ogv, ogm, m2v, for camera files with packets of 192 bytes, and for films in which Media3 has no decoder for the picture or the main sound. `VlcPlayer` is a Media3 `Player`, so the rest of the app sees no difference. `EngineTurn` decides and gives each engine one turn at most. A drive that does not give the file is no reason to change.
+
+- The app's own code is in `src/main`, and only `src/vlc` knows VLC's classes. `src/noVlc` takes its place in a build without VLC.
+- VLC draws subtitles itself and does not hand out the words. That stays off. The lines inside a film come from Media3's reader where it can read the file, as in an mkv with DTS. Otherwise they are left out.
+- There are no frames to show while dragging in a film Android itself cannot decode. They are left out as well.
+- Not connected yet: `FilmSession` still plays everything with Media3.
+
 ## Motion
 
 Curves, durations and the 350 ms second-tap guard sit in `core/ui/Motion.kt`. `LocalReducedMotion` follows the system animator scale. Packages 2 to 4 use those values where simple; package 5 finishes the big moves and checks every row.
@@ -114,7 +123,7 @@ Curves, durations and the 350 ms second-tap guard sit in `core/ui/Motion.kt`. `L
 
 1. **Foundation** — Gradle project and wrapper; `tools/check.sh`; licence and font; theme, type, icons; `DesignCanvas`; shared components (buttons, menu, cards, progress bars, sliders, switches, page arrows, rows, billboard); navigation shell and stubs; database, settings, queue; interfaces and fakes; screenshot harness.
 2. **Library** — drives and mount events; permission by version; MediaStore and folder-picker scanning; thumbnails; Home in all states; Library with sort, pages and missing drive; Folder; Film and Added; Delete by version; Welcome, Permission, Reading, EmptyDrive.
-3. **Player** — ExoPlayer session; bars and hiding; seek bar with chapters; chapter reading (mp4, mkv); drag with frames, cancel, Jumped with one-second steps; panels for Chapters, Picture, Subtitles, Sound, Audio track; volume drag and mute; resume; Ended, QueueEnd, CantPlay, CantPlayKind, Unplugged.
+3. **Player** — ExoPlayer session, with VLC behind it; bars and hiding; seek bar with chapters; chapter reading (mp4, mkv); drag with frames, cancel, Jumped with one-second steps; panels for Chapters, Picture, Subtitles, Sound, Audio track; volume drag and mute; resume; Ended, QueueEnd, CantPlay, CantPlayKind, Unplugged.
 4. **Up next, Search, Settings** — Up next page and panel with undo; text and spoken-line search; subtitle indexing; Listening and NotHeard; every settings page; Storage and Ejected.
 5. **Motion and checks** — every row of the guide, reduced motion, full screenshot pass, `TESTING.md` with what still needs an emulator or a real unit, pre-release.
 

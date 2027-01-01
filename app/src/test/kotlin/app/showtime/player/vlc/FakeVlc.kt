@@ -9,13 +9,14 @@ import android.view.Surface
 import app.showtime.player.subtitles.CueStore
 import app.showtime.player.subtitles.Line
 import androidx.media3.common.text.Cue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import kotlinx.coroutines.awaitCancellation
 
 /** A VLC that only remembers what was asked of it. The test says what it answers. */
 class FakeVlc : VlcSource {
     override var there = true
-    val films = mutableListOf<FakeVlcFilm>()
+    val films = CopyOnWriteArrayList<FakeVlcFilm>()
     var starts = true
     var opens = true
     var loads = 0
@@ -35,10 +36,10 @@ class FakeVlc : VlcSource {
 }
 
 class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) : VlcFilm {
-    val calls = mutableListOf<String>()
+    val calls = CopyOnWriteArrayList<String>()
     var surface: Surface? = null
     var inside = VlcInside(VlcPicture(720, 576, 16f / 15), listOf(VlcSound(1, "eng", null), VlcSound(2, "ita", "Italiano")), heard = 1)
-    var closed = 0
+    @Volatile var closed = 0
 
     /** What was asked after it was closed. VLC would crash. */
     val late = mutableListOf<String>()
