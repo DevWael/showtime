@@ -1,0 +1,107 @@
+# Build plan
+
+How the work in `BUILD.md` is split, and what each part promises to the others. `BUILD.md` and `DESIGN-NOTES.md` stay the source of truth for what the app does. This page is for the people and agents writing the code.
+
+## Shape of the code
+
+One Gradle module, `app`. Package `app.drivein`. Each folder below has one owner, so three branches can move at once without touching the same files.
+
+| Folder | What is in it | Owner |
+|---|---|---|
+| `core/model` | Plain data classes | 1 |
+| `core/data` | Room database with **every** table, DataStore settings, queue storage | 1 |
+| `core/device` | Interfaces for what the head unit may or may not do | 1 |
+| `core/ui` | Theme, type, icons, scaling, shared components, billboard scene, motion values | 1 |
+| `core/nav` | Destinations, `Navigator`, the app shell with the menu | 1 |
+| `library` | Volumes, scanning, thumbnails, Home, Library, Sort, Folder, Film, Delete, Permission, Reading, EmptyDrive, Welcome | 2 |
+| `player` | Playback, controls, panels, scrubbing, volume, endings, play errors | 3 |
+| `queue`, `search`, `settings`, `voice` | Up next (page and player panel), search and its index, voice, settings, storage | 4 |
+
+A package that needs a change in `core` makes it small, adds rather than renames, and says so in its pull request.
+
+Wiring is by hand, no DI library: `AppGraph` (created in `DriveInApp`) holds each interface below. Each feature folder has one `…Module.kt` which builds its parts and its screens; `AppGraph` and `NavHost` call only those files. Package 1 ships a stub of each one, so later branches replace their own file and nothing else.
+
+## Interfaces
+
+Names may gain members, not lose them.
+
+### Model
+```kotlin
+enum class VolumeKind { USB, SD, TABLET }
+data class Volume(val id: String, val kind: VolumeKind, val mounted: Boolean,
+                  val totalBytes: Long, val usedBytes: Long, val videoCount: Int)
+data class Video(val id: Long, val volumeId: String, val volumeKind: VolumeKind, val uri: String,
+                 val title: String, val fileName: String, val folder: String?,
+                 val durationMs: Long, val width: Int, val height: Int, val sizeBytes: Long,
+                 val addedAt: Long, val positionMs: Long, val watched: Boolean,
+                 val lastPlayedAt: Long?, val subtitleLanguages: List<String>,
+                 val available: Boolean)            // false when its drive is out
+data class QueueEntry(val entryId: Long, val video: Video)
+data class SpokenLine(val videoId: Long, val startMs: Long, val text: String)
+```
+
+### Made by package 1, used by all
+```kotlin
+interface SettingsRepository { val settings: StateFlow<AppSettings>; suspend fun update(f: (AppSettings) -> AppSettings) }
+interface QueueRepository { val entries: StateFlow<List<QueueEntry>>   // add, addAt, remove, move, replaceAll, takeNext
+}
+interface VideoStore      // Room reads and writes for videos: observe, upsert, savePosition, markWatched, remove
+interface Navigator { fun go(d: Destination); fun back() }
+interface VolumeControl { val level: StateFlow<Int>; val muted: StateFlow<Boolean> }  // 0..100 over the system music stream
+```
+`Destination`: Home, Library(volume), Folder(volume, name), Film(id), Delete(id), Queue, Search(query), Listening, Settings(page), Player(videoId, startMs?), and the full-screen messages.
+
+### Made by package 2
+```kotlin
+interface LibraryRepository {
+  val volumes: StateFlow<List<Volume>>        // includes known drives that are out, mounted = false
+  val scan: StateFlow<ScanState>              // Idle, NeedsPermission, Reading(found, fraction), Done, NeedsFolder(volume)
+  fun videos(volumeId: String?): Flow<List<Video>>
+  suspend fun rescan(); suspend fun delete(id: Long): DeleteResult
+}
+interface Thumbnails { suspend fun poster(v: Video, widthPx: Int): Bitmap?; suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? }
+```
+
+### Made by package 3
+```kotlin
+interface PlayerSession { val state: StateFlow<PlayerState>; fun releaseVolume(volumeId: String) }   // for eject
+interface VoiceEffects { val clearerVoicesSupported: Boolean; val softenLoudSupported: Boolean }
+```
+The player shows `UpNextPanel(modifier)` from package 4 in its panel. It owns the panel frame, heading and close button; package 4 owns what is inside.
+
+### Made by package 4
+```kotlin
+interface SpokenLineIndex { suspend fun index(v: Video); suspend fun find(q: String): List<SpokenLine> }
+interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>; fun start(); fun cancel() }
+```
+
+### What the unit may not support
+`SeatAudio` (default `supported = false`), `Ejector` (`canUnmount = false`: stop playback, close files, open system storage settings), `VoiceInput.available`, `VoiceEffects`. A screen asks first and leaves the control out when the answer is no. The space closes up; nothing is greyed.
+
+## Sizes, sides and themes
+
+- `DesignCanvas` overrides the density. A panel of 1200×660 pixels or more is drawn on a 1280×720 canvas; a smaller one on 1024×600. Any spare room goes to width or height. So `dp` and `sp` in code are the numbers in `design/html`.
+- `LocalCompact` is true on the small canvas. `HomeSmall` and `PlayerSmall` are drawn; every other screen must reflow there with text at least 24sp and targets at least 76dp.
+- Right-hand drive is `LayoutDirection.Rtl` around the layout, with text kept left to right, and film pictures never mirrored. Seek bars, time and arrows that mean time stay as `HomeRight` and `PlayerRight` show.
+- All text lives in `strings.xml`.
+
+## Motion
+
+Curves, durations and the 350 ms second-tap guard sit in `core/ui/Motion.kt`. `LocalReducedMotion` follows the system animator scale. Packages 2 to 4 use those values where simple; package 5 finishes the big moves and checks every row.
+
+## Checks
+
+- Unit tests on the JVM for anything with logic.
+- Screenshot tests with Robolectric and Roborazzi, no emulator needed. The film pictures in `design/img` are test assets only and never reach the APK.
+- Each screen test is named after its picture in `design/screens`, and the build lays the two next to each other for review.
+- CI on every push: build, lint, unit tests, debug APK. Emulator runs on API 29, 33 and the newest in package 5.
+
+## Tasks
+
+1. **Foundation** — Gradle project and wrapper; CI; licence and font; theme, type, icons; `DesignCanvas`; shared components (buttons, menu, cards, progress bars, sliders, switches, page arrows, rows, billboard); navigation shell and stubs; database, settings, queue; interfaces and fakes; screenshot harness.
+2. **Library** — drives and mount events; permission by version; MediaStore and folder-picker scanning; thumbnails; Home in all states; Library with sort, pages and missing drive; Folder; Film and Added; Delete by version; Welcome, Permission, Reading, EmptyDrive.
+3. **Player** — ExoPlayer session; bars and hiding; seek bar with chapters; chapter reading (mp4, mkv); drag with frames, cancel, Jumped with one-second steps; panels for Chapters, Picture, Subtitles, Sound, Audio track; volume drag and mute; resume; Ended, QueueEnd, CantPlay, CantPlayKind, Unplugged.
+4. **Up next, Search, Settings** — Up next page and panel with undo; text and spoken-line search; subtitle indexing; Listening and NotHeard; every settings page; Storage and Ejected.
+5. **Motion and checks** — every row of the guide, reduced motion, full screenshot pass, emulator runs, `TESTING.md`, pre-release.
+
+Order: 1 alone, then 2, 3 and 4 together, then 5. Each is a pull request, reviewed by someone who did not write it, merged when the review is settled and CI is green.
