@@ -621,11 +621,32 @@ class OwnWalkTest {
         assertEquals("the root and one folder", 2, walk.listed.size)
         assertEquals(0, files.count)
         assertEquals(emptyList<String>(), found)
+        assertNull("not even the root", walk.list(ID, stick))
         // Back in, all of it is read again.
         files.back(ID)
         walk.onList = {}
         assertTrue(walk.walk(ID, stick) { videos -> found += videos.map { it.path } }.complete)
         assertEquals(setOf("A/a.avi", "B/a.avi", "C/a.avi"), found.toSet())
+    }
+
+    @Test
+    fun aFolderBeingReadIsLetGoWhenItsDriveGoes() {
+        // Enough to still be at it when the sign comes.
+        repeat(3_000) { java.io.File(stick, "f$it.txt").createNewFile() }
+        val files = DriveFiles()
+        val walk = FileWalk(files)
+        repeat(20) {
+            var names: Array<String>? = emptyArray()
+            val reader = kotlin.concurrent.thread { names = walk.list(ID, stick) }
+            while (files.count == 0 && reader.isAlive) Thread.onSpinWait()
+            val caught = files.count == 1
+            files.cut(setOf(ID))
+            assertEquals("nothing is held", 0, files.count)
+            reader.join()
+            if (caught && names == null) return
+            files.back(ID)
+        }
+        throw AssertionError("the folder was never seen open")
     }
 
     @Test
