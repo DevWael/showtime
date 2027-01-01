@@ -48,8 +48,10 @@ class FakeMediaProvider : ContentProvider() {
         val volume: String, val folder: String, val name: String, val values: Map<String, Any?> = emptyMap(), putAs: Int? = null,
         /** Android 10 does show rows of no kind to an app with the old way to files. */
         val seen: Boolean = false,
+        /** The number of a row from an index that was made anew. */
+        number: Long? = null,
     ) {
-        val id = nextId++
+        val id = number ?: nextId++
 
         /** From the ending, by the tables of Android's own source for the version the test runs on. */
         val kind: Int = putAs ?: name.substringAfterLast('.').lowercase().let {

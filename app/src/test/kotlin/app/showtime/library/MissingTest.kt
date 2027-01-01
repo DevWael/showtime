@@ -222,6 +222,30 @@ class MissingTest {
     }
 
     @Test
+    @Config(sdk = [29])
+    fun anotherFileWithTheNumberOfThisFilmIsLeftAlone() = runBlocking {
+        val film = java.io.File.createTempFile("film", ".mp4")
+        val other = java.io.File.createTempFile("other", ".mp4")
+        try {
+            val before = unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+            library.start()
+            unit.await("the film") { unit.shown(BUILT_IN).size == 1 }
+            // Android makes its index anew, and the library has not looked since.
+            unit.media.rows.clear()
+            unit.media.rows += FakeMediaProvider.Row(BUILT_IN, "/", "holiday.mp4", mapOf("_data" to other.path), number = before.id)
+            unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+            unit.allowDelete()
+            assertEquals(DeleteResult.Deleted, library.delete(unit.find("a.mp4")!!.id))
+            assertFalse("the film", film.exists())
+            assertTrue("the other one", other.exists())
+            assertEquals(listOf("holiday.mp4"), unit.media.rows.map { it.name })
+        } finally {
+            film.delete()
+            other.delete()
+        }
+    }
+
+    @Test
     @Config(sdk = [36])
     fun anOldYesIsNotGoodForAnotherDelete() = runBlocking {
         unit.media.volumes += ID

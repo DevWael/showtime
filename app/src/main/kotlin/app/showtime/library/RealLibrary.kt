@@ -956,7 +956,7 @@ class RealLibrary(
 
     private fun fileOf(film: VideoView): File? {
         if (film.fromFile) return film.uri.toUri().path?.let(::File)
-        val listed = if (film.fromFolder) null else try {
+        val listed = if (film.fromFolder || isAnother(film, film.uri.toUri())) null else try {
             resolver.query(film.uri.toUri(), arrayOf(MediaStore.Video.Media.DATA), null, null, null)
                 ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
         } catch (_: RuntimeException) {
@@ -1097,6 +1097,7 @@ class RealLibrary(
             false -> return if (agreed) DeleteResult.Deleted else null
             true -> Unit
         }
+        if (isAnother(film, uri)) return null
         if (Build.VERSION.SDK_INT >= 30) {
             consented[film.id] = target
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
@@ -1116,6 +1117,18 @@ class RealLibrary(
             // A unit that asks for each file all the same.
             DeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
         }
+    }
+
+    /**
+     * Android can make its index anew, and give the number of this film to another file. That one must not be deleted in
+     * its place. False also when Android does not say where the file is.
+     */
+    private fun isAnother(film: VideoView, uri: Uri): Boolean = try {
+        val columns = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.Video.Media.DATA)
+        val path = resolver.query(uri, columns, null, null, null)?.use { if (it.moveToFirst()) pathOnDrive(it.getString(0), it.getString(1), it.getString(2)) else null }
+        path != null && !path.equals(film.path, ignoreCase = true)
+    } catch (_: RuntimeException) {
+        false
     }
 
     private fun isVideo(uri: Uri) = "video" in uri.pathSegments
