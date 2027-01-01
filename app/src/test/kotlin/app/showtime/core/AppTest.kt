@@ -59,6 +59,7 @@ import app.showtime.testing.FakeSettings
 import app.showtime.testing.Samples
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,8 +79,12 @@ class StartTest {
 
     @Test
     fun startsGoesAboutAndComesBack() {
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        // A first start: nothing is allowed yet and there are no films, so the app opens with its welcome.
         val graph = (compose.activity.application as ShowtimeApp).graph
+        compose.waitUntil(20_000) { graph.navigator.stack.value.last().destination == Destination.Welcome }
+        runBlocking { graph.settings.update { it.copy(welcomed = true) } }
+        compose.runOnUiThread { graph.navigator.back() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
         assertEquals(Destination.Settings(), graph.navigator.stack.value.last().destination)

@@ -108,6 +108,25 @@ class ScanTest {
     }
 
     @Test
+    fun whileInFrontItFollowsEveryChange() = runBlocking {
+        start()
+        library.onForeground()
+        unit.scan()
+        unit.video(BUILT_IN, "copied.mp4")
+        fun change() = unit.app.contentResolver.notifyChange(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null)
+        change()
+        unit.await("the copied film") { "copied.mp4" in unit.paths(BUILT_IN) }
+
+        // Not behind other apps.
+        library.onBackground()
+        unit.scan()
+        val before = unit.media.queries
+        change()
+        Thread.sleep(300)
+        assertEquals(before, unit.media.queries)
+    }
+
+    @Test
     fun aFailingIndexRemovesNothing() = runBlocking {
         unit.media.volumes += ID
         unit.video(ID, "a.mp4")

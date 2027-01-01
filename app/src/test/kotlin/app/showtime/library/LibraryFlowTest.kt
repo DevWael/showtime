@@ -310,6 +310,18 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun aFilmThatIsGoneIsNotAdded() {
+        graph.queue = FakeQueue(emptyList(), emptyList())
+        start(at = Destination.Film(2))
+        tap("Add to Up next")
+        compose.onNodeWithText("Add to Up next").assertExists()
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+        graph.videos.films.value = emptyList()
+        settle()
+        assertTrue("$here", here !is Destination.Film)
+    }
+
+    @Test
     fun aFilmWhoseDriveIsOut() {
         start(at = Destination.Film(2))
         compose.onNodeWithText("Delete").assertExists()

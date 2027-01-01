@@ -36,10 +36,12 @@ class LibraryModule(private val graph: AppGraph) : FeatureModule {
     val repository: LibraryRepository get() = library
     val thumbnails: Thumbnails get() = pictures
 
-    private val ready = MutableStateFlow(false)
+    /** Nothing to wait for until the library has been started. */
+    private val ready = MutableStateFlow(true)
     override val readyForHome: StateFlow<Boolean> = ready
 
     override fun onAppStart() {
+        ready.value = false
         library.start()
         graph.scope.launch {
             // Whatever goes wrong, the start picture does not wait for it for ever.

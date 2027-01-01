@@ -113,7 +113,7 @@ internal fun Interruptions(graph: AppGraph, module: LibraryModule, hasFilms: Boo
 private fun EmptyHome(graph: AppGraph, access: VideoAccess) {
     val r = resources()
     PageBillboard(
-        r.getString(R.string.library_welcome_title), r.getString(R.string.library_welcome_text), art = BoardArts.driveEmpty,
+        r.getString(R.string.library_welcome_title), r.getString(R.string.library_welcome_text), art = BoardArts.drivePlugged,
     ) {
         if (access == VideoAccess.NONE) {
             ActionButton(r.getString(R.string.library_allow), { graph.navigator.go(Destination.Permission) }, icon = R.drawable.ic_tick)

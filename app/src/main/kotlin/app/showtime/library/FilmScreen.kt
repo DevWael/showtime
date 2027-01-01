@@ -225,7 +225,10 @@ private fun Buttons(graph: AppGraph, film: Video, addedId: Long?, onAdded: (Long
                 r.getString(R.string.library_add),
                 {
                     scope.launch {
-                        onAdded(graph.queue.add(film.id).entryId)
+                        val added = graph.queue.add(film.id)
+                        // Deleted a moment ago. This page closes by itself then.
+                        if (added.gone) return@launch
+                        onAdded(added.entryId)
                         // Two other buttons come where the finger is.
                         graph.tapGuard.viewChanged()
                     }
