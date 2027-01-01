@@ -60,7 +60,10 @@ internal fun AppGraph.playFrom(rows: QueueRows, row: QueueRow) {
 
 /**
  * A film that is in the player already starts again from the beginning. To carry on from the place reached would change
- * nothing, and its place in the list would be lost for that. [Navigator.replace] makes it a new visit every time.
+ * nothing, and its place in the list would be lost for that.
+ *
+ * The destination is the same each time it is done, so the player must not go by that: it has to look at the id of the
+ * entry on the stack, which [Navigator.replace] makes anew, and start from 0 whenever that id is another.
  */
 internal fun AppGraph.start(film: Video) {
     val open = navigator.stack.value.last().destination as? Destination.Player
