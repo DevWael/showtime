@@ -49,7 +49,8 @@ fun rememberPoster(video: Video, width: Dp): Painter? {
     val px = with(LocalDensity.current) { width.roundToPx() }
     // Keyed from outside: produceState alone would show the film before this one until the new picture is there.
     return key(video.id, video.uri, px) {
-        produceState<Painter?>(null) {
+        // Once its drive is back a film without a picture can have one made.
+        produceState<Painter?>(null, video.available) {
             value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
         }.value
     }
@@ -156,6 +157,7 @@ fun FilmCard(
     width: Dp = 256.dp,
     pictureHeight: Dp = 130.dp,
     titleStyle: TextStyle = ShowtimeType.cardTitle,
+    titleLines: Int = 1,
     detailStyle: TextStyle = ShowtimeType.detail,
     titleGap: Dp = 12.dp,
     progress: Float = 0f,
@@ -177,7 +179,7 @@ fun FilmCard(
             Spacer(Modifier.height(titleGap))
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(end = 30.dp)) {
-                    Words(title, titleStyle, maxLines = 1, fitDownTo = 26.sp)
+                    Words(title, titleStyle, maxLines = titleLines, fitDownTo = 26.sp.takeIf { titleLines == 1 })
                     Words(detail, detailStyle, color = LocalColors.current.dim, maxLines = 1)
                 }
                 Icon(

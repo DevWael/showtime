@@ -1,7 +1,9 @@
 package app.showtime.testing
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.SystemClock
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
@@ -25,6 +27,7 @@ import app.showtime.core.device.VoiceInput
 import app.showtime.core.device.VolumeControl
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DeleteResult
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.PlayerState
 import app.showtime.core.model.QueueEntry
 import app.showtime.core.model.ScanState
@@ -32,6 +35,7 @@ import app.showtime.core.model.Seats
 import app.showtime.core.model.SpokenLine
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
+import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.VoiceState
 import app.showtime.core.model.Volume
 import app.showtime.core.nav.AppGraph
@@ -125,6 +129,17 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
         entries.value = videoIds.mapNotNull { id -> film(id)?.let { QueueEntry(nextId++, it) } }
     }
 
+    override suspend fun playAll(videoIds: List<Long>): Long? {
+        val all = videoIds.distinct().mapNotNull(::film).filter { it.available }
+        val first = all.firstOrNull() ?: return null
+        edit { list ->
+            val before = list.associateBy { it.video.id }
+            list.removeAll { entry -> all.any { it.id == entry.video.id } }
+            list.addAll(0, all.drop(1).map { before[it.id] ?: QueueEntry(nextId++, it) })
+        }
+        return first.id
+    }
+
     override suspend fun clear() {
         entries.value = emptyList()
     }
@@ -190,19 +205,54 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     override val scan = MutableStateFlow<ScanState>(ScanState.Done)
     var deleteResult: DeleteResult = DeleteResult.Deleted
     var rescans = 0
-    override fun videos(volumeId: String?) = store.observe(volumeId)
+
+    /** Films Android does not show while only some are chosen. */
+    val hidden = MutableStateFlow(emptySet<Long>())
+    override fun videos(volumeId: String?) =
+        kotlinx.coroutines.flow.combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
+
+    /** Drives this unit does not list. */
+    val unseen = mutableSetOf<String>()
+    override fun canSee(volumeId: String) = volumeId !in unseen
     override suspend fun rescan() {
         rescans++
     }
 
+    /** A delete takes until this is done. */
+    var deleteWaits: kotlinx.coroutines.Deferred<Unit>? = null
     override suspend fun delete(id: Long): DeleteResult {
+        deleteWaits?.await()
         if (deleteResult == DeleteResult.Deleted) store.remove(id)
         return deleteResult
+    }
+
+    val kept = mutableListOf<Long>()
+    override fun keep(id: Long) {
+        kept += id
+    }
+
+    override val access = MutableStateFlow(VideoAccess.ALL)
+
+    /** What Android will say at the next look. Null: as before. */
+    var accessNext: VideoAccess? = null
+    override fun checkAccess() {
+        accessNext?.let { access.value = it }
+    }
+
+    var files: Int? = null
+    override fun filesSeen(volumeId: String) = files
+    var folderPicker: Intent? = null
+    override fun folderRequest(volumeId: String) = folderPicker
+    var folderAnswer = FolderAnswer.SAVED
+    val foldersUsed = mutableListOf<Uri?>()
+    override suspend fun useFolder(volumeId: String, folder: Uri?): FolderAnswer {
+        foldersUsed += folder
+        return if (folder == null) FolderAnswer.CANCELLED else folderAnswer
     }
 }
 
 /** The pictures in design/img. */
-class FakeThumbnails : Thumbnails {
+open class FakeThumbnails : Thumbnails {
     /** Other pictures than usual, by film, and by film and moment. */
     val posters = mutableMapOf<Long, String>()
     val frames = mutableMapOf<Pair<Long, Long>, String>()

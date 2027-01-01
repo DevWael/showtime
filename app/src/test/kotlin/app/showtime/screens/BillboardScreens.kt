@@ -25,19 +25,19 @@ import org.junit.Test
 
 /** The billboard in every picture that has one. The owners of these screens may reuse what is here. */
 class BillboardScreens : ScreenTest() {
-    @Test fun permission() = screenTest("Permission", mostDifferent = MOST) { Permission() }
-    @Test fun permissionSmall() = screenTest("Permission-small", compact = true) { Permission() }
-    @Test fun permissionRight() = screenTest("Permission-right", rightHand = true) { Permission() }
-    @Test fun permissionDay() = screenTest("Permission-day", day = true) { Permission() }
+    @Test fun permission() = screenTest("Permission", output = "mockup-Permission", mostDifferent = MOST) { Permission() }
+    @Test fun permissionSmall() = screenTest("Permission-small", output = "mockup-Permission-small", compact = true) { Permission() }
+    @Test fun permissionRight() = screenTest("Permission-right", output = "mockup-Permission-right", rightHand = true) { Permission() }
+    @Test fun permissionDay() = screenTest("Permission-day", output = "mockup-Permission-day", day = true) { Permission() }
 
-    @Test fun cantPlay() = screenTest("CantPlay", mostDifferent = MOST) { CantPlay() }
-    @Test fun cantPlayDay() = screenTest("CantPlay-day", day = true) { CantPlay() }
+    @Test fun cantPlay() = screenTest("CantPlay", output = "mockup-CantPlay", mostDifferent = MOST) { CantPlay() }
+    @Test fun cantPlayDay() = screenTest("CantPlay-day", output = "mockup-CantPlay-day", day = true) { CantPlay() }
 
-    @Test fun cantPlayKind() = screenTest("CantPlayKind", mostDifferent = MOST) { CantPlayKind() }
-    @Test fun cantPlayKindRight() = screenTest("CantPlayKind-right", rightHand = true) { CantPlayKind() }
+    @Test fun cantPlayKind() = screenTest("CantPlayKind", output = "mockup-CantPlayKind", mostDifferent = MOST) { CantPlayKind() }
+    @Test fun cantPlayKindRight() = screenTest("CantPlayKind-right", output = "mockup-CantPlayKind-right", rightHand = true) { CantPlayKind() }
 
     @Test
-    fun emptyDrive() = screenTest("EmptyDrive", mostDifferent = MOST) {
+    fun emptyDrive() = screenTest("EmptyDrive", output = "mockup-EmptyDrive", mostDifferent = MOST) {
         BillboardMessage(
             "No videos\non this drive",
             "We looked through all 214 files. None of them is a video.",
@@ -50,7 +50,7 @@ class BillboardScreens : ScreenTest() {
     }
 
     @Test
-    fun reading() = screenTest("Reading", mostDifferent = MOST) {
+    fun reading() = screenTest("Reading", output = "mockup-Reading", mostDifferent = MOST) {
         BillboardMessage(
             "Finding\nyour videos",
             "31 found so far on the USB drive.",
@@ -63,7 +63,7 @@ class BillboardScreens : ScreenTest() {
     }
 
     @Test
-    fun unplugged() = screenTest("Unplugged", mostDifferent = MOST) {
+    fun unplugged() = screenTest("Unplugged", output = "mockup-Unplugged", mostDifferent = MOST) {
         BillboardMessage(
             "The USB drive\ncame out",
             "Plug it back in and Cosmos Laundromat carries on from 5:38.",
@@ -75,7 +75,7 @@ class BillboardScreens : ScreenTest() {
     }
 
     @Test
-    fun queueEnd() = screenTest("QueueEnd", mostDifferent = MOST) {
+    fun queueEnd() = screenTest("QueueEnd", output = "mockup-QueueEnd", mostDifferent = MOST) {
         BillboardMessage(
             "That was\nthe last one",
             "Spring has finished, and nothing else is waiting in Up next.",
@@ -87,7 +87,7 @@ class BillboardScreens : ScreenTest() {
     }
 
     @Test
-    fun delete() = screenTest("Delete", mostDifferent = MOST) {
+    fun delete() = screenTest("Delete", output = "mockup-Delete", mostDifferent = MOST) {
         val sintel = sample("t-sintel")
         BillboardMessage(
             "Delete\nthis video?",
@@ -100,14 +100,14 @@ class BillboardScreens : ScreenTest() {
         }
     }
 
-    @Test fun welcome() = screenTest("Welcome", mostDifferent = MOST) { Welcome() }
-    @Test fun welcomeDay() = screenTest("WelcomeDay", day = true, mostDifferent = MOST) { Welcome() }
-    @Test fun welcomeSmall() = screenTest("Welcome-small", compact = true) { Welcome() }
+    @Test fun welcome() = screenTest("Welcome", output = "mockup-Welcome", mostDifferent = MOST) { Welcome() }
+    @Test fun welcomeDay() = screenTest("WelcomeDay", output = "mockup-WelcomeDay", day = true, mostDifferent = MOST) { Welcome() }
+    @Test fun welcomeSmall() = screenTest("Welcome-small", output = "mockup-Welcome-small", compact = true) { Welcome() }
 
     // The words differ on purpose: docs/DESIGN-NOTES.md has the new ones.
-    @Test fun queueEmpty() = screenTest("QueueEmpty", mostDifferent = 7.0) { QueueEmpty() }
-    @Test fun queueEmptySmall() = screenTest("QueueEmpty-small", compact = true) { QueueEmpty() }
-    @Test fun queueEmptyRightDay() = screenTest("QueueEmpty-right-day", day = true, rightHand = true) { QueueEmpty() }
+    @Test fun queueEmpty() = screenTest("QueueEmpty", output = "mockup-QueueEmpty", mostDifferent = 7.0) { QueueEmpty() }
+    @Test fun queueEmptySmall() = screenTest("QueueEmpty-small", output = "mockup-QueueEmpty-small", compact = true) { QueueEmpty() }
+    @Test fun queueEmptyRightDay() = screenTest("QueueEmpty-right-day", output = "mockup-QueueEmpty-right-day", day = true, rightHand = true) { QueueEmpty() }
 
     @Composable
     private fun Permission() = BillboardMessage(

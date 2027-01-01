@@ -15,12 +15,18 @@ sealed interface ScanState {
     data class NeedsFolder(val volume: Volume) : ScanState
 }
 
+/** What came of pointing at a folder in the system's picker. */
+enum class FolderAnswer { SAVED, CANCELLED, OTHER_DRIVE, FAILED }
+
 sealed interface DeleteResult {
     data object Deleted : DeleteResult
 
     /** Android asks the viewer first. Launch [request], then call delete again. */
     data class NeedsConsent(val request: IntentSender) : DeleteResult
     data object Failed : DeleteResult
+
+    /** It was not there any more, so nothing was erased. It is out of the library. */
+    data object NotThere : DeleteResult
 }
 
 data class PlayerState(

@@ -3,6 +3,7 @@ package app.showtime.player.subtitles
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import app.showtime.player.film.OpenFiles
@@ -48,8 +49,12 @@ class SubtitleFiles(
 
     private fun inMediaStore(film: Uri): List<SubtitleFile> {
         val volume = film.pathSegments.firstOrNull() ?: return emptyList()
-        val folder = query(film, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH)) { it.getString(0) }.firstOrNull()
-            ?: return emptyList()
+        @Suppress("DEPRECATION")
+        val columns = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DATA)
+        val (folder, path) = query(film, columns) { it.getString(0) to it.getString(1) }.firstOrNull() ?: return emptyList()
+        // Android 10 keeps quiet about subtitle files, and lets us look into the folder instead.
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && path != null) return nextToFile(File(path))
+        if (folder == null) return emptyList()
         val files = MediaStore.Files.getContentUri(volume)
         return query(
             files,

@@ -3,15 +3,32 @@ package app.showtime.core.data
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+
+/**
+ * Films that are not to be shown though their rows stay, by drive and then path: the library could not find them, or
+ * Android does not let us see them. Null until that is known. The stores below leave them out, so no page has to.
+ */
+typealias HiddenFilmPaths = StateFlow<Map<String, Map<String, Any>>?>
+
+val NothingHidden: HiddenFilmPaths = MutableStateFlow(emptyMap())
+
+internal fun Map<String, Map<String, Any>>.hides(film: VideoView) = this[film.volumeId]?.containsKey(film.path) == true
 
 /**
  * Videos as the viewer knows them. [Video.available] follows the `mounted` mark of the drive, so setting that once
  * ([VolumeDao.setMounted]) turns films, queue and search grey together.
  */
 interface VideoStore {
-    /** Newest first. Null means every drive, also those which are out. */
+    /** Newest first. Null means every drive, also those which are out. Hidden films are left out. */
     fun observe(volumeId: String? = null): Flow<List<Video>>
+
+    // By its number a film is found also while it is hidden: one that plays goes on.
     fun observeOne(id: Long): Flow<Video?>
     suspend fun find(id: Long): Video?
 
@@ -32,8 +49,15 @@ interface VideoStore {
     suspend fun saveTrackChoice(choice: TrackChoice)
 }
 
-class RoomVideoStore(private val dao: VideoDao, private val now: () -> Long = System::currentTimeMillis) : VideoStore {
-    override fun observe(volumeId: String?) = dao.observe(volumeId).map { list -> list.map(VideoView::toVideo) }
+class RoomVideoStore(
+    private val dao: VideoDao,
+    private val hidden: HiddenFilmPaths = NothingHidden,
+    private val now: () -> Long = System::currentTimeMillis,
+) : VideoStore {
+    override fun observe(volumeId: String?) = combine(dao.observe(volumeId), hidden.filterNotNull()) { list, away ->
+        list.filterNot(away::hides).map(VideoView::toVideo)
+    }.distinctUntilChanged()
+
     override fun observeOne(id: Long) = dao.observeOne(id).map { it?.toVideo() }
     override suspend fun find(id: Long) = dao.find(id)?.toVideo()
     override suspend fun upsert(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean) =
