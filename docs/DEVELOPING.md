@@ -29,7 +29,7 @@ Each machine signs with a debug key of its own, so an APK from another machine o
 
 ## Setting up a machine
 
-JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM, so no emulator runs there. To install the SDK on Linux:
+JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM. An Android 10 emulator does run there, in software (see below). To install the SDK on Linux:
 
 ```sh
 export ANDROID_HOME=/opt/android-sdk
@@ -43,6 +43,37 @@ latest/bin/sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.
 Versions are in `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`. The app compiles against 37.2 (Compose needs 37.1 or later), targets 37 and runs from 29. On a machine with KVM there are x86_64 emulator images for 29, 33, 36, 37.0 and 37.2 (`default` or `google_apis`).
 
 On the cloud machines `gh pr` does not work; use `gh api`.
+
+## The emulator
+
+`tools/emulator.sh` runs Android 10 without KVM. It needs the command line tools from above, and downloads the emulator and Android itself (more than 1 GB; 5 GB on the disk).
+
+```
+tools/emulator.sh create                       # once; --size 1024x600 for the small screen, on every command
+tools/emulator.sh start && tools/emulator.sh wait
+adb install -r app/build/outputs/apk/debug/app-debug.apk     # adb is in $ANDROID_HOME/platform-tools
+adb shell am start -W -n app.showtime/.MainActivity
+adb exec-out screencap -p > screen.png
+tools/emulator.sh stop
+```
+
+The first `wait` boots Android, lets it settle and makes a snapshot. Every later start is from that snapshot, so the app has to be installed again. Measured on a cloud machine with 4 cores:
+
+| What | Time |
+|---|---|
+| First boot, until Android is up | 3 minutes |
+| The same, until the snapshot is made | 6 to 9 minutes |
+| Start from the snapshot | 4 seconds |
+| Install the app | 6 seconds |
+| Open the app, not running yet | 12 to 18 seconds |
+| Open it again after Back, after Home | 3.5 seconds, 1.2 seconds |
+| A tap, a screenshot, `uiautomator dump` | 2.5, 2 to 4, 5 seconds |
+
+- `am start -W` gives up after 10 seconds and says `timeout`. The app still opens. Look for `Displayed` in `adb logcat`.
+- "Isn't responding" is switched off, also for Showtime. The emulator cannot tell you that the app is too slow.
+- Movement is not smooth, and there is no sound, camera, sensor or network. Judge those on a real device.
+- Do not build while it boots. It uses one core, and about 4.5 GB of memory.
+- After an update of the emulator the old snapshot may not load. The script says so; start again for a full boot.
 
 ## Add a screen
 

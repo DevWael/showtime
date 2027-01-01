@@ -17,7 +17,7 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 | Find drives | `MediaStore.getExternalVolumeNames`, `StorageManager`, mount broadcasts | same | same |
 
 - Some units do not index USB drives. If a mounted volume has no MediaStore rows, offer the system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) once and remember the grant.
-- Test on API 29, 33 and the newest. Cloud machines cannot run an emulator: use Robolectric there, and keep a short list in `docs/TESTING.md` of what still needs a real device or an emulator.
+- Test on API 29, 33 and the newest. Cloud machines can run an Android 10 emulator, slowly (`tools/emulator.sh`, see `docs/DEVELOPING.md`). Use Robolectric for the rest, and keep a short list in `docs/TESTING.md` of what still needs a real device or another emulator.
 
 ## Needs the unit's help: build behind a check, hide when unsupported
 - **Play sound for (seats).** A normal app cannot steer sound to front or rear seats unless the unit offers it. Build an `SeatAudio` interface with an "unsupported" default. Hide the control when unsupported. Never show a control that does nothing.
