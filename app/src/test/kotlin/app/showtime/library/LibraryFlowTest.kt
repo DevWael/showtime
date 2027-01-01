@@ -716,6 +716,71 @@ class LibraryFlowTest {
         assertEquals("videos after all", Destination.Library(Samples.USB), here)
     }
 
+    // ---- Home with a drive in and nothing on it
+
+    private fun plugIn() = compose.onNodeWithText("Plug in a USB drive or SD card. Your videos show up here.")
+
+    @Test
+    fun homeWithAnEmptyStick() {
+        start(emptyList(), listOf(Samples.usb.copy(videoCount = 0), Samples.tablet.copy(videoCount = 0)))
+        plugIn().assertDoesNotExist()
+        compose.onNodeWithText("No videos\non this drive").assertExists()
+        compose.onNodeWithText("We looked everywhere and found no video.").assertExists()
+        tap("Look again")
+        assertEquals("there, not on the tablet", Destination.EmptyDrive(Samples.USB), here)
+        assertEquals(1, graph.library.rescans)
+        goBack()
+        // Pulled out, there is something to plug in again.
+        graph.library.volumes.value = listOf(Samples.usb.copy(videoCount = 0, mounted = false), Samples.tablet.copy(videoCount = 0))
+        settle()
+        plugIn().assertExists()
+        tap("Look again")
+        assertEquals(Destination.EmptyDrive(BUILT_IN), here)
+    }
+
+    @Test
+    fun homeWithAnEmptyCard() {
+        start(emptyList(), listOf(Samples.sd.copy(videoCount = 0), Samples.tablet.copy(videoCount = 0)))
+        compose.onNodeWithText("No videos\non this card").assertExists()
+    }
+
+    @Test
+    fun homeWithTwoEmptyDrives() {
+        start(emptyList(), Samples.volumes.map { it.copy(videoCount = 0) })
+        compose.onNodeWithText("No videos\non these drives").assertExists()
+        tap("Look again")
+        assertEquals("all of them", 1, graph.library.rescans)
+        assertEquals(Destination.Home, here)
+    }
+
+    @Test
+    fun homeDoesNotCallADriveEmptyThatItCannotSee() {
+        unseen(picker = true)
+        show()
+        compose.onNodeWithText("No videos\non this card").assertDoesNotExist()
+        answer = { ActivityResult(Activity.RESULT_OK, Intent().setData(android.net.Uri.parse("content://folder"))) }
+        graph.library.folderAnswer = FolderAnswer.OTHER_DRIVE
+        tap("Choose folder")
+        compose.onNodeWithText("That was somewhere else.", substring = true).assertExists()
+        graph.library.folderAnswer = FolderAnswer.SAVED
+        graph.library.unseen.clear()
+        tap("Choose folder")
+        assertEquals("looked, and now it is known", Destination.EmptyDrive(Samples.SD), here)
+        assertEquals(1, graph.library.rescans)
+    }
+
+    @Test
+    fun homeWithNoneOfTheChosenVideos() {
+        graph.videos = FakeVideoStore(emptyList())
+        graph.library = FakeLibrary(graph.videos, listOf(Samples.usb.copy(videoCount = 0), Samples.tablet.copy(videoCount = 0)))
+        graph.library.access.value = VideoAccess.SELECTED
+        show()
+        compose.onNodeWithText("Showtime sees only the ones you chose.").assertExists()
+        answer = { emptyMap<String, Boolean>() }
+        tap("Choose more videos")
+        assertEquals(1, asked.size)
+    }
+
     @Test
     fun nothingIsPlayedFromUnderAFilm() {
         start()

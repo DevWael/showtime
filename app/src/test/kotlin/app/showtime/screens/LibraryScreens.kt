@@ -116,6 +116,16 @@ class LibraryScreens : ScreenTest() {
         screenTest("Home-empty") { Home() }
     }
 
+    private fun homeEmpty(name: String, vararg drives: app.showtime.core.model.Volume, compact: Boolean = false, rightHand: Boolean = false) {
+        fill(emptyList(), (drives.toList() + Samples.tablet).map { it.copy(videoCount = 0) })
+        screenTest(name, compact = compact, rightHand = rightHand) { Home() }
+    }
+
+    @Test fun homeEmptyNoDrive() = homeEmpty("Home-empty-no-drive")
+    @Test fun homeEmptyUsb() = homeEmpty("Home-empty-usb", Samples.usb)
+    @Test fun homeEmptyCardSmall() { homeEmpty("Home-empty-card-small", Samples.sd, compact = true); assertFits("Look again") }
+    @Test fun homeEmptyDrivesRight() = homeEmpty("Home-empty-drives-right", Samples.usb, Samples.sd, rightHand = true)
+
     // ---- Library
 
     /** Two folders and 19 films: 21 items, 42 videos. */

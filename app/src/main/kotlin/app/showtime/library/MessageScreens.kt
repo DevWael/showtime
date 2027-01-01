@@ -7,6 +7,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.app.Activity
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -208,6 +209,28 @@ private fun FolderQuestion(graph: AppGraph, volume: Volume, onSaved: () -> Unit,
     }
 }
 
+/**
+ * What to say of a drive without films: the title, and why. [unseen]: this unit does not list it. [canPick]: then its
+ * folder can be chosen, and [elsewhere] when the one chosen was on another drive.
+ */
+internal fun Resources.emptyWords(
+    volume: Volume?, files: Int?, chosenOnly: Boolean, unseen: Boolean, canPick: Boolean, elsewhere: Boolean,
+): Pair<String, String> {
+    val title = when {
+        unseen -> if (canPick) R.string.library_folder_title else R.string.library_unseen_title
+        volume?.kind == VolumeKind.TABLET -> R.string.library_empty_title_tablet
+        volume?.kind == VolumeKind.SD -> R.string.library_empty_title_sd
+        else -> R.string.library_empty_title
+    }
+    return getString(title) to when {
+        chosenOnly -> getString(R.string.library_choose_more_why) + "."
+        unseen && volume != null -> if (canPick) folderHelp(volume.kind, elsewhere) else getString(R.string.library_unseen_text, the(volume.kind))
+        files == null -> getString(R.string.library_empty_text)
+        files == 0 -> getString(R.string.library_empty_nothing)
+        else -> getQuantityString(R.plurals.library_empty_files, files, files)
+    }
+}
+
 @Composable
 internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
     val r = resources()
@@ -230,24 +253,8 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
         elsewhere = answer == FolderAnswer.OTHER_DRIVE
         if (answer == FolderAnswer.SAVED && graph.here == d) graph.navigator.replace(Destination.Reading(d.volumeId))
     }
-    BillboardMessage(
-        if (unseen) r.getString(if (pick != null) R.string.library_folder_title else R.string.library_unseen_title) else r.getString(
-            when (volume?.kind) {
-                VolumeKind.TABLET -> R.string.library_empty_title_tablet
-                VolumeKind.SD -> R.string.library_empty_title_sd
-                else -> R.string.library_empty_title
-            },
-        ),
-        when {
-            chosenOnly -> r.getString(R.string.library_choose_more_why) + "."
-            unseen && pick != null -> r.folderHelp(volume.kind, elsewhere)
-            unseen -> r.getString(R.string.library_unseen_text, r.the(volume.kind))
-            files == null -> r.getString(R.string.library_empty_text)
-            files == 0 -> r.getString(R.string.library_empty_nothing)
-            else -> r.getQuantityString(R.plurals.library_empty_files, files, files)
-        },
-        art = BoardArts.driveEmpty,
-    ) {
+    val (title, text) = r.emptyWords(volume, files, chosenOnly, unseen, pick != null, elsewhere)
+    BillboardMessage(title, text, art = BoardArts.driveEmpty) {
         // Three buttons only just fit as drawn. Longer names and the small canvas take the icons away first.
         val compact = Showtime.compact
         val other = otherDrives(volumes).firstOrNull { it.id != d.volumeId && !chosenOnly }

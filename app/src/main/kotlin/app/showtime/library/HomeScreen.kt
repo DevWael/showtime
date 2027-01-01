@@ -21,7 +21,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -41,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
 import app.showtime.core.model.Video
 import app.showtime.core.model.VideoAccess
@@ -131,6 +135,8 @@ internal fun Interruptions(graph: AppGraph, module: LibraryModule, hasFilms: Boo
 @Composable
 private fun EmptyHome(graph: AppGraph, access: VideoAccess) {
     val r = resources()
+    val drives = rememberVolumes(graph).filter { it.mounted && it.kind != VolumeKind.TABLET }
+    if (drives.isNotEmpty() && access != VideoAccess.NONE) return NothingOnDrives(graph, drives, access)
     PageBillboard(
         r.getString(R.string.library_welcome_title), r.getString(R.string.library_welcome_text), art = BoardArts.drivePlugged,
     ) {
@@ -139,6 +145,34 @@ private fun EmptyHome(graph: AppGraph, access: VideoAccess) {
         } else {
             ActionButton(
                 r.getString(R.string.library_look_again), { graph.navigator.go(Destination.Reading(BUILT_IN)) },
+                icon = R.drawable.ic_look_again,
+            )
+        }
+    }
+}
+
+/** The same with a drive in: "plug one in" would be the wrong advice. */
+@Composable
+private fun NothingOnDrives(graph: AppGraph, drives: List<Volume>, access: VideoAccess) {
+    val r = resources()
+    val chosenOnly = access == VideoAccess.SELECTED
+    // A drive this unit does not list goes first. Nobody has looked there, and only its folder helps.
+    val unseen = drives.find { !chosenOnly && !graph.library.canSee(it.id) }
+    val one = unseen ?: drives.singleOrNull()
+    val ask = rememberVideoQuestion(graph)
+    var elsewhere by rememberSaveable(one?.id) { mutableStateOf(false) }
+    val pick = rememberFolderPicker(graph, unseen?.id) { answer ->
+        elsewhere = answer == FolderAnswer.OTHER_DRIVE
+        if (answer == FolderAnswer.SAVED && graph.here == Destination.Home) graph.navigator.go(Destination.Reading(unseen?.id))
+    }
+    val files = one?.let { graph.library.filesSeen(it.id) }
+    val (title, text) = r.emptyWords(one, files, chosenOnly, unseen != null, pick != null, elsewhere)
+    PageBillboard(if (one != null) title else r.getString(R.string.library_empty_title_drives), text, art = BoardArts.driveEmpty) {
+        when {
+            chosenOnly -> ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus)
+            pick != null -> ActionButton(r.getString(R.string.library_choose_folder), pick, icon = R.drawable.ic_folder)
+            unseen == null -> ActionButton(
+                r.getString(R.string.library_look_again), { graph.navigator.go(Destination.Reading(one?.id)) },
                 icon = R.drawable.ic_look_again,
             )
         }
