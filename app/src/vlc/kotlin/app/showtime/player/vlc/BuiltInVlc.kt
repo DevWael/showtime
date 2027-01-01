@@ -64,6 +64,9 @@ private class RealLibrary(context: Context) : VlcLibrary {
             // The film's name over the picture, and subtitle files next to it: the app does both itself.
             "--no-video-title-show",
             "--no-sub-autodetect-file",
+            // The app writes every word itself. VLC would read all the fonts of the unit before the first picture it ever
+            // shows: that took longer than the app waits for a picture, and the film was given up.
+            "--text-renderer=none",
         ),
     )
 
