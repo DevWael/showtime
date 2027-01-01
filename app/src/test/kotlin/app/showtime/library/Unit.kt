@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.StorageVolumeBuilder
@@ -90,6 +91,9 @@ class FakeMediaProvider : ContentProvider() {
     var deletes = 0
     var asked = 0
 
+    /** In the last moment before a delete. */
+    var beforeDelete: (Row) -> Unit = {}
+
     /** So many deletes go wrong. */
     var failures = 0
 
@@ -129,6 +133,11 @@ class FakeMediaProvider : ContentProvider() {
             RemoteAction(Icon.createWithResource(context, android.R.drawable.ic_delete), "ok", "ok", consent()),
         )
         val row = rows.find { it.id == uri.lastPathSegment!!.toLong() } ?: return 0
+        beforeDelete(row)
+        if (where != null) {
+            assertEquals("_data = ?", where)
+            if (rows.find { it.id == row.id }?.values?.get("_data") != args!!.single()) return 0
+        }
         // On a drive Android 10 leaves such a row, and its file, as they are.
         if (row.kind == NONE && row.seen) return 0
         // As the real one does: a yes to its question is used up before it gets to the file. The row goes all the same.

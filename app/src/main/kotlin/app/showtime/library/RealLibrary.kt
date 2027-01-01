@@ -956,12 +956,7 @@ class RealLibrary(
 
     private fun fileOf(film: VideoView): File? {
         if (film.fromFile) return film.uri.toUri().path?.let(::File)
-        val listed = if (film.fromFolder || isAnother(film, film.uri.toUri())) null else try {
-            resolver.query(film.uri.toUri(), arrayOf(MediaStore.Video.Media.DATA), null, null, null)
-                ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
-        } catch (_: RuntimeException) {
-            null
-        }
+        val listed = if (film.fromFolder) null else placeOf(film.uri.toUri())?.takeIf { it.isOf(film) }?.full?.let(::File)
         // Dropped from Android's list by the last try, its place is known from then.
         return listed ?: undeleted["${film.volumeId}/${film.path}"]?.file
             ?: drives.mounted.value.orEmpty().find { it.id == film.volumeId }?.let(fileWalker::root)?.let { File(it, film.path) }
@@ -1078,11 +1073,15 @@ class RealLibrary(
         }
         // Each path can be there once. Of some kinds (vob, divx) Android keeps a row it shows nobody; then the same place
         // written in another way will do.
-        val row = addRow(file.path) ?: addRow("${file.parent}/./${file.name}") ?: return false
+        var path = file.path
+        val row = addRow(path) ?: run {
+            path = "${file.parent}/./${file.name}"
+            addRow(path)
+        } ?: return false
         // A second time if need be: our row must not stay.
         repeat(2) {
             try {
-                if (resolver.delete(row, null, null) > 0) return true
+                if (deleteRow(row, path)) return true
             } catch (_: RuntimeException) {
                 // As above.
             }
@@ -1097,7 +1096,10 @@ class RealLibrary(
             false -> return if (agreed) DeleteResult.Deleted else null
             true -> Unit
         }
-        if (isAnother(film, uri)) return null
+        // Android can make its index anew, and give the number of this film to another file. That one must not be deleted in
+        // its place, so without a word on where the file is nothing is deleted either.
+        val place = placeOf(uri) ?: return DeleteResult.Failed
+        if (!place.isOf(film)) return null
         if (Build.VERSION.SDK_INT >= 30) {
             consented[film.id] = target
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
@@ -1105,7 +1107,7 @@ class RealLibrary(
         // Without it Android 10 asks for each file, and after a yes drops the film from its list and leaves the file.
         if (!mayWrite()) return DeleteResult.NeedsPermission
         return try {
-            val said = resolver.delete(uri, null, null) > 0
+            val said = deleteRow(uri, place.full)
             val file = target.file
             when {
                 // Of a kind Android does not take for a film (vob, divx) only the row goes, if that.
@@ -1119,17 +1121,25 @@ class RealLibrary(
         }
     }
 
-    /**
-     * Android can make its index anew, and give the number of this film to another file. That one must not be deleted in
-     * its place. False also when Android does not say where the file is.
-     */
-    private fun isAnother(film: VideoView, uri: Uri): Boolean = try {
+    /** Where Android says the file of a row is: on its drive, and in full. */
+    private class Place(val path: String, val full: String?)
+
+    /** Null when it does not say. */
+    private fun placeOf(uri: Uri): Place? = try {
         val columns = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.Video.Media.DATA)
-        val path = resolver.query(uri, columns, null, null, null)?.use { if (it.moveToFirst()) pathOnDrive(it.getString(0), it.getString(1), it.getString(2)) else null }
-        path != null && !path.equals(film.path, ignoreCase = true)
+        resolver.query(uri, columns, null, null, null)?.use {
+            if (!it.moveToFirst()) null else pathOnDrive(it.getString(0), it.getString(1), it.getString(2))?.let { path -> Place(path, it.getString(2)) }
+        }
     } catch (_: RuntimeException) {
-        false
+        null
     }
+
+    private fun Place.isOf(film: VideoView) = path.equals(film.path, ignoreCase = true)
+
+    /** Only while the row is still that of this file, which Android looks at in the same step. */
+    private fun deleteRow(uri: Uri, full: String?): Boolean =
+        if (full == null) resolver.delete(uri, null, null) > 0
+        else resolver.delete(uri, "${MediaStore.Video.Media.DATA} = ?", arrayOf(full)) > 0
 
     private fun isVideo(uri: Uri) = "video" in uri.pathSegments
 
