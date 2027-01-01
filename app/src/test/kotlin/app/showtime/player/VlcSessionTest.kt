@@ -315,6 +315,7 @@ class VlcSessionTest {
         goOn(3_000)
         val closes = CountDownLatch(1)
         vlc.film.closesWhen = closes
+        gently("its copy is known beforehand") { on.looks.get() == 1 }
         cut()
         assertEquals("with its copies, and without waiting for VLC", 1, on.shut.size)
         assertEquals(0, on.graph.driveFiles.count)

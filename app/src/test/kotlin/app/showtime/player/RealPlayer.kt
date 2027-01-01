@@ -36,6 +36,7 @@ import app.showtime.player.sound.Effects
 import app.showtime.player.sound.FilmSound
 import app.showtime.player.subtitles.CueRenderer
 import app.showtime.player.subtitles.CueStore
+import app.showtime.player.vlc.Copies
 import app.showtime.player.vlc.HeldFiles
 import app.showtime.player.vlc.VlcLibrary
 import app.showtime.player.vlc.VlcPlayers
@@ -74,6 +75,15 @@ class RealPlayer(
 
     /** The files of VLC that were shut under it. */
     val shut = CopyOnWriteArrayList<ParcelFileDescriptor>()
+
+    /** How often somebody looked for VLC's copy. */
+    val looks = AtomicInteger()
+
+    private inner class Watched(private val file: ParcelFileDescriptor) : Copies {
+        override fun look() = looks.incrementAndGet().let { }
+        override fun cover() = shut.add(file).let { }
+        override fun forget() = Unit
+    }
 
     /** How often the drive had been asked for a film when Media3's player was made, for each of [made]. */
     val readBefore = mutableListOf<Int>()
@@ -124,7 +134,7 @@ class RealPlayer(
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
-    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(graph.driveFiles, { shut += it }, drive::file))) }
+    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(graph.driveFiles, ::Watched, drive::file))) }
     val film get() = session.film.value
     val player get() = session.player.value
     val page get() = graph.navigator.stack.value.last().destination

@@ -446,6 +446,7 @@ class VlcPlayer(
         o.started = true
         o.since = SystemClock.elapsedRealtime()
         o.busySince = o.since
+        scope.launch(Dispatchers.IO) { o.file.lookForCopies() }
         // At once, or the first moments are heard in another language.
         pickedSound?.let { id -> o.tell { it.pickSound(id) } }
         askTracks(o)

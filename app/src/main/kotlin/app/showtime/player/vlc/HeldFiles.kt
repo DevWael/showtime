@@ -21,7 +21,7 @@ import kotlin.concurrent.withLock
 class HeldFiles(
     /** Shuts them at once when their drive goes. */
     private val onDrives: DriveFiles = DriveFiles(),
-    private val cover: (ParcelFileDescriptor) -> Unit = ::coverWithCopies,
+    private val copiesOf: (ParcelFileDescriptor) -> Copies = ::RealCopies,
     private val opener: (Uri) -> ParcelFileDescriptor,
 ) {
     constructor(context: Context, onDrives: DriveFiles) : this(
@@ -82,6 +82,7 @@ class HeldFiles(
      * its number must not become another file, which VLC would then copy.
      */
     private inner class Shared(val file: ParcelFileDescriptor) : Closeable {
+        val copies = copiesOf(file)
         private var over = false
         @Volatile var cut = false
             private set
@@ -91,13 +92,14 @@ class HeldFiles(
         override fun close() {
             if (over || cut) return
             cut = true
-            cover(file)
+            copies.cover()
         }
 
         @Synchronized
         fun finish() {
             if (over) return
             over = true
+            copies.forget()
             file.close()
         }
     }
@@ -119,6 +121,11 @@ class HeldFiles(
 
         /** Its drive went, or is going. To VLC that looks like the end of the film. */
         val isCut: Boolean get() = synchronized(this) { file }?.cut == true
+
+        /** VLC has made its copy by now. Finds it, so that it can be shut in no time. Slow. */
+        fun lookForCopies() {
+            synchronized(this) { file }?.copies?.look()
+        }
 
         fun leave() = lock.withLock { leaving = true }
 
