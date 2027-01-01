@@ -2,6 +2,7 @@ package app.showtime.player.sound
 
 import android.media.AudioManager
 import android.media.audiofx.DynamicsProcessing
+import app.showtime.player.vlc.BuiltInVlc
 
 /** One effect on the sound of one player. */
 interface Effect {
@@ -34,7 +35,8 @@ private class Dynamics(session: Int) : Effect {
         false, 0,
         true,
     ).build()
-    private val effect = DynamicsProcessing(0, session, config)
+    // VLC puts one of its own on its sound, with 0, and never uses it. The higher number is in charge.
+    private val effect = DynamicsProcessing(if (BuiltInVlc.there) 1 else 0, session, config)
 
     init {
         // Another app, such as an equaliser of the unit, can hold on to it. Then nothing we set would be heard.

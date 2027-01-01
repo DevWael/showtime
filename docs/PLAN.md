@@ -108,7 +108,8 @@ Media3 comes first. VLC (`player/vlc`) is for files whose first bytes show a kin
 - The app's own code is in `src/main`, and only `src/vlc` knows VLC's classes. `src/noVlc` takes its place in a build without VLC.
 - VLC draws subtitles itself and does not hand out the words. That stays off. The lines inside a film come from Media3's reader where it can read the file, as in an mkv with DTS. Otherwise they are left out.
 - There are no frames to show while dragging in a film Android itself cannot decode. They are left out as well.
-- Not connected yet: `FilmSession` still plays everything with Media3.
+- `FilmSession` keeps the place, the wish to play and the picked tracks, and hands them to the other engine when the first one gives up. Only when both have failed does it say why.
+- VLC has been tried in tests with one that pretends. What it does on a real unit is still to be seen.
 
 ## Motion
 

@@ -5,6 +5,7 @@ package app.showtime.player
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -33,6 +34,10 @@ import app.showtime.player.sound.Effects
 import app.showtime.player.sound.FilmSound
 import app.showtime.player.subtitles.CueRenderer
 import app.showtime.player.subtitles.CueStore
+import app.showtime.player.vlc.HeldFiles
+import app.showtime.player.vlc.VlcLibrary
+import app.showtime.player.vlc.VlcPlayers
+import app.showtime.player.vlc.VlcSource
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeVideoStore
@@ -41,6 +46,7 @@ import app.showtime.core.model.QueueEntry
 import java.io.File
 import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.update
@@ -50,12 +56,15 @@ import org.robolectric.Shadows.shadowOf
  * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
  * files, readers, seeking, track choice and time are Media3's own.
  */
-class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
+class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList(), vlc: VlcSource = NoVlc) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
     val drive = Drive(context)
     val files = OpenFiles(context, drive)
     val made = mutableListOf<ExoPlayer>()
+
+    /** How often the drive had been asked for a film when Media3's player was made, for each of [made]. */
+    val readBefore = mutableListOf<Int>()
     val effects = RecordedEffects()
 
     /** Kinds of film the unit has no decoder for. */
@@ -92,6 +101,7 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
         }
         ExoPlayer.Builder(context, renderers, DefaultMediaSourceFactory(files, FilmExtractors())).build().also {
             made += it
+            readBefore += drive.opens.get()
             // Without somewhere to draw there is no first picture.
             it.setVideoSurface(android.view.Surface(android.graphics.SurfaceTexture(0)))
         }
@@ -102,7 +112,7 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
-    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players) }
+    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(drive::file))) }
     val film get() = session.film.value
     val player get() = session.player.value
     val page get() = graph.navigator.stack.value.last().destination
@@ -164,6 +174,33 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
         /** Android no longer lets us read there. */
         @Volatile var forbidden = false
 
+        /** Android has taken the drive out of its books. It says so in its own way. */
+        @Volatile var unknown = false
+
+        /** How often a film was opened, by whomever. */
+        val opens = AtomicInteger()
+
+        /** How often VLC asked for its file. */
+        val asked = AtomicInteger()
+
+        /** VLC's file does not open, and does not fail either. */
+        @Volatile var hangs = false
+
+        /** What VLC reads from. */
+        fun file(uri: Uri): ParcelFileDescriptor {
+            opens.incrementAndGet()
+            asked.incrementAndGet()
+            while (hangs) Thread.sleep(5)
+            check()
+            return ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+
+        private fun check() {
+            if (out) throw IOException("No drive")
+            if (forbidden) throw SecurityException("Not allowed")
+            if (unknown) throw IllegalArgumentException("Volume 1234-abcd not found")
+        }
+
         /** Reading never comes back. */
         @Volatile var stuck = false
 
@@ -173,8 +210,8 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
             val source = usual.createDataSource()
             return object : DataSource by source {
                 override fun open(dataSpec: DataSpec): Long {
-                    if (out) throw IOException("No drive")
-                    if (forbidden) throw SecurityException("Not allowed")
+                    opens.incrementAndGet()
+                    check()
                     return source.open(dataSpec)
                 }
 
@@ -213,6 +250,12 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
             )
         }
     }
+}
+
+/** As in a build without VLC. */
+object NoVlc : VlcSource {
+    override val there = false
+    override fun load(context: Context): VlcLibrary? = null
 }
 
 class RecordedEffects : Effects {

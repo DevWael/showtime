@@ -24,6 +24,7 @@ class FakeVlc : VlcSource {
     var starts = true
     var opens = true
     var loads = 0
+    var session = 77
     var onOpen: (FakeVlcFilm) -> Unit = {}
     val film get() = films.last()
 
@@ -31,7 +32,7 @@ class FakeVlc : VlcSource {
         loads++
         if (!starts) return null
         return object : VlcLibrary {
-            override val audioSession = 77
+            override val audioSession = session
             override fun open(file: ParcelFileDescriptor, start: VlcStart): VlcFilm {
                 check(opens) { "can't create MediaPlayer instance" }
                 return FakeVlcFilm(file, start).also {
