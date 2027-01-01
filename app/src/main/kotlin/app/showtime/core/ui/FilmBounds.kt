@@ -26,7 +26,7 @@ class FilmBounds {
 
     /** Null when no picture of this film is whole inside [screen]; then crossfade. */
     internal fun of(videoId: Long, screen: LayoutCoordinates): FilmSpot? =
-        (listOfNotNull(tapped) + spots.reversed())
+        (listOfNotNull(tapped) + spots.toList().asReversed())
             .firstOrNull { it.videoId == videoId && it.picture != null && it.seenIn(screen) }
 
     internal fun put(spot: FilmSpot) {
