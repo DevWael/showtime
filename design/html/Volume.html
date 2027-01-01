@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Changing the volume</title>
+
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+a,button{transition:transform .12s cubic-bezier(.2,0,0,1)}a:active,button:active{transform:scale(.96);transition-duration:.06s}
+@media (prefers-reduced-motion:reduce){*:not(.veil){animation:none!important}a,button{transition:none}a:active,button:active{transform:none;filter:brightness(1.25)}}
+input::placeholder{color:#b9aca8;opacity:1}
+button:focus-visible,a:focus-visible,[role=slider]:focus-visible{outline:5px solid #7fb0ff;outline-offset:4px}
+</style>
+
+<div style="position: relative; width: 1280px; height: 720px; box-sizing: border-box; overflow: hidden; background: #000000; color: #f8f2ef; font-family: Archivo, 'Roboto', Arial, sans-serif; font-size: 28px; line-height: 1.25">
+<div style="position: absolute; left: 0; top: 92px; width: 1280px; height: 536px"><img src="../img/cosmos-hero.jpg" alt="Victor turns towards Franck the sheep on a hill at sunset" style="display: block; object-fit: cover; width: 1280px; height: 536px;"><div style="position: absolute; left: 0; right: 0; bottom: 28px; display: flex; justify-content: center"><span style="padding: 6px 20px 8px; border-radius: 12px; background: rgba(0,0,0,.72); color: #ffffff; font-size: 40px; line-height: 1.2; font-weight: 600">That’s it?</span></div>
+<div role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="40" aria-valuenow="18" style="position: absolute; left: 32px; top: 60px; width: 148px; height: 416px; border-radius: 48px; overflow: hidden; background: #2c2526"><div style="position: absolute; left: 0; right: 0; bottom: 0; height: 45%; background: #b9aeb0"></div><div style="position: absolute; left: 0; right: 0; top: 32px; text-align: center; font-size: 72px; line-height: 80px; font-weight: 750; font-stretch: 125%; font-variant-numeric: tabular-nums; color: #f8f2ef">18</div><div style="position: absolute; left: 20px; bottom: 20px"><button type="button" aria-label="Mute" style="box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 14px; border: 0; margin: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: none; width: 108px; height: 108px; border-radius: 34px; background: #d8cdca; color: #171213;"><svg aria-hidden="true" width="76" height="76" viewBox="0 -960 960 960" fill="currentColor" style="flex: none; display: block;"><path d="M780-481q0-94-52.5-169T590-759q-12-5-17-16t0-22q5-12 17.5-16.5t25.5.5q101 41 162.5 131T840-481q0 111-61.5 201T616-149q-13 5-25.5.5T573-165q-5-11 0-22t17-16q85-34 137.5-109T780-481ZM280-360H150q-13 0-21.5-8.5T120-390v-180q0-13 8.5-21.5T150-600h130l149-149q14-14 32.5-6.5T480-728v496q0 20-18.5 27.5T429-211L280-360Zm380-120q0 52-26 94t-73 64q-8 4-14.5-1t-6.5-13v-289q0-8 6.5-13t14.5-1q47 22 73 65t26 94Z"></path></svg></button></div></div></div>
+<div style="position: absolute; left: 32px; top: 628px; height: 92px; display: flex; align-items: center; font-size: 30px; font-weight: 600">Drag up or down on the film for volume. Tap the speaker to mute.</div>
+</div>
+
+
+</body>
+</html>

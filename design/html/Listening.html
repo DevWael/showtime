@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search, listening</title>
+
+</head>
+<body>
+
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes talk{from{height:calc(var(--h)*.5px + 10px);y:calc(95px - var(--h)*.25px)}to{height:calc(var(--h)*1.1px + 4px);y:calc(98px - var(--h)*.55px)}}
+.bar{animation:talk .46s cubic-bezier(.2,0,0,1) infinite alternate}
+a{color:inherit}a:hover{color:inherit}
+a,button{transition:transform .12s cubic-bezier(.2,0,0,1)}a:active,button:active{transform:scale(.96);transition-duration:.06s}
+@media (prefers-reduced-motion:reduce){*:not(.veil){animation:none!important}a,button{transition:none}a:active,button:active{transform:none;filter:brightness(1.25)}}
+input::placeholder{color:#b9aca8;opacity:1}
+button:focus-visible,a:focus-visible,[role=slider]:focus-visible{outline:5px solid #7fb0ff;outline-offset:4px}
+</style>
+
+<div style="position: relative; width: 1280px; height: 720px; box-sizing: border-box; overflow: hidden; background: #100d0e; color: #f8f2ef; font-family: Archivo, 'Roboto', Arial, sans-serif; font-size: 28px; line-height: 1.25">
+<svg aria-hidden="true" width="1280" height="720" viewBox="0 0 1280 720" preserveAspectRatio="none" style="position: absolute; left: 0; top: 0; display: block"><defs><linearGradient id="dusknight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#130c0f"></stop><stop offset="1" stop-color="#3f191d"></stop></linearGradient></defs><rect width="1280" height="720" fill="url(#dusknight)"></rect><path d="M0 590c190-54 350-64 560-34s420 20 720-36v200H0z" fill="#371619"></path><path d="M0 664c260-38 500-34 720-14s380 2 560-24v94H0z" fill="#301418"></path></svg><main style="position: relative; box-sizing: border-box; width: 1280px; height: 720px; padding: 32px; display: flex; flex-direction: column; align-items: center">
+<div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px"><div style="position: relative; width: 720px; height: 190px"><svg role="img" aria-label="Listening" width="720" height="190" viewBox="0 0 720 200" style="display: block"><rect x="7" y="83" width="20" height="34" rx="10" fill="#f8f2ef" class="bar" style="--h: 34; animation-delay: -0ms"></rect><rect x="46" y="69" width="20" height="62" rx="10" fill="#f8f2ef" class="bar" style="--h: 62; animation-delay: -137ms"></rect><rect x="85" y="76" width="20" height="48" rx="10" fill="#f8f2ef" class="bar" style="--h: 48; animation-delay: -274ms"></rect><rect x="124" y="52" width="20" height="96" rx="10" fill="#f8f2ef" class="bar" style="--h: 96; animation-delay: -411ms"></rect><rect x="163" y="65" width="20" height="70" rx="10" fill="#f8f2ef" class="bar" style="--h: 70; animation-delay: -548ms"></rect><rect x="202" y="36" width="20" height="128" rx="10" fill="#f8f2ef" class="bar" style="--h: 128; animation-delay: -685ms"></rect><rect x="241" y="54" width="20" height="92" rx="10" fill="#f8f2ef" class="bar" style="--h: 92; animation-delay: -822ms"></rect><rect x="459" y="44" width="20" height="112" rx="10" fill="#f8f2ef" class="bar" style="--h: 112; animation-delay: -607ms"></rect><rect x="498" y="58" width="20" height="84" rx="10" fill="#f8f2ef" class="bar" style="--h: 84; animation-delay: -744ms"></rect><rect x="537" y="30" width="20" height="140" rx="10" fill="#f8f2ef" class="bar" style="--h: 140; animation-delay: -881ms"></rect><rect x="576" y="67" width="20" height="66" rx="10" fill="#f8f2ef" class="bar" style="--h: 66; animation-delay: -118ms"></rect><rect x="615" y="50" width="20" height="100" rx="10" fill="#f8f2ef" class="bar" style="--h: 100; animation-delay: -255ms"></rect><rect x="654" y="74" width="20" height="52" rx="10" fill="#f8f2ef" class="bar" style="--h: 52; animation-delay: -392ms"></rect><rect x="693" y="65" width="20" height="70" rx="10" fill="#f8f2ef" class="bar" style="--h: 70; animation-delay: -529ms"></rect></svg><div style="position: absolute; left: 285px; top: 20px; width: 150px; height: 150px; border-radius: 75px; background: #ff5c3e; color: #2b0700; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="92" height="92" viewBox="0 -960 960 960" fill="currentColor" style="flex: none; display: block;"><path d="M408-453.92q-29-30.91-29-75.08v-251q0-41.67 29.44-70.83Q437.88-880 479.94-880t71.56 29.17Q581-821.67 581-780v251q0 44.17-29 75.08Q523-423 480-423t-72-30.92ZM450-150v-106q-96-11-166.5-77.5T202-498q-2-12.85 6.59-21.93 8.6-9.07 21.5-9.07 12.91 0 21.41 9t10.5 22q12 81 74.71 132.5Q399.42-314 479.65-314q81.35 0 143.85-51.5T698-498q2-13 10.68-22 8.67-9 21.5-9 12.82 0 21.32 9.07 8.5 9.08 6.5 21.93-11 97-81 164t-167 78v106q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37Z"></path></svg></div></div>
+<div style="text-align: center"><h1 style="margin: 0; font-size: 88px; line-height: 1.08; font-weight: 750; font-stretch: 125%; color: #f8f2ef; ">“sintel”</h1><p style="margin: 18px 0 0; font-size: 34px; line-height: 42px; color: #d6cbc7">Searching your films</p></div></div>
+<a href="SearchStart.html" style="box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 14px; border: 0; margin: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: none; width: 420px; height: 112px; padding: 0 32px 0 30px; gap: 14px; border-radius: 30px; background: #2c2526; color: #f8f2ef; font-size: 30px; font-weight: 700; flex: none; font-size: 36px;"><svg aria-hidden="true" width="40" height="40" viewBox="0 -960 960 960" fill="currentColor" style="flex: none; display: block;"><path d="M480-438 270-228q-9 9-21 9t-21-9q-9-9-9-21t9-21l210-210-210-210q-9-9-9-21t9-21q9-9 21-9t21 9l210 210 210-210q9-9 21-9t21 9q9 9 9 21t-9 21L522-480l210 210q9 9 9 21t-9 21q-9 9-21 9t-21-9L480-438Z" stroke="currentColor" stroke-width="26" stroke-linejoin="round"></path></svg><span style="white-space: nowrap">Cancel</span></a></main>
+</div>
+
+
+</body>
+</html>
