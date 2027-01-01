@@ -13,7 +13,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.PlayerState
@@ -69,7 +68,7 @@ class FilmSession(
     override val film = MutableStateFlow(FilmState())
     override val positionMs = MutableStateFlow(0L)
     override val lines = MutableStateFlow<List<Cue>>(emptyList())
-    override val player = MutableStateFlow<ExoPlayer?>(null)
+    override val player = MutableStateFlow<Player?>(null)
 
     private val scope = CoroutineScope(graph.scope.coroutineContext + SupervisorJob(graph.scope.coroutineContext[Job]))
 
@@ -174,10 +173,12 @@ class FilmSession(
 
     private fun load(video: Video, at: Long) {
         closePlayer()
-        val p = players.make(graph.context, files, inside)
+        // The one place where the player for a film is made. Everything after this line sees only a Player.
+        val made = players.make(graph.context, files, inside)
+        sound.follow(made)
+        val p: Player = made
         player.value = p
         p.addListener(Events(p))
-        sound.follow(p)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(settings.audioLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -188,6 +189,7 @@ class FilmSession(
         p.prepare()
 
         filmScope.launch { watchDrive(video.id) }
+        filmScope.launch { watchOpening(p) }
         filmScope.launch { tick() }
         if (foundChapters.isEmpty()) filmScope.launch {
             val found = chapterReader.read(video.uri)
@@ -374,6 +376,7 @@ class FilmSession(
 
     // ---- When something is wrong
 
+    /** Every film that will not play ends up here, and nowhere else. */
     private fun cantPlay(reason: CantPlayReason) {
         val video = film.value.video ?: return
         savePlace()
@@ -394,10 +397,21 @@ class FilmSession(
         unplugged()
     }
 
-    private fun failed(p: ExoPlayer, error: PlaybackException) {
+    /** Some files are read to the end, or for ever, in search of something to play. */
+    private suspend fun watchOpening(p: Player) {
+        delay(OPENING_MS)
+        if (player.value === p && p.currentTracks.isEmpty) cantPlay(CantPlayReason.UNKNOWN_KIND)
+    }
+
+    private fun failed(p: Player, error: PlaybackException) {
         val video = film.value.video ?: return
         positionMs.value = placeIn(p)
-        when (val problem = problemOf(error, video)) {
+        if (!error.isAboutTheFile()) return failed(p, error, video, null)
+        filmScope.launch { failed(p, error, video, files.head(video.uri, HEAD_BYTES)) }
+    }
+
+    private fun failed(p: Player, error: PlaybackException, video: Video, head: ByteArray?) {
+        when (val problem = problemOf(error, video, head)) {
             is Problem.Hopeless -> cantPlay(problem.reason)
             Problem.Passing -> if (retried) cantPlay(CantPlayReason.DAMAGED) else again(p)
             Problem.Unreadable -> filmScope.launch {
@@ -418,7 +432,7 @@ class FilmSession(
         }
     }
 
-    private fun again(p: ExoPlayer) {
+    private fun again(p: Player) {
         retried = true
         goodSaves = 0
         if (player.value === p) p.prepare()
@@ -426,11 +440,14 @@ class FilmSession(
 
     // ---- What the player says
 
-    private inner class Events(private val p: ExoPlayer) : Player.Listener {
+    private inner class Events(private val p: Player) : Player.Listener {
         private val current get() = player.value === p
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (!current) return
+            val started = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
+            // It was recognised, but nothing in it is of a kind we know.
+            if (started && p.currentTracks.isEmpty) return cantPlay(CantPlayReason.UNKNOWN_KIND)
             if (playbackState == Player.STATE_READY) {
                 val length = p.duration
                 if (length != C.TIME_UNSET && length != film.value.durationMs) {
@@ -603,7 +620,7 @@ class FilmSession(
         if (now != lines.value) lines.value = now
     }
 
-    private fun placeIn(p: ExoPlayer) = when {
+    private fun placeIn(p: Player) = when {
         film.value.ending != null -> positionMs.value
         p.playbackState == Player.STATE_ENDED -> film.value.durationMs
         else -> p.currentPosition.coerceAtLeast(0)
@@ -642,6 +659,9 @@ class FilmSession(
         const val COUNT_FROM = 10
         const val CLOSE_MS = 1_500L
         const val DRIVE_NEWS_MS = 3_000L
+
+        /** Far longer than a slow drive needs to wake up and a large film to open. */
+        const val OPENING_MS = 30_000L
         const val GAP_REST_MS = 300L
         const val LONG_LINE_US = 10_000_000L
 

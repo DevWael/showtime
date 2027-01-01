@@ -76,8 +76,7 @@ class PlayerLogicTest {
     fun `errors and what they mean`() {
         fun hopeless(r: CantPlayReason) = Problem.Hopeless(r)
         assertEquals(hopeless(CantPlayReason.DAMAGED), why(ERROR_CODE_PARSING_CONTAINER_MALFORMED))
-        assertEquals(hopeless(CantPlayReason.DAMAGED), why(ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, "a.MP4"))
-        assertEquals(hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, "a.wmv"))
+        assertEquals("Recognised, but not all of it", hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, "a.MP4"))
         assertEquals(hopeless(CantPlayReason.DAMAGED), why(ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE))
         assertEquals(hopeless(CantPlayReason.TOO_LARGE), why(ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES))
         assertEquals(hopeless(CantPlayReason.UNKNOWN_KIND), why(ERROR_CODE_DECODING_FORMAT_UNSUPPORTED))
@@ -120,7 +119,8 @@ class PlayerLogicTest {
         assertNull("Larger than promised is tried", problemIn(tracks("video/avc" to C.FORMAT_EXCEEDS_CAPABILITIES)))
         assertEquals(CantPlayReason.UNKNOWN_KIND, problemIn(tracks("video/avc" to C.FORMAT_HANDLED, "audio/ac3" to C.FORMAT_UNSUPPORTED_SUBTYPE)))
         assertEquals(CantPlayReason.UNKNOWN_KIND, problemIn(tracks("video/avc" to C.FORMAT_UNSUPPORTED_SUBTYPE, "audio/ac3" to C.FORMAT_HANDLED)))
-        assertEquals(CantPlayReason.DAMAGED, problemIn(tracks("application/x-subrip" to C.FORMAT_HANDLED)))
+        assertEquals("Its picture was left out", CantPlayReason.UNKNOWN_KIND, problemIn(tracks("audio/ac3" to C.FORMAT_HANDLED)))
+        assertEquals(CantPlayReason.UNKNOWN_KIND, problemIn(tracks("application/x-subrip" to C.FORMAT_HANDLED)))
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import app.showtime.core.model.Video
 import app.showtime.core.nav.CantPlayReason
 
@@ -22,18 +23,26 @@ sealed interface Problem {
     data class Hopeless(val reason: CantPlayReason) : Problem
 }
 
-/** The endings a healthy film of this kind has. Without any film inside, such a file is damaged rather than unknown. */
-private val KNOWN_ENDINGS = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "ts", "mts", "m2ts", "avi", "flv", "mpg", "mpeg")
+/** True when [problemOf] wants to see the start of the file. */
+fun PlaybackException.isAboutTheFile() = errorCode in 3000..3999
 
-fun problemOf(error: PlaybackException, film: Video): Problem = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
-        Problem.Hopeless(
-            if (film.fileName.substringAfterLast('.', "").lowercase() in KNOWN_ENDINGS) CantPlayReason.DAMAGED
-            else CantPlayReason.UNKNOWN_KIND,
-        )
+/** [head] is the start of the file, or null when it was not asked for or cannot be read. */
+fun problemOf(error: PlaybackException, film: Video, head: ByteArray? = null): Problem = when (error.errorCode) {
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
-    -> Problem.Hopeless(CantPlayReason.DAMAGED)
+    -> Problem.Hopeless(
+        when {
+            head != null && isForeign(head) -> CantPlayReason.UNKNOWN_KIND
+            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> CantPlayReason.DAMAGED
+            // It was recognised, and then something in it is not supported, such as the picture of an old flv.
+            error.cause !is UnrecognizedInputFormatException -> CantPlayReason.UNKNOWN_KIND
+            // An mp4 that names itself after something else.
+            head != null && head.size >= 8 && String(head, 4, 4, Charsets.ISO_8859_1) == "ftyp" -> CantPlayReason.UNKNOWN_KIND
+            hasReadableEnding(film.fileName) -> CantPlayReason.DAMAGED
+            else -> CantPlayReason.UNKNOWN_KIND
+        },
+    )
+    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> Problem.Hopeless(CantPlayReason.DAMAGED)
 
     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> Problem.Hopeless(CantPlayReason.TOO_LARGE)
     PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> Problem.Hopeless(CantPlayReason.UNKNOWN_KIND)
@@ -72,19 +81,15 @@ private fun PlaybackException.tooMuchForTheUnit(film: Video): Boolean {
 }
 
 /**
- * ExoPlayer plays on without picture or sound when the unit has nothing to decode that with. Null when all is well.
- * A file with neither picture nor sound is damaged.
+ * ExoPlayer plays on without picture or sound when the unit has nothing to decode that with, and its readers leave out
+ * tracks they do not know. Null when all is well, or nothing is known yet.
  */
 fun problemIn(tracks: Tracks): CantPlayReason? {
     if (tracks.groups.isEmpty()) return null
-    val kinds = listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).filter(tracks::containsType)
-    if (kinds.isEmpty()) return CantPlayReason.DAMAGED
-    for (kind in kinds) {
-        // A track that is only larger than promised is tried all the same: many units promise too little.
-        if (tracks.isTypeSupported(kind, true)) continue
-        return CantPlayReason.UNKNOWN_KIND
-    }
-    return null
+    if (!tracks.containsType(C.TRACK_TYPE_VIDEO)) return CantPlayReason.UNKNOWN_KIND
+    // A track that is only larger than promised is tried all the same: many units promise too little.
+    val deaf = tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO, true)
+    return if (deaf || !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) CantPlayReason.UNKNOWN_KIND else null
 }
 
 /** "8K", "4K", or the lines of a smaller film: "1080p". Null when the size is not known. */

@@ -5,6 +5,7 @@ package app.showtime.player
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import app.showtime.core.model.RepeatMode
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
@@ -154,7 +155,7 @@ class FilmSessionTest {
         on.graph.navigator.back()
         on.until("the file is closed") { on.files.count == 0 }
         assertNull(on.player)
-        assertTrue(player.isReleased)
+        assertTrue((player as ExoPlayer).isReleased)
         assertNull(on.session.state.value.videoId)
     }
 
@@ -608,7 +609,7 @@ class FilmSessionTest {
         on.session.playNext()
         on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
         assertNotSame(first, on.player)
-        assertTrue(first.isReleased)
+        assertTrue((first as ExoPlayer).isReleased)
         assertSame(on.made.last(), on.player)
         assertTrue(on.film.chapters.isEmpty)
     }

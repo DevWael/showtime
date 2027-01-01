@@ -133,6 +133,9 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
 
         @Volatile var out = false
 
+        /** Reading never comes back. */
+        @Volatile var stuck = false
+
         /** How long it takes to let go of a file. Old drives are slow. */
         @Volatile var closeMs = 0L
         override fun createDataSource(): DataSource {
@@ -145,6 +148,11 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
 
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                     if (out) throw IOException("No drive")
+                    while (stuck) try {
+                        Thread.sleep(50)
+                    } catch (_: InterruptedException) {
+                        throw java.io.InterruptedIOException()
+                    }
                     return source.read(buffer, offset, length)
                 }
 
