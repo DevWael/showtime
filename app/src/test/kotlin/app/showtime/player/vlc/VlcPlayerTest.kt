@@ -29,6 +29,7 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -54,7 +55,9 @@ class VlcPlayerTest {
     private val opened = mutableListOf<ParcelFileDescriptor>()
     private var driveOut = false
     private var opensWith: RuntimeException? = null
+    @Volatile private var driveWaits: CountDownLatch? = null
     private val files = HeldFiles { _ ->
+        driveWaits?.await()
         opensWith?.let { throw it }
         if (driveOut) throw FileNotFoundException("No drive")
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { opened += it }
@@ -316,6 +319,84 @@ class VlcPlayerTest {
         assertNull(player.playerError)
     }
 
+    /** VLC has ended before it got to a jump. It begins again there. */
+    private fun goesOnAt(ms: Long, old: FakeVlcFilm) {
+        waitFor("it is open again") { vlc.films.size == 2 }
+        assertFalse("ended" in said)
+        assertEquals(1, old.closed)
+        assertEquals(VlcStart(atMs = ms), film.start)
+        film.begins(60_000)
+        run(500)
+        assertTrue(player.isPlaying)
+        near(ms + 500, player.currentPosition)
+    }
+
+    @Test
+    fun `a jump back from the last seconds counts, also when VLC ends first`() {
+        playing()
+        val old = film
+        player.seekTo(59_000)
+        player.seekTo(10_000)
+        // The first jump has come through, and the second still waits for VLC to be done with that.
+        old.say(VlcEvent.Buffering(0f), VlcEvent.Ended)
+        run()
+        goesOnAt(10_000, old)
+    }
+
+    @Test
+    fun `a jump VLC has not begun when it ends counts as well`() {
+        playing()
+        goOn(58_000)
+        val old = film
+        player.seekTo(10_000)
+        assertEquals("seek 10000", old.calls.last())
+        old.say(VlcEvent.Ended)
+        run()
+        goesOnAt(10_000, old)
+    }
+
+    @Test
+    fun `and so does one while it looks whether the drive is still there`() {
+        playing()
+        goOn(5_000)
+        val old = film
+        val answers = CountDownLatch(1)
+        driveWaits = answers
+        old.say(VlcEvent.Ended)
+        run()
+        player.seekTo(10_000)
+        answers.countDown()
+        assertFalse("VLC is done and would not hear it", "seek 10000" in old.calls)
+        goesOnAt(10_000, old)
+    }
+
+    @Test
+    fun `a jump to the very end still ends`() {
+        playing()
+        player.seekTo(59_900)
+        film.say(VlcEvent.Buffering(0f), VlcEvent.Ended)
+        run()
+        assertEquals(Player.STATE_ENDED, player.playbackState)
+        assertEquals(1, vlc.films.size)
+    }
+
+    @Test
+    fun `a film VLC cannot jump in can still be played again`() {
+        open()
+        film.begins(20_000)
+        film.say(VlcEvent.Seekable(false))
+        run(500)
+        goOn(19_000)
+        film.say(VlcEvent.Ended)
+        run()
+        assertEquals(Player.STATE_ENDED, player.playbackState)
+        player.seekTo(0)
+        player.play()
+        run()
+        assertEquals(2, vlc.films.size)
+        assertEquals(VlcStart(), film.start)
+    }
+
     @Test
     fun `an end that comes too soon is the drive when the file cannot be read`() {
         playing()
@@ -381,11 +462,14 @@ class VlcPlayerTest {
 
     @Test
     fun `a drive Android no longer knows is the drive and not VLC`() {
-        for (why in listOf(IllegalArgumentException("Volume not found"), IllegalStateException("Unknown volume"))) {
+        for ((why, code) in listOf(
+            IllegalArgumentException("Volume not found") to PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            IllegalStateException("Unknown volume") to PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )) {
             said.clear()
             opensWith = why
             open()
-            assertTrue("$said", "error ${PlaybackException.ERROR_CODE_IO_UNSPECIFIED}" in said)
+            assertTrue("$said", "error $code" in said)
             opensWith = null
         }
         // And while it plays.
@@ -471,6 +555,89 @@ class VlcPlayerTest {
         open()
         run(26_000)
         untilSaid("error ${PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED}")
+    }
+
+    /** A player with a thread of its own, on a drive whose files open with [opener]. */
+    private fun onItsOwn(vlc: VlcSource = this.vlc, opener: () -> ParcelFileDescriptor, what: (VlcPlayer, HeldFiles) -> Unit) {
+        val files = HeldFiles { opener() }
+        val player = VlcPlayer(context, vlc, files, lines, store)
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), 7_000)
+        player.playWhenReady = true
+        player.prepare()
+        what(player, files)
+        player.release()
+        assertTrue(files.awaitClosed(5_000))
+    }
+
+    private fun really() = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+
+    /** For what other threads do. */
+    private fun waitFor(what: String, done: () -> Boolean) {
+        repeat(2_000) {
+            if (done()) return
+            run(1)
+            Thread.sleep(2)
+        }
+        throw AssertionError("Waited in vain until $what")
+    }
+
+    @Test
+    fun `a drive that hangs in opening the file is given up`() {
+        val answers = CountDownLatch(1)
+        val asked = AtomicInteger()
+        onItsOwn(opener = { asked.incrementAndGet(); answers.await(); really() }) { player, _ ->
+            waitFor("it opens the file") { asked.get() == 1 }
+            run(23_000)
+            assertNull("a slow drive gets its time", player.playerError)
+            run(8_000)
+            assertEquals(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, player.playerError?.errorCode)
+            assertEquals(Player.STATE_IDLE, player.playbackState)
+            assertEquals(7_000, player.currentPosition)
+            waitFor("the drive was asked") { asked.get() == 2 }
+            run(1_000)
+            assertEquals("once", 2, asked.get())
+            answers.countDown()
+        }
+        assertTrue(vlc.films.none { "play" in it.calls })
+    }
+
+    @Test
+    fun `a drive that answers while it is being given up gets its film after all`() {
+        val answers = CountDownLatch(1)
+        val later = CountDownLatch(1)
+        val asked = AtomicInteger()
+        onItsOwn(opener = { (if (asked.incrementAndGet() == 1) answers else later).await(); really() }) { player, _ ->
+            waitFor("it opens the file") { asked.get() == 1 }
+            run(25_500)
+            waitFor("it asks the drive") { asked.get() == 2 }
+            answers.countDown()
+            waitFor("VLC has it") { vlc.films.size == 1 }
+            // There is no screen here, which it waits for.
+            run(2_100)
+            film.begins()
+            run(6_000)
+            assertNull(player.playerError)
+            assertEquals(Player.STATE_READY, player.playbackState)
+            later.countDown()
+        }
+    }
+
+    @Test
+    fun `VLC that hangs as it loads is not the film's fault`() {
+        val goesOn = CountDownLatch(1)
+        val stuck = object : VlcSource {
+            override val there = true
+            override fun load(context: Context): VlcLibrary? {
+                goesOn.await()
+                return null
+            }
+        }
+        onItsOwn(stuck, ::really) { player, _ ->
+            run(26_000)
+            waitFor("it is given up") { player.playerError != null }
+            assertEquals(VlcPlayer.CANNOT_START, player.playerError?.errorCode)
+            goesOn.countDown()
+        }
     }
 
     // ---- Letting go

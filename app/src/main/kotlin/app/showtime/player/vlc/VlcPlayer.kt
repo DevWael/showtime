@@ -84,6 +84,9 @@ class VlcPlayer(
 
     private var current: Opening? = null
 
+    /** VLC itself has loaded, so what takes long after that is the drive. */
+    @Volatile private var runs = false
+
     /** What Media3 sees in the film. Null until it is known. */
     private var seen: SeenTracks? = null
     private var listing: Job? = null
@@ -112,6 +115,9 @@ class VlcPlayer(
     private inner class Opening(val file: HeldFiles.HeldFile) {
         @Volatile var gone = false
         var film: VlcFilm? = null
+
+        /** VLC is done with it, or stuck, and the drive is being asked. Nothing more is asked of VLC. */
+        var checking = false
 
         /** What VLC was last asked to do. */
         var running = false
@@ -299,6 +305,7 @@ class VlcPlayer(
         var film: VlcFilm? = null
         val trouble = try {
             val library = if (o.gone) null else vlc.load(context)
+            if (library != null) runs = true
             if (library != null) files.awaitEarlier(o.file, EARLIER_MS) { !o.gone }
             when {
                 o.gone -> null
@@ -332,6 +339,9 @@ class VlcPlayer(
 
     private fun opened(o: Opening, trouble: Pair<Int, Throwable?>?) {
         if (o !== current) return
+        // It was given up too soon: here is the answer that was waited for.
+        o.checking = false
+        o.alive = SystemClock.elapsedRealtime()
         val film = o.film
         if (film == null) {
             fail(trouble?.first ?: CANNOT_START, trouble?.second)
@@ -442,7 +452,7 @@ class VlcPlayer(
         o.alive = SystemClock.elapsedRealtime()
         clock.jump(to)
         o.next = to
-        if (!o.busy) ask(o)
+        if (!o.busy && !o.checking) ask(o)
         settle(o)
     }
 
@@ -484,7 +494,7 @@ class VlcPlayer(
 
     /** Brings VLC to what is wanted, once it can be told. */
     private fun settle(o: Opening) {
-        if (o !== current) return
+        if (o !== current || o.checking) return
         // A film that is ready has tracks: that is how the app knows there is something to play.
         now = if (o.started && o.full && !tracks.all.isEmpty) STATE_READY else STATE_BUFFERING
         clock.run(now == STATE_READY && moves)
@@ -495,12 +505,26 @@ class VlcPlayer(
     }
 
     private fun ended(o: Opening) {
+        // VLC was at the end before it heard of the jump.
+        if (o.next != null || !o.jumped) return openAgain()
         val length = clock.lengthMs
         val place = clock.place()
         // A drive that is pulled out looks like the end of the film to VLC.
         val early = length <= 0 || place < length - maxOf(END_MS, length / 50)
         if (!early) return atEnd()
-        askDrive(o) { readable -> if (readable) atEnd() else fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null) }
+        askDrive(o) { readable ->
+            when {
+                !readable -> fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
+                o.next != null -> openAgain()
+                else -> atEnd()
+            }
+        }
+    }
+
+    /** At the same place. VLC cannot go on with a film that has ended or has lost its screen. */
+    private fun openAgain() {
+        open()
+        invalidateState()
     }
 
     private fun atEnd() {
@@ -525,6 +549,7 @@ class VlcPlayer(
     private fun askDrive(o: Opening, then: (readable: Boolean) -> Unit) {
         val uri = item?.localConfiguration?.uri ?: return
         val part = if (clock.lengthMs > 0) clock.place().toDouble() / clock.lengthMs else 0.0
+        o.checking = true
         clock.run(false)
         // What is still on its way from this film counts no more.
         o.film?.listen(null)
@@ -532,7 +557,7 @@ class VlcPlayer(
         scope.launch {
             val answer = scope.async(Dispatchers.IO) { files.canRead(uri, part) }
             val readable = withTimeoutOrNull(ANSWER_MS) { answer.await() } ?: false
-            if (o !== current) return@launch
+            if (o !== current || !o.checking) return@launch
             then(readable)
             invalidateState()
         }
@@ -541,7 +566,9 @@ class VlcPlayer(
     /** Twice a second: finds what VLC keeps quiet about. */
     private fun look(o: Opening) {
         val quietFor = SystemClock.elapsedRealtime() - o.alive
-        if (o.asked && !o.started && quietFor > OPEN_MS) return stuck(o)
+        if (o.checking) return
+        // Also when it has not come so far that it can be asked to play: a drive can hang in opening the file.
+        if (!o.started && quietFor > OPEN_MS) return stuck(o)
         if (!o.started) return
         if (tracks.all.isEmpty && pictureIsLate) showTracks()
         if (moves && quietFor > STALL_MS) return stuck(o)
@@ -562,6 +589,9 @@ class VlcPlayer(
         fail(
             when {
                 !readable || o.started -> PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                !runs -> CANNOT_START
+                // The drive has answered in the end.
+                o.film == null -> PlaybackException.ERROR_CODE_IO_UNSPECIFIED
                 else -> PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
             },
             null,
@@ -686,8 +716,7 @@ class VlcPlayer(
         if (o.asked) {
             // VLC turns the picture off when its screen goes. Back on, it waits for the next whole picture, often ten
             // seconds; and when the screen went only for a moment it does not even notice. Opened again it is there at once.
-            open()
-            return invalidateState()
+            return openAgain()
         }
         o.film?.show(surface, width, height)
         mayBegin(o)
@@ -719,7 +748,8 @@ class VlcPlayer(
 
     override fun getState(): State {
         val b = State.Builder()
-            .setAvailableCommands(if (canSeek) COMMANDS else COMMANDS.buildUpon().remove(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build())
+            // A film that is not open is opened at the place asked for, also when VLC cannot jump in it.
+            .setAvailableCommands(if (canSeek || current == null) COMMANDS else COMMANDS.buildUpon().remove(COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM).build())
             .setPlayWhenReady(wish, wishReason)
             .setPlaybackState(now)
             .setPlaybackSuppressionReason(if (hushed) PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS else PLAYBACK_SUPPRESSION_REASON_NONE)

@@ -85,8 +85,10 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
                 opens()
             } catch (e: SecurityException) {
                 throw e
+            } catch (e: IllegalArgumentException) {
+                // "Volume not found", for a drive that is gone. As in OpenFiles.
+                throw FileNotFoundException(e.message).apply { initCause(e) }
             } catch (e: RuntimeException) {
-                // For a drive that is gone Android says such things as "Volume not found".
                 throw IOException(e)
             }
             synchronized(this) {
