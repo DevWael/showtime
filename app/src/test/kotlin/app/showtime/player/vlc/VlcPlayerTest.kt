@@ -168,6 +168,8 @@ class VlcPlayerTest {
     fun `begins at the place asked for, paused when that is wished`() {
         playing(atMs = 12_000, play = false)
         assertEquals(VlcStart(atMs = 12_000, paused = true), film.start)
+        film.jumps()
+        run()
         assertEquals(Player.STATE_READY, player.playbackState)
         assertFalse(player.isPlaying)
         assertEquals(12_000, player.currentPosition)
@@ -239,6 +241,26 @@ class VlcPlayerTest {
         goOn(15_000)
         assertNull(player.playerError)
         assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `a film that is opened paused shows its picture`() {
+        open(atMs = 12_000, play = false)
+        film.begins()
+        run(500)
+        assertEquals("VLC gives out a picture only after a jump", listOf("seek 12000"), film.calls.filter { it.startsWith("seek") })
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        film.jumps()
+        run(500)
+        draws()
+        run()
+        assertEquals(Player.STATE_READY, player.playbackState)
+        assertEquals(12_000, player.currentPosition)
+        assertTrue("picture" in said)
+        film.say(VlcEvent.Buffering(100f))
+        run(1_000)
+        assertEquals("once", 1, film.calls.count { it.startsWith("seek") })
+        assertFalse(player.isPlaying)
     }
 
     // ---- Jumping and the end

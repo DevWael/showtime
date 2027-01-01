@@ -77,11 +77,14 @@ class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) :
     private var off = false
     val showsPicture get() = surface != null && !off && pictures > 0
 
-    /** What VLC says when a film of this length begins. */
-    fun begins(lengthMs: Long = 60_000, atMs: Long = start.atMs) = say(
-        VlcEvent.Buffering(0f), VlcEvent.Length(lengthMs), VlcEvent.Seekable(true), VlcEvent.Playing, VlcEvent.Buffering(50f),
-        VlcEvent.Pictures(1), VlcEvent.Buffering(100f), VlcEvent.Time(atMs),
-    )
+    /** What VLC says when a film of this length begins. Opened paused it shows nothing before a jump, and tells no time. */
+    fun begins(lengthMs: Long = 60_000, atMs: Long = start.atMs) {
+        say(VlcEvent.Buffering(0f), VlcEvent.Length(lengthMs), VlcEvent.Seekable(true), VlcEvent.Playing, VlcEvent.Buffering(50f))
+        if (start.paused) say(VlcEvent.Buffering(100f)) else say(VlcEvent.Pictures(1), VlcEvent.Buffering(100f), VlcEvent.Time(atMs))
+    }
+
+    /** What VLC says to a jump. */
+    fun jumps() = say(VlcEvent.Buffering(0f), VlcEvent.Buffering(100f), VlcEvent.Pictures(1))
 
     override fun listen(to: ((VlcEvent) -> Unit)?) {
         listener = to

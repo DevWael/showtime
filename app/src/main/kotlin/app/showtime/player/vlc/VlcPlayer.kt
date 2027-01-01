@@ -130,6 +130,9 @@ class VlcPlayer(
         var pictures = 0
         var drawn = false
 
+        /** It was asked for a picture of its own accord. */
+        var woken = false
+
         /** VLC fills up after it opens and after a jump, and gets the next jump only when it is done with that. */
         var busy = true
 
@@ -477,6 +480,11 @@ class VlcPlayer(
 
     private fun filled(o: Opening) {
         o.busy = false
+        // VLC decodes nothing in a film that is paused before its first picture, except after a jump: there it gives out one.
+        if (o.next == null && !moves && o.pictures == 0 && canSeek && !o.woken) {
+            o.woken = true
+            o.next = clock.place()
+        }
         if (o.next != null) ask(o) else o.full = true
     }
 
