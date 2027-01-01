@@ -1,3 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the player folder. Each name starts with player_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <!-- Panels, and the buttons that open them -->
+    <string name="player_chapters">Chapters</string>
+    <string name="player_picture">Picture</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_sound">Sound</string>
+    <string name="player_up_next">Up next</string>
+    <string name="player_audio_track">Audio track</string>
+
+    <!-- Under the film's name -->
+    <string name="player_chapter_named">%1$d. %2$s</string>
+    <string name="player_chapter">Chapter %1$d</string>
+    <string name="player_time_left">%1$s left</string>
+
+    <!-- Dragging the seek bar -->
+    <string name="player_let_go_to_play">Let go to play. Slide up to cancel.</string>
+    <string name="player_let_go_to_stay">Let go to stay here</string>
+    <string name="player_back_to">Back to %1$s</string>
+    <string name="player_undo_to">Undo to %1$s</string>
+    <string name="player_press_play">Press play when it’s right.</string>
+    <string name="player_second_back">−1 s</string>
+    <string name="player_second_on">+1 s</string>
+    <string name="player_the_start">The start</string>
+    <string name="player_the_end">The end</string>
+
+    <!-- Screen reader -->
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_back_10">Back 10 seconds</string>
+    <string name="player_forward_30">Forward 30 seconds</string>
+    <string name="player_next_film">Next film, %1$s</string>
+    <string name="player_no_next_film">No next film</string>
+    <string name="player_position">Position in the film</string>
+    <string name="player_position_of">%1$s of %2$s</string>
+    <string name="player_show_controls">Show the controls</string>
+    <string name="player_hide_controls">Hide the controls</string>
+    <string name="player_play_on">Play on</string>
+    <string name="player_close_panel">Close the panel</string>
+    <string name="player_one_second_back">One second back</string>
+    <string name="player_one_second_on">One second on</string>
+    <string name="player_mute">Mute</string>
+    <string name="player_unmute">Turn the sound on</string>
+    <string name="player_earlier">Earlier</string>
+    <string name="player_later">Later</string>
+    <string name="player_back_to_sound">Back to Sound</string>
+    <string name="player_seconds_to_next">%1$d seconds until the next film</string>
+
+    <!-- Chapters -->
+    <string name="player_rows_of">%1$d to %2$d of %3$d</string>
+
+    <!-- Picture -->
+    <string name="player_brightness">Brightness</string>
+    <string name="player_fit">Fit to screen</string>
+    <string name="player_whole_film">Whole film</string>
+    <string name="player_fill_screen">Fill screen</string>
+    <string name="player_dim_at_night">Dim at night</string>
+
+    <!-- Subtitles -->
+    <string name="player_off">Off</string>
+    <string name="player_no_subtitles">This film has no subtitles.</string>
+    <string name="player_track">Track %1$d</string>
+    <string name="player_text_size">Text size</string>
+    <string name="player_smaller">Smaller text</string>
+    <string name="player_larger">Larger text</string>
+    <string name="player_size_small">Small</string>
+    <string name="player_size_medium">Medium</string>
+    <string name="player_size_large">Large</string>
+    <string name="player_size_very_large">Very large</string>
+    <string name="player_timing">Timing</string>
+    <string name="player_sooner">Sooner</string>
+    <string name="player_later_lines">Later</string>
+    <string name="player_sooner_label">Show subtitles half a second sooner</string>
+    <string name="player_later_label">Show subtitles half a second later</string>
+    <string name="player_on_time">On time</string>
+    <string name="player_s_later">%1$s s later</string>
+    <string name="player_s_sooner">%1$s s sooner</string>
+
+    <!-- Sound -->
+    <string name="player_play_sound_for">Play sound for</string>
+    <string name="player_everyone">Everyone</string>
+    <string name="player_driver">Driver</string>
+    <string name="player_front_seats">Front seats</string>
+    <string name="player_back_seats">Back seats</string>
+    <string name="player_volume">Volume</string>
+    <string name="player_clearer_voices">Clearer voices</string>
+    <string name="player_soften_loud">Soften loud scenes</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_speed_value">%1$s×</string>
+    <string name="player_slower">Slower</string>
+    <string name="player_faster">Faster</string>
+    <string name="player_page_of">%1$d of %2$d</string>
+    <string name="player_tracks_inside">Tracks inside this film’s file</string>
+    <string name="player_drag_for_volume">Drag up or down on the film for volume. Tap the speaker to mute.</string>
+    <string name="player_sound_is_off">Sound is off. Turn it on</string>
+
+    <!-- The end -->
+    <string name="player_play_now">Play now</string>
+    <string name="player_stop_here">Stop here</string>
+    <string name="player_length_place">%1$s, %2$s</string>
+    <string name="player_place_usb">on USB drive</string>
+    <string name="player_place_sd">on SD card</string>
+    <string name="player_place_tablet">on this tablet</string>
+    <string name="player_last_title">That was\nthe last one</string>
+    <string name="player_last_text">%1$s has finished, and nothing else is waiting in Up next.</string>
+    <string name="player_find_another">Find another</string>
+    <string name="player_watch_again">Watch again</string>
+
+    <!-- Films that will not play -->
+    <string name="player_wont_play">%1$s\nwon’t play</string>
+    <string name="player_wont_play_here">%1$s\nwon’t play here</string>
+    <string name="player_damaged">The file is damaged. It may have been cut off while copying.</string>
+    <string name="player_too_large">It was filmed in %1$s. This tablet plays up to %2$s. Your file is fine.</string>
+    <string name="player_unknown_kind">This tablet can’t play this kind of film. Your file is fine.</string>
+    <string name="player_gone">The file is not there any more. It may have been moved or deleted.</string>
+    <string name="player_play_this">Play %1$s</string>
+
+    <!-- The drive left -->
+    <string name="player_usb_out">The USB drive\ncame out</string>
+    <string name="player_sd_out">The SD card\ncame out</string>
+    <string name="player_usb_out_text">Plug it back in and %1$s carries on from %2$s.</string>
+    <string name="player_sd_out_text">Put it back in and %1$s carries on from %2$s.</string>
+    <string name="player_use_usb">Use USB drive</string>
+    <string name="player_use_sd">Use SD card</string>
+    <string name="player_use_tablet">Use this tablet</string>
+</resources>
