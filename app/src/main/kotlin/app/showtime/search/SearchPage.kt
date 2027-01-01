@@ -92,7 +92,9 @@ import app.showtime.core.ui.Words
 import app.showtime.core.ui.clock
 import app.showtime.core.ui.driverSide
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.press
+import app.showtime.core.ui.rememberFilmSpot
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
@@ -413,13 +415,14 @@ private val shape = RoundedCornerShape(32.dp)
 private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Unit) {
     val film = hit.video
     val at = clock(hit.line.startMs)
+    val spot = rememberFilmSpot(film.id)
     val width = if (Showtime.compact) 228.dp else 264.dp
     Row(
         Modifier
             .fillMaxWidth()
             .height(height)
             .press(
-                onPlay, 32.dp,
+                { spot.tapped(); onPlay() }, 32.dp,
                 if (film.available) stringResource(R.string.search_play_from, film.title, at, hit.line.text) else wording().play(film),
             )
             .clip(shape)
@@ -427,8 +430,8 @@ private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Uni
         Arrangement.spacedBy(if (Showtime.compact) 20.dp else 28.dp),
         Alignment.CenterVertically,
     ) {
-        FilmPicture(rememberFrame(graph, film, hit.line.startMs, width), Modifier.size(width, height), 0.dp, available = film.available) {
-            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, (-12).dp), available = film.available)
+        FilmPicture(rememberFrame(graph, film, hit.line.startMs, width), Modifier.size(width, height), 0.dp, available = film.available, spot = spot) {
+            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, (-12).dp), available = film.available)
         }
         Column(Modifier.weight(1f).padding(end = 28.dp), Arrangement.spacedBy(6.dp)) {
             Marked(hit.line.text, hit.marks, type(if (Showtime.compact) 28 else 32, if (Showtime.compact) 35 else 40, 600), 2)
@@ -445,6 +448,7 @@ private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Uni
 private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Unit, onPlay: () -> Unit) {
     val film = hit.video
     val words = wording()
+    val spot = rememberFilmSpot(film.id)
     val width = if (Showtime.compact) 228.dp else 264.dp
     Box(Modifier.fillMaxWidth().height(height)) {
         Row(
@@ -452,7 +456,7 @@ private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Un
             Arrangement.spacedBy(if (Showtime.compact) 20.dp else 28.dp),
             Alignment.CenterVertically,
         ) {
-            FilmPicture(rememberPoster(film, width), Modifier.size(width, height), 0.dp, film.progress, film.available)
+            FilmPicture(rememberPoster(film, width), Modifier.size(width, height), 0.dp, film.progress, film.available, spot = spot)
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 Marked(film.title, hit.marks, if (Showtime.compact) heading(36, 44) else heading(44, 52), 1)
                 Words(
@@ -462,9 +466,9 @@ private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Un
             }
             Icon(R.drawable.ic_chevron, 52.dp, Modifier.padding(end = 24.dp))
         }
-        Box(Modifier.size(width, height).press(onPlay, 32.dp, words.play(film), brighten = false)) {
+        Box(Modifier.size(width, height).press({ spot.tapped(); onPlay() }, 32.dp, words.play(film), brighten = false)) {
             val up = if (film.progress > 0f) 24.dp else 12.dp
-            PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, -up), available = film.available)
+            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, -up), available = film.available)
         }
     }
 }
