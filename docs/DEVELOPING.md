@@ -57,13 +57,12 @@ adb exec-out screencap -p > screen.png
 tools/emulator.sh stop
 ```
 
-The first `wait` boots Android, lets it settle and makes a snapshot. Every later start is from that snapshot, so the app has to be installed again. Measured on a cloud machine with 4 cores:
+Every start boots Android in full, and `wait` lets it settle. What you installed stays. `create` again gives an empty one. Measured on a cloud machine with 4 cores:
 
 | What | Time |
 |---|---|
-| First boot, until Android is up | 3 minutes |
-| The same, until the snapshot is made | 6 to 9 minutes |
-| Start from the snapshot | 4 seconds |
+| Start, until Android is up | 2 to 3 minutes |
+| Until it has settled | about 6 minutes |
 | Install the app | 6 seconds |
 | Open the app, not running yet | 12 to 18 seconds |
 | Open it again after Back, after Home | 3.5 seconds, 1.2 seconds |
@@ -73,7 +72,7 @@ The first `wait` boots Android, lets it settle and makes a snapshot. Every later
 - "Isn't responding" is switched off, also for Showtime. The emulator cannot tell you that the app is too slow.
 - Movement is not smooth, and there is no sound, camera, sensor or network. Judge those on a real device.
 - Do not build while it boots. It uses one core, and about 4.5 GB of memory.
-- After an update of the emulator the old snapshot may not load. The script says so; start again for a full boot.
+- No snapshots. They only load again with picture memory (`-GLDMA` and the like) switched off, and then every film is four grey pictures side by side, in any app.
 
 ## Add a screen
 

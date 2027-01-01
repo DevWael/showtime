@@ -2,31 +2,28 @@
 # An Android 10 emulator without KVM, for the cloud machines. All in software, so it is slow.
 #
 #   tools/emulator.sh create   downloads what is missing and makes the emulator, empty
-#   tools/emulator.sh start    starts it in the background, from the snapshot if there is one
-#   tools/emulator.sh wait     until Android can be used. After a full boot it makes the snapshot
-#   tools/emulator.sh stop     stops it. The next start is from the snapshot again: what you installed is gone
+#   tools/emulator.sh start    starts it in the background
+#   tools/emulator.sh wait     until Android can be used and has settled: the boot is over, and it is calm
+#   tools/emulator.sh stop     stops it. What you installed and copied to it stays. For an empty one: create again
 #
 #   --size 1024x600            another screen: an emulator of its own. Without it, 1280x720
-#   --cold                     with start: a full boot, no snapshot
 #
 # One runs at a time, as emulator-5554. It needs the SDK command line tools (see docs/DEVELOPING.md).
 set -uo pipefail
 
 stop() { echo "emulator.sh: $*" >&2; exit 2; }
 
-command= size=1280x720 cold=
+command= size=1280x720
 while [ $# -gt 0 ]; do
   case "$1" in
     create|start|wait|stop) [ -z "$command" ] || stop "one command at a time."; command=$1 ;;
     --size) size=${2-}; shift ;;
-    --cold) cold=yes ;;
     *) stop "unknown option $1." ;;
   esac
   shift
 done
 [ -n "$command" ] || stop "say create, start, wait or stop."
 [[ $size =~ ^[0-9]+x[0-9]+$ ]] || stop "a size looks like 1280x720."
-[ -z "$cold" ] || [ "$command" = start ] || stop "--cold goes with start."
 
 if [ -z "${ANDROID_HOME-}" ] && [ -d /opt/android-sdk ]; then ANDROID_HOME=/opt/android-sdk; fi
 [ -n "${ANDROID_HOME-}" ] || stop "no Android SDK. Set ANDROID_HOME, or install it in /opt/android-sdk (see docs/DEVELOPING.md)."
@@ -41,7 +38,6 @@ avd=$avds/$name.avd
 log=/tmp/$name.log
 pidfile=/tmp/showtime-emulator.pid
 image="system-images;android-29;default;x86_64"
-snapshot=ready
 
 adb() { timeout "${limit:-60}" "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 "$@" </dev/null; }
 
@@ -99,19 +95,17 @@ hw.sensors.temperature=no"
 start() {
   [ -f "$avd/config.ini" ] || stop "there is no $name. Create it first."
   [ -z "$(running)" ] || stop "$(running) is already running."
-  local from=(-no-snapshot-load)
-  if [ -z "$cold" ] && [ -d "$avd/snapshots/$snapshot" ]; then from=(-snapshot "$snapshot" -force-snapshot-load); fi
-  # Without this the emulator refuses to run without KVM. Without KVM, a snapshot does not load again if the picture
-  # memory was shared with the emulator ("Length mismatch" in the log), so that is off. Turning on threads for the
-  # processor (-accel tcg,thread=multi) works, but makes it slower.
+  # Without this the emulator refuses to run without KVM. Turning on threads for the processor (-accel tcg,thread=multi)
+  # works, but makes it slower. Every start is a full boot: without KVM a snapshot does not load again ("Length mismatch"
+  # in the log) unless -GLDMA, -GLDMA2 and -GLDirectMem are switched off, and then every film is four grey pictures
+  # side by side, in any app.
   export ANDROID_I_WANT_MY_TCG=yes
-  setsid nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port 5554 -accel off -gpu swiftshader_indirect -feature -GLDMA2,-GLDMA,-HasSharedSlotsHostMemoryAllocator,-GLDirectMem \
-    -no-window -no-audio -no-boot-anim -no-metrics -no-snapshot-save "${from[@]}" >"$log" 2>&1 </dev/null &
+  setsid nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port 5554 -accel off -gpu swiftshader_indirect \
+    -no-window -no-audio -no-boot-anim -no-metrics -no-snapshot >"$log" 2>&1 </dev/null &
   echo $! >"$pidfile"
   disown
   sleep 5
   if [ -z "$(running)" ]; then
-    grep -q 'Failed to load snapshot' "$log" && stop "the snapshot did not load, and the emulator threw it away. Start again for a full boot."
     tail -3 "$log"
     stop "the emulator did not start. See $log."
   fi
@@ -148,23 +142,20 @@ wait_for_it() {
       wm dismiss-keyguard
       settings put global showtime_ready 1' >/dev/null || stop "cannot change the settings."
   fi
-  if [ ! -d "$avd/snapshots/$snapshot" ]; then
-    # Android is still busy for a while after a boot. Let it finish, so that every later start is a calm one.
-    echo "Android is up. Letting it settle before the snapshot."
-    local load stuck
-    while [ $SECONDS -lt $end ]; do
-      # "System UI isn't responding" can come before it is switched off. Its process starts again by itself.
-      stuck=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=.*Application Not Responding: \(.*\)}/\1/p')
-      if [ -n "$stuck" ]; then
-        adb shell "su 0 kill \$(pidof $stuck)"
-      else
-        load=$(adb shell cat /proc/loadavg | cut -d. -f1)
-        [ "${load:-99}" -lt 2 ] && break
-      fi
-      sleep 10
-    done
-    limit=300 adb emu avd snapshot save "$snapshot" | grep -q OK || stop "cannot save the snapshot."
-  fi
+  # Android is still busy for a while after a boot. Let it finish, or the first test is a very slow one.
+  echo "Android is up. Letting it settle."
+  local load stuck
+  while [ $SECONDS -lt $end ]; do
+    # "System UI isn't responding" can come before it is switched off. Its process starts again by itself.
+    stuck=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=.*Application Not Responding: \(.*\)}/\1/p')
+    if [ -n "$stuck" ]; then
+      adb shell "su 0 kill \$(pidof $stuck)"
+    else
+      load=$(adb shell cat /proc/loadavg | cut -d. -f1)
+      [ "${load:-99}" -lt 2 ] && break
+    fi
+    sleep 10
+  done
   echo "$name is ready: adb -s emulator-5554"
 }
 
