@@ -214,7 +214,8 @@ class FilmSession(
             report()
             if (!video.available) return@launch unplugged()
             val turn = turn ?: vlc.turnFor(video).also { turn = it }
-            if (inFront) load(video, at, turn)
+            // Looking at the file took a moment, in which the viewer may have jumped.
+            if (inFront) load(video, positionMs.value, turn)
         }
     }
 
@@ -342,6 +343,13 @@ class FilmSession(
     override fun seekTo(ms: Long) {
         positionMs.value = ms
         val p = player.value ?: return
+        val video = film.value.video
+        // Media3 starts a film again when it cannot jump in it. VLC has to open it anew.
+        if (ms == 0L && inVlc && video != null && !p.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            closePlayer()
+            positionMs.value = 0
+            return load(video, 0, turn ?: return)
+        }
         p.seekTo(ms)
         showLines()
         fillGap()

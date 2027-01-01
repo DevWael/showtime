@@ -109,7 +109,9 @@ Media3 comes first. VLC (`player/vlc`) is for files whose first bytes show a kin
 - VLC draws subtitles itself and does not hand out the words. That stays off. The lines inside a film come from Media3's reader where it can read the file, as in an mkv with DTS. Otherwise they are left out.
 - There are no frames to show while dragging in a film Android itself cannot decode. They are left out as well.
 - `FilmSession` keeps the place, the wish to play and the picked tracks, and hands them to the other engine when the first one gives up. Only when both have failed does it say why.
-- VLC has been tried in tests with one that pretends. What it does on a real unit is still to be seen.
+- VLC draws no text at all (`--text-renderer=none`). With its text renderer on, it reads every font of the unit before the very first picture. That took over 8 seconds on the emulator, and the film was given up.
+- The tests use a VLC that pretends. The real one has played on an emulator with Android 10, not yet on a head unit.
+- Android 10 does not list wmv, asf, avi and rm films, as its own scanner cannot read them. They are found in a folder the viewer chooses, and the app asks for one only when it finds no films on the drive. Next to ordinary films they stay out of sight.
 
 ## Motion
 

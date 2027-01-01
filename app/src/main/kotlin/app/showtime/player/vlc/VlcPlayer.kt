@@ -800,7 +800,8 @@ class VlcPlayer(
         private const val OPEN_MS = 25_000L
         private const val PICTURE_MS = 5_000L
         private const val STALL_MS = 20_000L
-        private const val BLIND_MS = 8_000L
+        /** Long, as a slow unit can need many seconds for the first picture of a large film. */
+        private const val BLIND_MS = 20_000L
         private const val END_MS = 10_000L
 
         private val ATTRIBUTES = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()

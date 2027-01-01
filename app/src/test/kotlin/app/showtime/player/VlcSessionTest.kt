@@ -416,6 +416,34 @@ class VlcSessionTest {
     }
 
     @Test
+    fun `a film VLC cannot jump in is opened again to start again`() {
+        playing()
+        vlc.film.say(VlcEvent.Seekable(false))
+        on.run(100)
+        val before = on.player
+        on.graph.navigator.replace(Destination.Player(1, 0))
+        gently("there is another player") { on.player != null && on.player !== before }
+        on.player!!.setVideoTextureView(view)
+        untilVlc(2)
+        assertEquals(VlcStart(), vlc.film.start)
+        begins()
+        near(500, on.place)
+    }
+
+    @Test
+    fun `a jump made before there is a player counts`() {
+        unit(wmv())
+        on.drive.stuck = true
+        on.graph.navigator.go(Destination.Player(1, 12_000))
+        gently("the film is known") { on.film.video != null }
+        assertNull(on.player)
+        on.session.seekTo(5_000)
+        on.drive.stuck = false
+        untilVlc()
+        assertEquals(5_000, vlc.film.start.atMs)
+    }
+
+    @Test
     fun `without a session of its own there are no switches for the sound`() {
         vlc.session = 0
         playing()

@@ -50,7 +50,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew assembleDebug
 ```
 
-The app lands in `app/build/outputs/apk/debug/app-debug.apk`.
+The app lands in `app/build/outputs/apk/debug/app-debug.apk`. [With VLC](docs/DEVELOPING.md#with-vlc) there is one file for each kind of processor.
 
 Before opening a pull request, commit your work, run the full check and paste its summary into the pull request:
 

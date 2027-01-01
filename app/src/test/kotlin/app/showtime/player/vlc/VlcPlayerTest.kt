@@ -226,6 +226,19 @@ class VlcPlayerTest {
         assertEquals(listOf("show", "play"), film.calls.filter { it == "show" || it == "play" })
     }
 
+    @Test
+    fun `a film whose first picture takes 15 seconds goes on`() {
+        open()
+        film.say(VlcEvent.Length(60_000), VlcEvent.Playing, VlcEvent.Buffering(100f))
+        run()
+        goOn(15_000)
+        assertNull(player.playerError)
+        film.say(VlcEvent.Pictures(1))
+        goOn(15_000)
+        assertNull(player.playerError)
+        assertTrue(player.isPlaying)
+    }
+
     // ---- Jumping and the end
 
     @Test
@@ -508,8 +521,8 @@ class VlcPlayerTest {
         open()
         film.say(VlcEvent.Length(60_000), VlcEvent.Playing, VlcEvent.Buffering(100f))
         run()
-        goOn(7_000)
-        assertNull(player.playerError)
+        goOn(19_000)
+        assertNull("a slow unit gets time", player.playerError)
         goOn(3_000)
         assertEquals(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, player.playerError?.errorCode)
     }
@@ -613,7 +626,10 @@ class VlcPlayerTest {
             answers.countDown()
             waitFor("VLC has it") { vlc.films.size == 1 }
             // There is no screen here, which it waits for.
-            run(2_100)
+            waitFor("it plays") {
+                run(5)
+                "play" in film.calls
+            }
             film.begins()
             run(6_000)
             assertNull(player.playerError)
