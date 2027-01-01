@@ -99,6 +99,10 @@ class RealCopies(private val file: ParcelFileDescriptor) : Copies {
         } catch (e: IOException) {
             Log.w("Showtime", "A film's file could not be shut", e)
             null
+        } catch (e: RuntimeException) {
+            // Closed meanwhile. Nothing here is worth ending the app for.
+            Log.w("Showtime", "A film's file could not be shut", e)
+            null
         }
     }
 }
