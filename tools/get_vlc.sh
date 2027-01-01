@@ -17,7 +17,7 @@ trap 'rm -f $file.part' EXIT
 if ! curl -fsSL --retry 3 --max-time 600 -o $file.part "$URL"; then
   cat >&2 <<X
 get_vlc.sh: VLC cannot be fetched from $URL
-  Either put our libvlc.aar in app/libs yourself, or build it with tools/build_vlc.sh WORK_DIR (about 45 minutes).
+  Either put our libvlc.aar in app/libs yourself, or build it with tools/build_vlc.sh WORK_DIR (10 to 15 minutes for each kind of processor).
   Without it the app builds all the same, and then plays only what Media3 can play.
 X
   exit 1

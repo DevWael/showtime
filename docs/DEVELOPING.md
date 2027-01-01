@@ -38,7 +38,7 @@ app/libs/libvlc.aar                                       # the usual place, ign
 
 - With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` looks inside all three when the file is in its usual place.
 - `tools/get_vlc.sh` fetches the file and looks at its checksum. `tools/check.sh` calls it by itself, and checks the build without VLC when it cannot be had.
-- Or make it with `tools/build_vlc.sh WORK_DIR` (about 45 minutes and 25 GB; the head of the script says what it needs), then copy `WORK_DIR/out/libvlc.aar`.
+- Or make it with `tools/build_vlc.sh WORK_DIR` (10 to 15 minutes and 6 GB for each kind of processor; the head of the script says what it needs). For one only, name it: `tools/build_vlc.sh WORK_DIR x86_64`, then copy `WORK_DIR/out/libvlc.aar`.
 - Never use `org.videolan.android:libvlc-all` from Maven: it has GPL code in it (libdvdread, libdvdnav, libdvdcss, x264). The build refuses the one it knows, 3.7.8.
 - VLC does not run in the tests. They use `FakeVlc`. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
 

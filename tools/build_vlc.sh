@@ -4,7 +4,7 @@
 #   tools/build_vlc.sh WORK_DIR [arm64-v8a] [armeabi-v7a] [x86_64]     all three when none is named
 #
 # The ready-made library on Maven Central also holds GPL code (libdvdread, libdvdnav, libdvdcss, x264). Never use that one.
-# WORK_DIR gets the source and the results and needs about 25 GB. Keep it outside the repository. Running it again carries
+# WORK_DIR gets the source and the results and needs about 6 GB for each ABI. Keep it outside the repository. Running it again carries
 # on where it stopped. The result is WORK_DIR/out: libvlc.aar, and proof/ with what is inside it and under which licence.
 #
 # Needs Linux, the Android SDK, JDK 17 or later, and:
