@@ -26,6 +26,13 @@ class PlayerUi(
     /** The panel before this one, or null when it has just opened. Then it slides in, and otherwise only its inside changes. */
     var before by mutableStateOf<Panel?>(null)
         private set
+
+    /** The bars come back because a panel leaves, and so wait until it has made room. */
+    var fromPanel by mutableStateOf(false)
+        private set
+
+    /** The controls are still on their way while the film grows out of its card. Their time begins when they get there. */
+    private var unseen = false
     val seek = SeekState(object : SeekState.Film {
         override val positionMs get() = control.positionMs.value
         override val durationMs get() = control.film.value.durationMs
@@ -60,7 +67,12 @@ class PlayerUi(
     }
 
     private fun mustStay() =
-        !playing || !bars.shown || panel != null || seek.drag != null || volumeShown || control.film.value.ending != null
+        unseen || !playing || !bars.shown || panel != null || seek.drag != null || volumeShown || control.film.value.ending != null
+
+    fun seen(yes: Boolean) {
+        unseen = !yes
+        touched()
+    }
 
     fun touched() {
         bars.touched()
@@ -68,6 +80,7 @@ class PlayerUi(
     }
 
     private fun hide() {
+        fromPanel = false
         bars.hide()
         seek.settle()
     }
@@ -129,6 +142,7 @@ class PlayerUi(
         if (panel == null) return
         before = panel
         panel = null
+        fromPanel = true
         show()
     }
 
@@ -144,6 +158,7 @@ class PlayerUi(
         seek.cancel()
         seek.settle()
         seek.badgeDone()
+        fromPanel = false
         bars.show()
         watch()
     }
@@ -176,6 +191,7 @@ class PlayerUi(
         volumeAtStart = if (graph.volume.muted.value) 0 else graph.volume.level.value
         if (!volumeShown) graph.tapGuard.viewChanged()
         volumeShown = true
+        fromPanel = false
         watch()
     }
 

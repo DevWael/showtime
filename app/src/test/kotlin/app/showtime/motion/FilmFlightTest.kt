@@ -270,34 +270,38 @@ class FilmFlightTest {
         assertEquals(2, here.size)
     }
 
-    /** The player as it is now: black until the film is there, and with buttons nobody can see yet. */
+    /** The film can take a while. Its player is there all the same, over the picture of the card. */
     @Test
-    fun aBlackPlayerStaysAwayUntilTheFilmIsThereAndTakesNoTaps() {
+    fun theControlsAreThereBeforeTheFilm() {
         start { filmAtOnce = false }
+        val at = Offset(70f, 50f) // The player's own Back.
         go(Destination.Player(Samples.cosmos.id))
-        pass(900)
-        assertEquals("the picture of the card is all there is", 0f, flight.player, 0f)
-        compose.onRoot().performTouchInput { click(Offset(70f, 50f)) } // The player's own Back.
-        pass(32)
-        assertEquals(2, here.size)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        pass(32)
-        assertEquals("the unit's Back does work", 1, here.size)
+        pass(64)
+        tap(at)
+        assertEquals("not seen yet", 2, here.size)
+        pass(500)
+        assertEquals("the picture of the card is what there is to see", 0f, flight.filmThere, 0f)
+        assertEquals(1f, flight.flying!!, 0f)
+        assertEquals(1f, flight.controlsSeen, 0f)
+        tap(at)
+        assertEquals("and Back can be used", 1, here.size)
 
         // Opened again on the way back: the film starts anew, and is waited for anew.
         pass(64)
         go(Destination.Player(Samples.cosmos.id))
         pass(900)
-        assertEquals(0f, flight.player, 0f)
+        assertEquals(0f, flight.filmThere, 0f)
         compose.runOnUiThread { flight.filmShown(); Snapshot.sendApplyNotifications() }
         pass(32)
         pass(32)
-        assertTrue(flight.player in 0.1f..0.9f)
-        back()
+        assertTrue(flight.filmThere in 0.1f..0.9f)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        pass(32)
+        assertEquals(1, here.size)
         pass(32)
         go(Destination.Player(Samples.cosmos.id))
         pass(900)
-        assertEquals("a picture from before does not count", 0f, flight.player, 0f)
+        assertEquals("a picture from before does not count", 0f, flight.filmThere, 0f)
     }
 
     @Test

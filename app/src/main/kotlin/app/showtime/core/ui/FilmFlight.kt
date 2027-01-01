@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import app.showtime.core.model.PictureFit
 import kotlin.math.max
 import kotlinx.coroutines.coroutineScope
@@ -56,9 +57,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * For the player:
  * - Set [playerLetsThrough] once its film and its black ground leave their place open while [filmThere] is below 1.
  *   Until then the whole player fades in over the picture after that has landed, and fades out as it leaves.
- * - Its controls and subtitles follow [controls] and [subtitle].
+ * - Its controls and subtitles follow [controlsSeen] and [subtitleSeen], and nobody can use it while [playerUnseen].
  * - It calls [filmShown] with the first picture of the film. Until then the one from the card stays.
- * - [lastPicture] hands over what the film shows when it closes, and [place] is where the film is on screen.
+ * - [view] says where its film is on screen, and hands over what it shows when it closes.
  */
 class FilmFlight(inFilm: Boolean = false) {
     private val atFirst = if (inFilm) 1f else 0f
@@ -93,7 +94,28 @@ class FilmFlight(inFilm: Boolean = false) {
     private val seen = Animatable(1f)
     internal val pictureSeen: Float get() = seen.value
 
-    private class Picture(val spot: FilmSpot, val videoId: Long, val from: Rect, val screen: Size, val painter: Painter)
+    /** [end] is how the film was when it closed. While it opens that is not known yet, and asked of the player each time. */
+    private class Picture(val spot: FilmSpot, val videoId: Long, val from: Rect, val screen: Size, val painter: Painter, val end: End? = null)
+
+    private class End(val place: Rect, val corner: Float, val dim: Float)
+
+    /** What the player knows of the film on screen. Sizes are pixels of the whole screen. */
+    interface View {
+        val videoId: Long?
+        val place: Rect
+        val corner: Float
+
+        /** How much of its light is taken away. */
+        val dim: Float
+
+        /** Something else lies over all of it, such as the end page: then nothing flies. */
+        val covered: Boolean
+
+        /** What it shows at this moment, or null when that cannot be had. */
+        fun picture(): ImageBitmap?
+    }
+
+    var view: View? = null
 
     private var picture by mutableStateOf<Picture?>(null)
     internal var shown by mutableStateOf(false)
@@ -106,12 +128,6 @@ class FilmFlight(inFilm: Boolean = false) {
 
     var playerLetsThrough by mutableStateOf(false)
 
-    /** Gives what is on screen of the film at this moment, or null. */
-    var lastPicture: (() -> ImageBitmap?)? = null
-
-    /** Where the film is, in pixels of the whole screen. Null: worked out from the shape of the picture. */
-    var place: Rect? = null
-
     /** From 0 to 1 the film takes the place of the picture in the air. Always 1 when nothing flies. */
     val filmThere: Float get() = if (picture == null) 1f else cover.value
 
@@ -119,6 +135,15 @@ class FilmFlight(inFilm: Boolean = false) {
     fun filmShown() {
         shown = true
     }
+
+    val controlsSeen: Float get() = if (picture == null) 1f else controls.value
+    val subtitleSeen: Float get() = if (picture == null) 1f else subtitle.value
+
+    /** The player is open, and nothing of it can be seen yet. */
+    val playerUnseen: Boolean get() = screen != null && (player == 0f || picture != null && controls.value == 0f)
+
+    /** The film that flies, or null. */
+    internal val flyingId: Long? get() = picture?.videoId
 
     /** How much of the player is to be seen. */
     internal val player: Float get() = if (picture != null && playerLetsThrough) seen.value else cover.value
@@ -147,7 +172,6 @@ class FilmFlight(inFilm: Boolean = false) {
         if (now == null || now.videoId != videoId) {
             picture = null
             shown = false
-            place = null
             // When a film is still on its way home, what is left of that goes on from where it is.
             for (part in listOf(film, title, shade, frame)) part.amount.snapTo(0f)
             seen.snapTo(1f)
@@ -185,13 +209,14 @@ class FilmFlight(inFilm: Boolean = false) {
         val now = picture
         val turnsRound = now != null && back && now.videoId == videoId
         when {
-            turnsRound -> if (cover.value > 0f) {
-                lastPicture?.invoke()?.let { picture = Picture(now!!.spot, videoId, now.from, now.screen, BitmapPainter(it)) }
+            turnsRound -> {
+                val last = if (cover.value > 0f) view?.takeIf { it.videoId == videoId }?.picture() else null
+                picture = Picture(now!!.spot, videoId, now.from, now.screen, last?.let(::BitmapPainter) ?: now.painter, endOf(videoId))
             }
             // Half-way into a film, and then another film or page came in between.
             now != null -> return fadeAway()
             cover.value == 1f -> {
-                picture = if (back && !reduced) pictureOf(videoId, bounds, lastPicture?.invoke()) else null
+                picture = if (back && !reduced && view?.covered != true) pictureOf(videoId, bounds, view?.takeIf { it.videoId == videoId }) else null
                 set(if (picture != null) 1f else 0f)
                 seen.snapTo(1f)
             }
@@ -237,11 +262,14 @@ class FilmFlight(inFilm: Boolean = false) {
 
     private suspend fun set(value: Float) = parts.forEach { it.amount.snapTo(value) }
 
-    private fun pictureOf(videoId: Long, bounds: FilmBounds, now: ImageBitmap?): Picture? {
+    private fun endOf(videoId: Long) = view?.takeIf { it.videoId == videoId }?.let { End(it.place, it.corner, it.dim) }
+
+    private fun pictureOf(videoId: Long, bounds: FilmBounds, now: View?): Picture? {
         val screen = screen?.takeIf { it.isAttached } ?: return null
         val spot = bounds.of(videoId, screen) ?: return null
         val from = spot.rect(screen) ?: return null
-        return Picture(spot, videoId, from, screen.size.toSize(), now?.let(::BitmapPainter) ?: spot.picture ?: return null)
+        val painter = now?.picture()?.let(::BitmapPainter) ?: spot.picture ?: return null
+        return Picture(spot, videoId, from, screen.size.toSize(), painter, if (now != null) endOf(videoId) else null)
     }
 
     internal fun DrawScope.drawPicture(fit: PictureFit) {
@@ -249,8 +277,9 @@ class FilmFlight(inFilm: Boolean = false) {
         val t = film.value
         if (t <= LANDED) return
         val natural = now.painter.intrinsicSize.takeIf { it.isSpecified && it.width > 0 && it.height > 0 } ?: size
-        val rect = rectOf(now, size, place ?: landing(natural.width / natural.height, fit))
-        val corner = now.spot.radius.toPx() * (1 - t)
+        val end = now.end ?: endOf(now.videoId)
+        val rect = rectOf(now, size, end?.place ?: landing(natural.width / natural.height, fit))
+        val corner = lerp(now.spot.radius.toPx(), end?.corner ?: 0f, t)
         val aside = now.spot.aside.toPx() * (1 - t)
         clipPath(Path().apply { addRoundRect(RoundRect(rect, CornerRadius(corner))) }) {
             drawRect(Color.Black, rect.topLeft, rect.size)
@@ -259,6 +288,8 @@ class FilmFlight(inFilm: Boolean = false) {
             translate(rect.left + (rect.width - drawn.width) / 2 + aside, rect.top + (rect.height - drawn.height) / 2) {
                 with(now.painter) { draw(drawn) }
             }
+            // The film may be dark, because it is paused or because it is night. The card never is.
+            if (end != null && end.dim > 0f) drawRect(Color.Black, rect.topLeft, rect.size, alpha = end.dim * t)
             if (aside != 0f) {
                 // The soft edge it has there closes up as the picture fills its place.
                 val edge = rect.width * .3f * (1 - t)

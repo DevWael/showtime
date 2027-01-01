@@ -45,9 +45,11 @@ class Dial {
             }
         }
 
-    fun keys(ui: PlayerUi, ended: Boolean) = Modifier
+    /** [unseen]: nothing of the player can be seen yet, so a key does nothing. */
+    fun keys(ui: PlayerUi, ended: Boolean, unseen: Boolean) = Modifier
         .onPreviewKeyEvent { event ->
             if (event.key !in STEERING) return@onPreviewKeyEvent false
+            if (unseen) return@onPreviewKeyEvent true
             if (event.key == spent) {
                 if (event.type == KeyEventType.KeyUp) spent = null
                 return@onPreviewKeyEvent true

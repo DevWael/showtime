@@ -16,14 +16,17 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,15 +43,46 @@ import app.showtime.core.ui.Showtime
 /** Draws the film itself. Tests put a picture here. */
 typealias FilmSurface = @Composable (player: Player?, colours: PictureColours, modifier: Modifier) -> Unit
 
+/** The view the film is drawn on, to take a picture of it as it closes. */
+class FilmShot {
+    internal var view: TextureView? = null
+    internal var vivid = false
+
+    /** The film that has been on it. A view that never showed this one has nothing to give. */
+    var of: Long? = null
+
+    /** How much light is taken from the film at this moment. */
+    internal var dark: () -> Float = { 0f }
+
+    fun take(film: Long?): ImageBitmap? {
+        val from = view?.takeIf { film != null && film == of && it.isAvailable && it.width > 0 && it.height > 0 } ?: return null
+        // More than this is not worth the wait on a slow unit.
+        val by = minOf(1f, 1280f / from.width)
+        val shot = runCatching { from.getBitmap((from.width * by).toInt(), (from.height * by).toInt().coerceAtLeast(1)) }.getOrNull() ?: return null
+        if (!vivid) return shot.asImageBitmap()
+        // The colours are the view's own and not in its picture.
+        val coloured = Bitmap.createBitmap(shot.width, shot.height, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(coloured).drawBitmap(shot, 0f, 0f, VIVID)
+        return coloured.asImageBitmap()
+    }
+}
+
+val LocalFilmShot = staticCompositionLocalOf { FilmShot() }
+
 /**
  * The film on a view that can shrink, get round corners and change its colours together with everything else on screen,
  * which the faster SurfaceView cannot.
  */
 val RealFilmSurface: FilmSurface = { player, colours, modifier ->
+    val shot = LocalFilmShot.current
+    SideEffect { shot.vivid = colours == PictureColours.VIVID }
     AndroidView(
-        factory = { TextureView(it) },
+        factory = { context -> TextureView(context).also { shot.view = it } },
         modifier,
-        onRelease = { it.tag = null },
+        onRelease = {
+            it.tag = null
+            if (shot.view === it) shot.view = null
+        },
         update = { view ->
             val before = view.tag as? Player
             if (before !== player) {
@@ -104,6 +138,8 @@ fun FilmPicture(
     previewing: Boolean,
     /** The film of the preview. */
     film: Any?,
+    /** Something else has been in its place until now, so it need not come out of the black. */
+    atOnce: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
     val dark by animateFloatAsState(
@@ -115,7 +151,17 @@ fun FilmPicture(
         },
         label = "dim",
     )
-    val black by animateFloatAsState(if (visible) 0f else 1f, Motion.NextFilm.into.copy(after = 0).spec(), label = "film comes")
+    val shade = LocalFilmShot.current
+    SideEffect { shade.dark = { dark } }
+    val black by animateFloatAsState(
+        if (visible) 0f else 1f,
+        when {
+            atOnce -> Motion.NextFilm.into.copy(ms = 0, after = 0)
+            visible -> Motion.NextFilm.into.copy(after = 0)
+            else -> Motion.NextFilm.out
+        }.spec(),
+        label = "film comes",
+    )
     // The last picture stays a moment longer, until the film itself has got there.
     val over by animateFloatAsState(
         if (previewing) 1f else 0f,

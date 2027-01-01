@@ -3,6 +3,7 @@ package app.showtime.player.screen
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,17 +14,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,10 +47,12 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
 import app.showtime.core.nav.LocalAppGraph
+import app.showtime.core.ui.FilmFlight
 import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.Motion
@@ -95,6 +106,12 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     LaunchedEffect(film.video?.id) { ui.newFilm() }
     val flight = LocalFilmFlight.current
     LaunchedEffect(flight.waits, film.visible || ended) { if (flight.waits && (film.visible || ended)) flight.filmShown() }
+    SideEffect { flight.playerLetsThrough = true }
+    val unseen by remember(flight) { derivedStateOf { flight.playerUnseen } }
+    LaunchedEffect(unseen) { ui.seen(!unseen) }
+    val flies by remember(flight) { derivedStateOf { flight.filmThere < 1f } }
+    val shot = remember { FilmShot() }
+    SideEffect { if (film.visible) shot.of = film.video?.id }
     BackHandler(ui.panel != null) { ui.back() }
 
     val dial = remember { Dial() }
@@ -103,7 +120,7 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .then(dial.keys(ui, ended))
+            .then(dial.keys(ui, ended, unseen))
             .then(if (film.playing && film.ending == null) Modifier.keepScreenOn() else Modifier)
             .pointerInput(ui) {
                 awaitEachGesture {
@@ -125,10 +142,11 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
         val beside = animateFloatAsState(
             if (panel != null) 1f else 0f,
             when {
-                reduced -> Motion.Reduced.panel.copy(after = Motion.Reduced.panel.ms)
-                panel != null -> Motion.PanelOpens.film
-                else -> Motion.PanelCloses.film
-            }.spec(),
+                // At once, in between: what was there has gone, and what comes is not there yet.
+                reduced -> snap(Motion.Reduced.panel.ms)
+                panel != null -> Motion.PanelOpens.film.spec()
+                else -> Motion.PanelCloses.film.spec()
+            },
             label = "film",
         )
         val (big, little) = rememberFrames(film)
@@ -136,30 +154,47 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
         if (drag != null) LaunchedEffect(drag.atMs / BIG_STEP_MS) { big.want(listOf(drag.atMs / BIG_STEP_MS * BIG_STEP_MS)) }
         LaunchedEffect(drag == null) { if (drag == null) big.stop() }
 
+        val ending = film.ending
+        val over = animateFloatAsState(if (ended) 1f else 0f, (if (ended) Motion.NextFilm.into else Motion.NextFilm.out).spec(), label = "ended")
+        FilmInFlight(flight, film, shot, LocalDensity.current.density, { full.outer }, { small.outer }, { beside.value }) { over.value > 0f }
+
         // Under the end page everything is only a picture.
-        Box(Modifier.fillMaxSize().then(if (ended) Modifier.clearAndSetSemantics {} else Modifier)) {
-            Stage { beside.value }
-            FilmPicture(
-                surface, player, settings.colours, film.visible, full, small, { beside.value },
-                dim = Dimming.of(
-                    // While searching for the right moment the picture has to be clear.
-                    paused = !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
-                    night = !Showtime.colors.isDay, settings.dimAtNight,
-                ),
-                preview = drag?.let { big[it.atMs / BIG_STEP_MS * BIG_STEP_MS] },
-                previewing = drag != null,
-                film = film.video?.id,
-            )
+        Box(
+            Modifier.fillMaxSize().focusProperties { canFocus = !unseen }.then(if (ended) Modifier.clearAndSetSemantics {} else Modifier),
+        ) {
+            // While the picture of its card is in the air, that is the film.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = maxOf(flight.filmThere, DRAWN) }) {
+                Stage { beside.value }
+                CompositionLocalProvider(LocalFilmShot provides shot) {
+                    FilmPicture(
+                        surface, player, settings.colours, film.visible, full, small, { beside.value },
+                        dim = Dimming.of(
+                            // While searching for the right moment the picture has to be clear.
+                            paused = !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
+                            night = !Showtime.colors.isDay, settings.dimAtNight,
+                        ),
+                        preview = drag?.let { big[it.atMs / BIG_STEP_MS * BIG_STEP_MS] },
+                        previewing = drag != null,
+                        film = film.video?.id,
+                        atOnce = flies,
+                    )
+                }
+            }
             if (!ended) FilmTaps(ui, film, Modifier.zIndex(Layer.FILM_TAPS))
 
             // Words on the film keep their place when the controls come and go.
             val isBeside = panel != null
             val seen = if (isBeside) small else full
             val bottom = if (isBeside) small.outer.bottom - 18f else minOf(full.outer.bottom, height - FilmPlaces.BAR) - 28f
-            Box(Modifier.fillMaxSize().zIndex(Layer.NOTES)) {
+            Box(Modifier.fillMaxSize().zIndex(Layer.NOTES).graphicsLayer { alpha = flight.subtitleSeen }) {
                 val size = (if (isBeside) 32f else if (compact) 36f else 40f) * settings.subtitleSize.scale
                 if (!(drag != null && !isBeside)) {
-                    Lines(lines, maxOf(size, 24f), settings.subtitleBackground, seen.picture, seen.outer, bottom)
+                    val there = Modifier.withTheFilm(
+                        isBeside, { beside.value }, lines.any { it.bitmap != null }, full, small, width, height,
+                        fullSize = maxOf((if (compact) 36f else 40f) * settings.subtitleSize.scale, 24f), smallSize = maxOf(32f * settings.subtitleSize.scale, 24f),
+                        fullBottom = minOf(full.outer.bottom, height - FilmPlaces.BAR) - 28f, smallBottom = small.outer.bottom - 18f,
+                    )
+                    Lines(lines, maxOf(size, 24f), settings.subtitleBackground, seen.picture, seen.outer, bottom, there)
                 }
                 SkipNote(ui, seen.outer, isBeside)
                 DragNotes(ui, seen.outer, bottom, isBeside)
@@ -171,20 +206,67 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
             PanelSide(ui, film, position, FilmPlaces.fitMatters(width, height, film.shape), dial.beside)
         }
 
-        val ending = film.ending
-        val over by animateFloatAsState(if (ended) 1f else 0f, (if (ended) Motion.NextFilm.into else Motion.NextFilm.out).spec(), label = "ended")
         var lastEnding by remember { mutableStateOf(ending) }
         if (ending != null) lastEnding = ending
         val shownEnding = lastEnding
-        if (shownEnding != null && (ended || over > 0f)) {
+        if (shownEnding != null && (ended || over.value > 0f)) {
             // What no button takes ends here, and does not reach the film below.
             val takes = if (ended) Modifier.pointerInput(Unit) { swallow() } else Modifier
-            EndedPage(shownEnding, dial.end, control::playNext, control::stopHere, takes.graphicsLayer { alpha = over })
+            EndedPage(shownEnding, dial.end, control::playNext, control::stopHere, takes.focusProperties { canFocus = !unseen }.graphicsLayer { alpha = over.value })
         }
     }
 }
 
 private const val BIG_STEP_MS = 1_000L
+
+/** Too little to see. A view that is not drawn at all never gets a film to show. */
+private const val DRAWN = 0.005f
+
+/** Tells the flight where the film is, so that its picture sets off from there. */
+@Composable
+private fun FilmInFlight(
+    flight: FilmFlight, film: FilmState, shot: FilmShot, density: Float,
+    full: () -> Rect, small: () -> Rect, beside: () -> Float, covered: () -> Boolean,
+) {
+    val id by rememberUpdatedState(film.video?.id)
+    val from by rememberUpdatedState(full())
+    val to by rememberUpdatedState(small())
+    DisposableEffect(flight, shot, density) {
+        val view = object : FilmFlight.View {
+            override val videoId get() = id
+            override val place get() = lerp(from, to, beside()).let { Rect(it.topLeft * density, it.size * density) }
+            override val corner get() = 24f * beside() * density
+            override val dim get() = shot.dark()
+            override val covered get() = covered()
+            override fun picture() = shot.take(id)
+        }
+        flight.view = view
+        onDispose { if (flight.view === view) flight.view = null }
+    }
+}
+
+/**
+ * The words on the film go with it while it shrinks beside a panel and grows back. They are laid out once, for where the
+ * film is going, and only moved and scaled. Subtitles that are [pictures] belong to a place in the film's own picture.
+ */
+private fun Modifier.withTheFilm(
+    isBeside: Boolean, beside: () -> Float, pictures: Boolean, full: FilmLayout, small: FilmLayout, width: Float, height: Float,
+    fullSize: Float, smallSize: Float, fullBottom: Float, smallBottom: Float,
+) = graphicsLayer {
+    val t = beside()
+    if (t == if (isBeside) 1f else 0f) return@graphicsLayer
+    val large = if (pictures) full.picture.width else fullSize
+    val little = if (pictures) small.picture.width else smallSize
+    val x = if (pictures) full.picture.center.x to small.picture.center.x else full.outer.center.x to small.outer.center.x
+    val y = if (pictures) full.picture.bottom to small.picture.bottom else fullBottom to smallBottom
+    fun <T> Pair<T, T>.there() = if (isBeside) second else first
+    val scale = lerp(large, little, t) / (large to little).there()
+    scaleX = scale
+    scaleY = scale
+    transformOrigin = TransformOrigin(x.there() / width, y.there() / height)
+    translationX = (lerp(x.first, x.second, t) - x.there()) * density
+    translationY = (lerp(y.first, y.second, t) - y.there()) * density
+}
 
 @Composable
 private fun rememberFrames(film: FilmState): Pair<Frames, Frames> {
@@ -264,9 +346,13 @@ private fun androidx.compose.foundation.layout.BoxScope.Controls(
 ) {
     val reduced = LocalReducedMotion.current
     val on = ui.panel == null && ui.bars.shown && !ui.volumeShown && film.ending == null
-    val fromPanel = ui.before != null
+    val fromPanel = ui.fromPanel
+    val flight = LocalFilmFlight.current
     fun move(comes: Move): Move = when {
-        reduced -> if (ui.panel != null || fromPanel) Motion.Reduced.panel else Motion.Reduced.controls
+        reduced && ui.panel != null -> Motion.Reduced.panel
+        // Once the film has its new size.
+        reduced && fromPanel -> Motion.Reduced.panel.copy(after = Motion.Reduced.panel.ms)
+        reduced -> Motion.Reduced.controls
         on -> comes
         ui.panel != null -> Motion.PanelOpens.bars
         else -> Motion.Controls.hide
@@ -276,10 +362,13 @@ private fun androidx.compose.foundation.layout.BoxScope.Controls(
     val face = if (overFilm) Showtime.colors.bg.copy(alpha = 0.97f) else Showtime.colors.bg
     val layer = if (on) Layer.CONTROLS else Layer.LEAVING
     // What is on its way out is not read out either.
-    val quiet = if (on) Modifier else Modifier.clearAndSetSemantics {}
+    val quiet = if (on) Modifier else Modifier.gone()
+    val noteSeen by remember { derivedStateOf { top.value > 0f } }
 
+    // With the film out of its card, and off again as it goes back.
     fun Modifier.slides(amount: () -> Float, by: Int) = graphicsLayer {
-        if (reduced) alpha = amount() else translationY = (1 - amount()) * by * density
+        if (reduced) alpha = amount()
+        translationY = (1 - minOf(if (reduced) 1f else amount(), flight.controlsSeen)) * by * density
     }
     if (top.value > 0f || on) {
         Box(
@@ -292,10 +381,10 @@ private fun androidx.compose.foundation.layout.BoxScope.Controls(
                 else -> TopBar(ui, film, position)
             }
         }
-        if (isSilent() && ui.seek.drag == null && ui.seek.jump == null) {
+        if (noteSeen && isSilent() && ui.seek.drag == null && ui.seek.jump == null) {
             SoundIsOff(
                 ui,
-                Modifier.zIndex(layer).then(quiet).align(Alignment.TopCenter).padding(top = (FilmPlaces.BAR + 24).dp).graphicsLayer { alpha = top.value },
+                Modifier.zIndex(layer).then(quiet).align(Alignment.TopCenter).padding(top = (FilmPlaces.BAR + 24).dp).graphicsLayer { alpha = minOf(top.value, flight.controlsSeen) },
             )
         }
     }
@@ -306,6 +395,9 @@ private fun androidx.compose.foundation.layout.BoxScope.Controls(
         ) { BottomBar(ui, film, position, play) }
     }
 }
+
+/** On its way out: not read out, and not for a dial. */
+private fun Modifier.gone() = clearAndSetSemantics {}.focusProperties { canFocus = false }
 
 /** Missing a button by a little must not hide the controls or start the film. */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallow() = awaitEachGesture {
@@ -323,7 +415,13 @@ private fun androidx.compose.foundation.layout.BoxScope.PanelSide(
 ) {
     val reduced = LocalReducedMotion.current
     val open = ui.panel != null
-    fun of(opens: Move, closes: Move) = (if (reduced) Motion.Reduced.panel else if (open) opens else closes)
+    fun of(opens: Move, closes: Move) = when {
+        // Once the film has its new size.
+        reduced && open -> Motion.Reduced.panel.copy(after = Motion.Reduced.panel.ms)
+        reduced -> Motion.Reduced.panel
+        open -> opens
+        else -> closes
+    }
     val target = if (open) 1f else 0f
     val side = animateFloatAsState(target, of(Motion.PanelOpens.panel, Motion.PanelCloses.panel).spec(), label = "panel")
     val rise = animateFloatAsState(target, of(Motion.PanelOpens.buttonsRise, Motion.PanelCloses.buttons).spec(), label = "buttons rise")
@@ -333,11 +431,14 @@ private fun androidx.compose.foundation.layout.BoxScope.PanelSide(
     if (!open && side.value == 0f && fade.value == 0f) return
 
     val pictures = rememberChapterPictures(film)
-    val layer = Modifier.zIndex(if (open) Layer.CONTROLS else Layer.LEAVING).then(if (open) Modifier else Modifier.clearAndSetSemantics {})
+    fun layer(there: Boolean) = Modifier.zIndex(if (open && there) Layer.CONTROLS else Layer.LEAVING).then(if (open) Modifier else Modifier.gone())
+    // Until they can be seen a tap there is one on the film.
+    val buttonsSeen by remember { derivedStateOf { fade.value > 0f } }
+    val panelSeen by remember { derivedStateOf { side.value > 0f } }
     val turned = LocalLayoutDirection.current == LayoutDirection.Rtl
     BesidePanel(
         ui, film, position, shown, play, { name.value },
-        layer.graphicsLayer {
+        layer(buttonsSeen).graphicsLayer {
             alpha = fade.value
             translationY = if (reduced) 0f else (1 - rise.value) * Motion.LEFT_BUTTONS_DISTANCE * density
         },
@@ -345,7 +446,7 @@ private fun androidx.compose.foundation.layout.BoxScope.PanelSide(
     key(film.video?.id) {
         PanelBeside(
             ui, film, position, shown, pictures, fitMatters,
-            layer.align(Alignment.CenterEnd)
+            layer(panelSeen).align(Alignment.CenterEnd)
                 .graphicsLayer {
                     if (reduced) alpha = side.value else translationX = (1 - side.value) * size.width * if (turned) -1 else 1
                 }
