@@ -104,6 +104,6 @@ class FilmScreens : ScreenTest() {
 - `graph` is a `FakeAppGraph`: everything in memory, filled with the films of the design (`Samples`). `sample("t-sintel")` gives a picture from `design/img`. None of that is in the APK.
 - A part drawn without a page has no background. Give it one in the test.
 
-Tests run on Android 16 in Robolectric, `StartTest` also on 10 and 13.
+Tests run on Android 16 in Robolectric, `StartTest`, `PathsTest` and most of `library` also on 10 and 13. A test of the real activity needs `FreshCompose` as its first rule. To look at a move, `MovesTest` and `FilmFlightTest` stop the clock half-way.
 
 Keep your tests in your own files: `screens/<Something>Screens.kt`, and a folder `app/showtime/<folder>` for logic. `testing/Fakes.kt` and `Samples.kt` are shared: add to them, and do not change the films that are there, because other screens are compared with them.
