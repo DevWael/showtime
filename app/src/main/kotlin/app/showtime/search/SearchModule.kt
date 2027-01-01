@@ -22,6 +22,9 @@ class SearchModule(private val graph: AppGraph) : FeatureModule {
     }
     val spokenLines: SpokenLineIndex get() = indexer
 
+    /** Before the first film, so that the app starts undisturbed. Tests do not wait. */
+    internal var restMs = 2_000L
+
     private val inFront = MutableStateFlow(false)
 
     override fun onAppStart() {
@@ -29,7 +32,7 @@ class SearchModule(private val graph: AppGraph) : FeatureModule {
         val allowed = combine(inFront, graph.player.state, graph.library.scan) { front, film, scan ->
             front && !film.playing && scan !is ScanState.Reading
         }
-        graph.scope.launch(Dispatchers.Default) { indexer.keepUp(allowed) }
+        graph.scope.launch(Dispatchers.Default) { indexer.keepUp(allowed, restMs) }
     }
 
     override fun onForeground() {

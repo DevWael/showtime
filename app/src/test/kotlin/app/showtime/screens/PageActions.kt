@@ -2,6 +2,7 @@ package app.showtime.screens
 
 import android.Manifest
 import android.app.Application
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -22,6 +23,16 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
+import app.showtime.core.ui.Motion
+import app.showtime.core.ui.guardTaps
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DayNight
 import app.showtime.core.model.DriverSide
@@ -53,9 +64,11 @@ import app.showtime.testing.FakeVoiceInput
 import app.showtime.testing.FakeVolumeControl
 import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -64,12 +77,18 @@ abstract class PageActions : ScreenTest() {
     protected val here get() = graph.navigator.stack.value.last().destination
     protected val settings get() = graph.settings.settings.value
 
+    /** Every tap comes long after the one before, unless a test says otherwise. */
+    @Before fun slowTaps() {
+        var now = 0L
+        graph.tapClock = { now += 1_000; now }
+    }
+
     protected fun show(still: Boolean = false, content: @Composable () -> Unit) = compose.setContent {
         CompositionLocalProvider(
             LocalDensity provides Density(1f, 1f), LocalAppGraph provides graph, LocalFilmBounds provides graph.filmBounds,
         ) {
             ShowtimeTheme(day = false, rightHand = false, reducedMotion = still) {
-                Box(Modifier.size(1280.dp, 720.dp)) { DesignCanvas(content = content) }
+                Box(Modifier.size(1280.dp, 720.dp).testTag("all")) { DesignCanvas(Modifier.guardTaps(graph.tapGuard), content = content) }
             }
         }
     }
@@ -82,6 +101,18 @@ abstract class PageActions : ScreenTest() {
     protected fun tapOn(description: String) {
         compose.onNodeWithContentDescription(description).performClick()
         compose.waitForIdle()
+    }
+
+    /** Taps the same spot [times] times, [apart] milliseconds after each other, as a finger does. */
+    protected fun tapFast(description: String, times: Int = 2, apart: Long = 150) {
+        var now = 1_000_000L
+        graph.tapClock = { now }
+        val spot = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot.center
+        repeat(times) {
+            compose.onNodeWithTag("all").performTouchInput { click(spot) }
+            compose.waitForIdle()
+            now += apart
+        }
     }
 
     protected fun sees(text: String) =
@@ -192,6 +223,40 @@ class SettingsActions : PageActions() {
         compose.onAllNodesWithText("Eject", useUnmergedTree = true).assertCountEquals(0)
     }
 
+    /** Opened the unit's page, came back without having done anything. */
+    @Test fun backFromTheUnitsPage() {
+        graph.ejector = FakeEjector(canUnmount = false)
+        page(SettingsPage.STORAGE)
+        tapOn("Eject the USB drive")
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
+        pull()
+        compose.onAllNodesWithText("No longer in use.").assertCountEquals(0)
+        gone("USB drive")
+    }
+
+    /** It went while that page was open. Let go of, or pulled out: we cannot know. */
+    @Test fun goneWhileInTheUnitsPage() {
+        graph.ejector = FakeEjector(canUnmount = false)
+        page(SettingsPage.STORAGE)
+        tapOn("Eject the USB drive")
+        pull()
+        compose.onNodeWithText("No longer in use.").assertIsDisplayed()
+        compose.onAllNodesWithText("Safe to take out.", substring = true).assertCountEquals(0)
+    }
+
+    private fun pull() {
+        graph.library.volumes.value = graph.library.volumes.value.map { if (it.id == Samples.usb.id) it.copy(mounted = false) else it }
+        compose.waitForIdle()
+    }
+
+    @Test fun twoTapsOnEjectAreOne() {
+        page(SettingsPage.STORAGE)
+        tapFast("Eject the USB drive", times = 3)
+        assertEquals(listOf(Samples.usb.id), graph.ejector.unmounted)
+    }
+
     @Test fun openingTheUnitsPageIsNotSafeYet() {
         graph.ejector = FakeEjector(canUnmount = false)
         page(SettingsPage.STORAGE)
@@ -238,6 +303,112 @@ class QueueActions : PageActions() {
             compose.mainClock.advanceTimeBy(500)
         }
         assertEquals(listOf("Spring", "Coffee Run", "Sintel"), waiting)
+    }
+
+    @Test fun aDoubleTapTakesOffOne() {
+        openPanel()
+        tapFast("Take Spring off the list")
+        assertEquals("the second did not meet Undo", listOf("Coffee Run", "Sintel"), waiting)
+    }
+
+    @Test fun aDoubleTapOnUndoTakesNothingOffAgain() {
+        openPanel()
+        tapOn("Take Spring off the list")
+        tapFast("Put Spring back")
+        assertEquals(listOf("Spring", "Coffee Run", "Sintel"), waiting)
+    }
+
+    @Test fun aDoubleTapMovesOnce() {
+        openPanel()
+        tapFast("Move Spring down")
+        assertEquals("the second did not move it back", listOf("Coffee Run", "Spring", "Sintel"), waiting)
+    }
+
+    /** Two taps on purpose, slower than a double tap, are two. */
+    @Test fun twoTapsOnPurpose() {
+        openPanel()
+        tapFast("Take Spring off the list", apart = 400)
+        assertEquals("taken off and put back", listOf("Spring", "Coffee Run", "Sintel"), waiting)
+        tapFast("Move Spring down", apart = 400)
+        assertEquals("the one that came there was moved", listOf("Spring", "Coffee Run", "Sintel"), waiting)
+    }
+
+    /** It would carry on where it is, and its place in the list would be gone for nothing. */
+    @Test fun theFilmThatIsPlayingStartsAgain() {
+        for (time in 1..2) {
+            graph.queue.entries.value = listOf(QueueEntry(1, Samples.spring))
+            if (time == 1) {
+                graph.navigator.go(Destination.Player(Samples.spring.id))
+                show { graph.modules.queue.UpNextPanel(Modifier) }
+            }
+            compose.waitForIdle()
+            val visit = graph.navigator.stack.value.last().id
+            tapOn("Play Spring")
+            assertEquals(Destination.Player(Samples.spring.id, 0), here)
+            assertTrue("news for the player, also the second time", graph.navigator.stack.value.last().id != visit)
+            assertEquals(2, graph.navigator.stack.value.size)
+            assertEquals(emptyList<String>(), waiting)
+        }
+    }
+
+    @Test fun anotherFilmCarriesOn() {
+        graph.navigator.go(Destination.Player(Samples.cosmos.id))
+        openPanel()
+        tapOn("Play Sintel")
+        assertEquals(Destination.Player(Samples.sintel.id), here)
+    }
+
+    private fun top(title: String) =
+        compose.onNodeWithContentDescription("Play $title").fetchSemanticsNode().boundsInRoot.top
+
+    /** Undo runs out: the strip fades for 120 ms, and then the others close up in 220. */
+    @Test fun firstItFadesAndThenTheOthersCloseUp() {
+        openPanel()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Take Spring off the list").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        val before = top("Coffee Run")
+        while (compose.onAllNodesWithContentDescription("Put Spring back").fetchSemanticsNodes().isNotEmpty()) {
+            assertEquals("it stays as long as Undo does", before, top("Coffee Run"))
+            compose.mainClock.advanceTimeByFrame()
+        }
+        val fade = Motion.RowRemoved.fade.ms.toLong()
+        compose.mainClock.advanceTimeBy(fade - 32)
+        assertEquals("nothing moves while it fades", before, top("Coffee Run"))
+        compose.mainClock.advanceTimeBy(Motion.RowRemoved.close.ms / 2L)
+        assertTrue("on its way", top("Coffee Run") < before)
+        compose.mainClock.advanceTimeBy(Motion.RowRemoved.close.ms + fade)
+        assertEquals("one row up", before - 92, top("Coffee Run"))
+    }
+
+    @Test fun withReducedMotionNothingGlides() {
+        openPanel(still = true)
+        compose.mainClock.autoAdvance = false
+        val first = top("Spring")
+        compose.onNodeWithContentDescription("Move Spring down").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(first + 92, top("Spring"))
+        assertEquals(first, top("Coffee Run"))
+    }
+
+    @Test fun withMotionItGlides() {
+        openPanel()
+        compose.mainClock.autoAdvance = false
+        val first = top("Spring")
+        compose.onNodeWithContentDescription("Move Spring down").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        assertTrue("between the two places", top("Spring") > first && top("Spring") < first + 92)
+    }
+
+    @Test fun theArrowsCountFilms() {
+        val films = listOf(Samples.spring, Samples.coffee, Samples.sintel, Samples.cosmos, Samples.grandad)
+        graph.queue = FakeQueue(films.mapIndexed { i, film -> QueueEntry(i + 1L, film) })
+        show { graph.modules.queue.Queue() }
+        compose.onNodeWithContentDescription("1 to 3 of 5").assertIsDisplayed()
+        tapOn("Take Spring off the list")
+        compose.onNodeWithContentDescription("1 to 2 of 4").assertIsDisplayed()
+        compose.onNodeWithText("4 films", substring = true).assertIsDisplayed()
     }
 
     @Test fun playAllStartsWithTheFirstThatIsIn() {
@@ -323,6 +494,47 @@ class SearchActions : PageActions() {
         gone("Clear list")
     }
 
+    /** Opening the microphone is not looking for what was half typed. */
+    @Test fun sayItDoesNotKeepWhatWasHalfTyped() {
+        page()
+        compose.onNodeWithContentDescription("Search titles and spoken lines").performTextInput("fra")
+        tap("Say it")
+        assertEquals(listOf("franck", "sintel", "lake at dusk"), graph.recentSearches.recent.value)
+        assertEquals("but they are there when one comes back", Destination.Search("fra"), graph.navigator.stack.value.let { it[it.size - 2].destination })
+    }
+
+    /** Ten films come in above while the viewer is on the second page. */
+    @Test fun moreLinesDoNotTurnThePage() {
+        fun lines(film: Long, count: Int) = List(count) { SpokenLine(film, it * 60_000L, "dragon $film at $it") }
+        graph.spokenLines = FakeSpokenLines(lines(2, 9))
+        page("dragon")
+        sees("9 lines in your films")
+        tapOn("Page down")
+        sees("dragon 2 at 3")
+        graph.spokenLines.lines = lines(1, 6) + lines(2, 9)
+        graph.spokenLines.changes.value++
+        sees("15 lines in your films")
+        compose.onNodeWithText("dragon 2 at 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("10 to 12 of 15").assertIsDisplayed()
+        tapOn("Page up")
+        compose.onNodeWithText("dragon 2 at 0").assertIsDisplayed()
+    }
+
+    @Test fun aDoubleTapOnAWordFromBeforeOpensNothing() {
+        page()
+        var now = 1_000_000L
+        graph.tapClock = { now }
+        val spot = compose.onNodeWithText("franck").fetchSemanticsNode().boundsInRoot.center
+        graph.spokenLines.lines = List(5) { SpokenLine(1, it * 60_000L, "Franck") }
+        repeat(2) {
+            compose.onNodeWithTag("all").performTouchInput { click(spot) }
+            if (it == 0) sees("5 lines in your films")
+            now += 200
+        }
+        compose.waitForIdle()
+        assertEquals("the second did not meet a line", Destination.Home, here)
+    }
+
     @Test fun signsAreJustSigns() {
         page("100% \"_*")
         sees("Browse the library")
@@ -399,5 +611,54 @@ class VoiceActions : PageActions() {
         graph.voice.state.value = VoiceState.NothingHeard
         tap("Try again")
         assertEquals(VoiceState.Listening(), graph.voice.state.value)
+    }
+
+    /** The microphone is open only while this screen is in front. */
+    @Test fun itClosesWhenAnotherAppComes() {
+        allow()
+        page()
+        compose.waitForIdle()
+        assertEquals(VoiceState.Listening(), graph.voice.state.value)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertEquals(VoiceState.Idle, graph.voice.state.value)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals("and opens again", VoiceState.Listening(), graph.voice.state.value)
+    }
+
+    @Test fun itClosesWhenThePageGoes() {
+        allow()
+        var open by mutableStateOf(true)
+        show { if (open) graph.modules.voice.Listening() }
+        compose.waitForIdle()
+        open = false
+        compose.waitForIdle()
+        assertEquals(VoiceState.Idle, graph.voice.state.value)
+    }
+
+    /** What was heard is shown for a moment. Cancel in that moment counts. */
+    @Test fun cancelAfterTheLastWord() {
+        allow()
+        graph.navigator.go(Destination.Search(""))
+        graph.navigator.go(Destination.Listening)
+        page()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        graph.voice.state.value = VoiceState.Heard("sintel")
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(Destination.Search(""), here)
+        assertEquals(listOf("franck", "sintel", "lake at dusk"), graph.recentSearches.recent.value)
+    }
+
+    @Test fun whatWasHeardIsKept() {
+        allow()
+        graph.navigator.go(Destination.Listening)
+        page()
+        graph.voice.state.value = VoiceState.Heard("dragon lands")
+        compose.waitUntil(5_000) { here == Destination.Search("dragon lands") }
+        assertEquals("dragon lands", graph.recentSearches.recent.value.first())
     }
 }

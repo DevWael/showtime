@@ -73,6 +73,7 @@ import app.showtime.core.ui.heading
 import app.showtime.core.ui.type
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Listening and NotHeard in the design, and what to do when the microphone is blocked. */
 @Composable
@@ -113,9 +114,15 @@ internal fun ListeningScreen(graph: AppGraph) {
         val heard = (state as? VoiceState.Heard)?.text ?: return@LaunchedEffect
         // Long enough to read what was understood.
         delay(HEARD_MS)
+        // Cancel may have been tapped since: this screen is then still fading, but no longer wanted.
+        if (graph.navigator.stack.value.last().destination != Destination.Listening) return@LaunchedEffect
+        graph.scope.launch { graph.recentSearches.add(heard) }
         graph.navigator.back()
         graph.navigator.go(Destination.Search(heard))
     }
+
+    // Other buttons come where Cancel was, and the other way round.
+    LaunchedEffect(refused, state::class) { graph.tapGuard.viewChanged() }
 
     Box(Modifier.fillMaxSize()) {
         DuskBackground()

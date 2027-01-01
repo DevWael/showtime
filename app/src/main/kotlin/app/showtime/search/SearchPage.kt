@@ -90,6 +90,7 @@ import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.ShowtimeType
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.clock
+import app.showtime.core.ui.driverSide
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.press
 import app.showtime.core.ui.rememberPoster
@@ -118,8 +119,6 @@ internal fun SearchPage(graph: AppGraph, d: Destination.Search) {
         val words = typed.trim()
         if (words.isNotEmpty()) graph.scope.launch { graph.recentSearches.add(words) }
     }
-    // Words that were spoken, or picked from the list, are whole words already.
-    LaunchedEffect(d.query) { if (d.query.isNotBlank()) graph.recentSearches.add(d.query) }
 
     fun open(film: Video) {
         remember()
@@ -150,6 +149,8 @@ internal fun SearchPage(graph: AppGraph, d: Destination.Search) {
             onDone = { remember(); focus.clearFocus() },
         )
         val shown = answer
+        // What stands under the finger changes: with the words, and when the lines of another film were read.
+        LaunchedEffect(shown, Query.of(typed) == null) { graph.tapGuard.viewChanged() }
         when {
             Query.of(typed) == null -> Start(graph, field::setTextAndPlaceCursorAtEnd, ::open, ::play)
             // The first answer is a moment away. An empty page is calmer than a flash of something else.
@@ -224,6 +225,7 @@ private fun Start(graph: AppGraph, onPick: (String) -> Unit, open: (Video) -> Un
     val above = if (compact) 18.dp else 30.dp
     val below = if (compact) 12.dp else 20.dp
     val recent by graph.recentSearches.recent.collectAsState(emptyList())
+    LaunchedEffect(recent) { graph.tapGuard.viewChanged() }
     if (recent.isNotEmpty()) {
         Section(stringResource(R.string.search_looked_for), above, below)
         AsManyAsFit(if (compact) 12.dp else 20.dp) {
@@ -332,7 +334,14 @@ private fun Found(graph: AppGraph, answer: Answer, open: (Video) -> Unit, play: 
     val size = if (both) 2 else 3
     // Another search starts at the top again.
     var index by rememberSaveable(answer.typed) { mutableIntStateOf(0) }
-    val page = Page(index, size, all.size)
+    // The first one on the page the viewer turned to. When more is found meanwhile, the page with that one stays open.
+    var first by remember(answer.typed) { mutableStateOf<Any?>(null) }
+    val page = Page(first?.let { key -> all.indexOfFirst { it.key == key } }?.takeIf { it >= 0 }?.div(size) ?: index, size, all.size)
+    LaunchedEffect(page.current) { index = page.current }
+    fun turn(to: Page) {
+        index = to.index
+        first = if (to.index == 0) null else all.getOrNull(to.index * size)?.key
+    }
     val row = if (compact) 128.dp else 148.dp
     val gap = if (compact) 12.dp else 16.dp
     val above = if (compact) 12.dp else 26.dp
@@ -372,7 +381,7 @@ private fun Found(graph: AppGraph, answer: Answer, open: (Video) -> Unit, play: 
     Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp)) {
         val top = if (both) above else 0.dp
         val height = if (both) (row + below + 40.dp) * 2 + above + 4.dp else row * 3 + gap * 2
-        PageColumn(page, { index = it.index }, Modifier.padding(top = top).height(height), buttonHeight = if (compact) 150.dp else 184.dp)
+        PageColumn(page, ::turn, Modifier.padding(top = top).height(height), buttonHeight = if (compact) 150.dp else 184.dp)
         Box(Modifier.weight(1f)) { rows() }
     }
 }
@@ -380,6 +389,14 @@ private fun Found(graph: AppGraph, answer: Answer, open: (Video) -> Unit, play: 
 @Composable
 private fun lineCount(answer: Answer) =
     if (answer.more) stringResource(R.string.search_many_lines) else pluralStringResource(R.plurals.search_lines, answer.lines.size, answer.lines.size)
+
+/** The same for the same hit in a later answer. */
+private val Any.key: Any
+    get() = when (this) {
+        is TitleHit -> video.id
+        is LineHit -> video.id to line.startMs
+        else -> this
+    }
 
 private val shape = RoundedCornerShape(32.dp)
 
@@ -435,7 +452,7 @@ private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Un
                     color = Showtime.colors.dim, maxLines = 1,
                 )
             }
-            Icon(R.drawable.ic_chevron, 52.dp, Modifier.padding(end = 24.dp), Showtime.colors.dim)
+            Icon(R.drawable.ic_chevron, 52.dp, Modifier.padding(end = 24.dp))
         }
         Box(Modifier.size(width, height).press(onPlay, 32.dp, words.play(film), brighten = false)) {
             val up = if (film.progress > 0f) 24.dp else 12.dp
@@ -467,7 +484,7 @@ private fun Marked(text: String, marks: List<IntRange>, style: TextStyle, maxLin
                 drawRect(found, Offset(box.left, r.getLineBaseline(line) + 7.dp.toPx()), Size(box.width, 4.dp.toPx()))
             }
         },
-        style = style.merge(TextStyle(color = app.showtime.core.ui.LocalInk.current, textAlign = TextAlign.Left)),
+        style = style.merge(TextStyle(color = app.showtime.core.ui.LocalInk.current, textAlign = driverSide)),
         onTextLayout = { laid = it },
         overflow = TextOverflow.Ellipsis,
         maxLines = maxLines,
