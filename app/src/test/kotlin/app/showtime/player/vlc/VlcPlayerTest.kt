@@ -4,6 +4,7 @@ package app.showtime.player.vlc
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.media.AudioManager
 import android.net.Uri
@@ -21,6 +22,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
+import app.showtime.R
 import app.showtime.player.chapters.chaptersIn
 import app.showtime.player.subtitles.CueStore
 import app.showtime.player.subtitles.soundTracks
@@ -862,6 +864,50 @@ class VlcPlayerTest {
         player.release()
         assertNotSame(used, view.surfaceTexture)
         assertNull(view.surfaceTextureListener)
+    }
+
+    /** Hands out what it shows: nothing once it has a texture nobody drew on. */
+    private inner class Shown : TextureView(context) {
+        val drawnOn = SurfaceTexture(false)
+        var closedBefore = -1
+        init {
+            setSurfaceTexture(drawnOn)
+            layout(0, 0, 1920, 1080)
+        }
+        override fun isAvailable() = true
+        override fun getBitmap(width: Int, height: Int): Bitmap {
+            closedBefore = film.closed
+            return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        fun kept() = getTag(R.id.film_last_picture) as Bitmap?
+    }
+
+    @Test
+    fun `its last picture is kept before VLC closes`() {
+        val view = Shown()
+        player.setVideoTextureView(view)
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        player.playWhenReady = true
+        player.prepare()
+        run()
+        film.begins()
+        run(500)
+        view.surfaceTextureListener!!.onSurfaceTextureUpdated(view.surfaceTexture!!)
+        player.release()
+        assertEquals("VLC empties the view as it closes", 0, view.closedBefore)
+        assertEquals(1280 to 720, view.kept()?.let { it.width to it.height })
+        assertNotSame("and is cut off at once", view.drawnOn, view.surfaceTexture)
+    }
+
+    @Test
+    fun `a view nothing was drawn on has no last picture`() {
+        val view = Shown()
+        player.setVideoTextureView(view)
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        player.prepare()
+        run()
+        player.release()
+        assertNull(view.kept())
     }
 
     @Test

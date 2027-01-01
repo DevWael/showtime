@@ -186,6 +186,7 @@ class VlcPlayer(
 
     override fun handleRelease(): ListenableFuture<*> = done {
         over = true
+        screen?.keepPicture()
         closeFilm()
         readingTrack = null
         scope.cancel()
