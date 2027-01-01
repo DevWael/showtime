@@ -34,6 +34,9 @@ import app.showtime.core.model.Page
 import app.showtime.core.model.Video
 import app.showtime.core.nav.AppGraph
 import app.showtime.core.nav.Destination
+import app.showtime.core.nav.LocalAppGraph
+import app.showtime.core.nav.Navigator
+import app.showtime.core.ui.Counted
 import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.Motion
@@ -49,10 +52,30 @@ internal fun rememberQueueRows(graph: AppGraph): QueueRows {
 /** A film on a drive that is out cannot start: that leads to the page about plugging it in, and it stays in the list. */
 internal fun AppGraph.playFrom(rows: QueueRows, row: QueueRow) {
     if (row.video.available) {
-        rows.play(row.entryId) { navigator.go(Destination.Player(it.id)) }
+        rows.play(row.entryId, ::start)
     } else {
         navigator.go(Destination.Unplugged(row.video.id, row.video.positionMs))
     }
+}
+
+/**
+ * A film that is in the player already starts again from the beginning. To carry on from the place reached would change
+ * nothing, and its place in the list would be lost for that. [Navigator.replace] makes it a new visit every time.
+ */
+internal fun AppGraph.start(film: Video) {
+    val open = navigator.stack.value.last().destination as? Destination.Player
+    if (open != null && (open.videoId == film.id || player.state.value.videoId == film.id)) {
+        navigator.replace(Destination.Player(film.id, 0))
+    } else {
+        navigator.go(Destination.Player(film.id))
+    }
+}
+
+/** What the arrows say: films, without the places kept for Undo. */
+internal fun counted(rows: List<QueueRow>, page: Page): Counted {
+    val before = rows.take(page.current * page.size).count { !it.removed }
+    val last = before + page.of(rows).count { !it.removed }
+    return Counted(minOf(before + 1, last), last, rows.count { !it.removed })
 }
 
 /** Which page of the list is open. It steps back when the last row of the last page goes. */
@@ -79,6 +102,18 @@ internal fun RowPages(
     undo: @Composable (QueueRow) -> Unit,
 ) {
     val still = LocalReducedMotion.current
+    val guard = LocalAppGraph.current.tapGuard
+    // The second tap of two must not meet what has just come under the finger: Undo, or the button of another film.
+    LaunchedEffect(rows.map { it.entryId to it.removed }) { guard.viewChanged() }
+    val last = remember { Last() }
+    val ids = rows.map { it.entryId }
+    if (ids != last.ids) {
+        last.closing = !ids.containsAll(last.ids)
+        last.ids = ids
+    }
+    val fade = Motion.RowRemoved.fade
+    // First it fades, and then the others close up.
+    val move = Motion.RowRemoved.close.let { if (last.closing) it.copy(after = fade.ms) else it }
     val room = rowHeight * page.size + gap * (page.size - 1)
     AnimatedContent(
         page.current,
@@ -94,7 +129,6 @@ internal fun RowPages(
         },
         label = "queue page",
     ) { index ->
-        val fade = Motion.RowRemoved.fade
         LazyColumn(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(gap),
@@ -105,7 +139,7 @@ internal fun RowPages(
                     item.removed,
                     Modifier.fillMaxWidth().height(rowHeight).animateItem(
                         fadeInSpec = fade.spec(),
-                        placementSpec = if (still) null else Motion.RowRemoved.close.spec(),
+                        placementSpec = if (still) null else move.spec(),
                         fadeOutSpec = fade.spec(),
                     ),
                     fade.spec(),
@@ -116,6 +150,12 @@ internal fun RowPages(
             }
         }
     }
+}
+
+/** The list as it was drawn last, and whether something has gone from it since. */
+private class Last {
+    var ids = emptyList<Long>()
+    var closing = false
 }
 
 /** Take off, up and down. Up on the first and down on the last are only outlines. */

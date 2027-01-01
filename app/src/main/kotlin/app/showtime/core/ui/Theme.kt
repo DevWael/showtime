@@ -117,6 +117,10 @@ fun Words(
     )
 }
 
+/** For a name of more than one line next to its picture, which stands at the driver's side: flush with the picture. */
+val driverSide: TextAlign
+    @Composable get() = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left
+
 /**
  * A heading, a few lines and buttons that belong together. The words are flush left, and the block as a whole stands
  * at the driver's side, no wider than its widest line. Put the buttons in a [ButtonRow].

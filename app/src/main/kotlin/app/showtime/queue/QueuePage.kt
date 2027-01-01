@@ -65,7 +65,7 @@ internal fun QueuePage(graph: AppGraph) {
         Spacer(Modifier.height(if (compact) 24.dp else 32.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 24.dp)) {
             val height = ROW * 3 + gap * 2
-            if (page.count > 1) PageColumn(page, turn, Modifier.height(height), buttonHeight = 160.dp)
+            if (page.count > 1) PageColumn(page, turn, Modifier.height(height), 160.dp, counted(rows, page))
             RowPages(
                 rows, page, ROW, gap, Modifier.weight(1f),
                 row = { PageFilm(graph, model, it, rows) },
@@ -96,7 +96,7 @@ private fun Heading(graph: AppGraph, model: QueueRows, rows: List<QueueRow>) {
             if (heading.count > 0) {
                 ActionButton(
                     stringResource(R.string.queue_play_all),
-                    { model.playAll { graph.navigator.go(Destination.Player(it.id)) } },
+                    { model.playAll(graph::start) },
                     icon = R.drawable.ic_play,
                     height = if (Showtime.compact) 84.dp else 96.dp,
                 )

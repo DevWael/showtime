@@ -66,6 +66,8 @@ abstract class ScreenTest {
      * @param name the picture's file name in design/screens. Any other name just gives a picture, with no pair.
      * @param mostDifferent fail when more than this percentage of pixels is clearly different. Set it a little above
      *   what you get once the screen looks right, so later changes cannot spoil it unseen.
+     * @param like the picture to compare with, when [name] is another.
+     * @param from compare only what is right of this, for a panel whose picture also shows the player beside it.
      * @param before taps and waits before the picture is taken.
      */
     fun screenTest(
@@ -76,6 +78,8 @@ abstract class ScreenTest {
         reducedMotion: Boolean = false,
         mostDifferent: Double? = null,
         before: () -> Unit = {},
+        like: String = name,
+        from: Int = 0,
         content: @Composable () -> Unit,
     ) {
         val width = if (compact) 1024 else 1280
@@ -100,13 +104,13 @@ abstract class ScreenTest {
         val built = BitmapFactory.decodeFile(file.path)
         assertEquals("size of $name", "$width x $height", "${built.width} x ${built.height}")
 
-        val drawn = File(DesignFiles.dir, "screens/$name.png").takeIf { it.exists() }
+        val drawn = File(DesignFiles.dir, "screens/$like.png").takeIf { it.exists() }
             ?.let { BitmapFactory.decodeFile(it.path) }
         if (drawn == null) {
-            check(mostDifferent == null) { "design/screens has no $name.png, so there is nothing to compare with" }
+            check(mostDifferent == null) { "design/screens has no $like.png, so there is nothing to compare with" }
             return
         }
-        val off = differentPercent(drawn, built)
+        val off = differentPercent(drawn, built, from)
         val line = "%-14s %5.2f%% of pixels clearly different".format(name, off)
         println(line)
         File(screens, "compare").mkdirs()
@@ -164,11 +168,12 @@ abstract class ScreenTest {
             return pair
         }
 
-        private fun differentPercent(drawn: Bitmap, built: Bitmap): Double {
+        private fun differentPercent(drawn: Bitmap, built: Bitmap, from: Int): Double {
             val a = drawn.pixels()
             val b = built.pixels()
             if (a.size != b.size) return 100.0
-            return a.indices.count { distance(a[it], b[it]) > 48 } * 100.0 / a.size
+            val w = built.width
+            return a.indices.count { it % w >= from && distance(a[it], b[it]) > 48 } * 100.0 / (built.height * (w - from))
         }
 
         private fun distance(a: Int, b: Int) = maxOf(

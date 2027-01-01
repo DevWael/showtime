@@ -10,6 +10,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
 import app.showtime.core.model.QueueEntry
 import app.showtime.core.model.Video
 import app.showtime.core.nav.MenuItem
@@ -19,6 +24,9 @@ import app.showtime.core.ui.Showtime
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Up next, as a page and in the player's panel. The rows are turned round on purpose, see DESIGN-NOTES. */
@@ -65,7 +73,9 @@ class QueueScreens : ScreenTest() {
 
     @Test fun upNext() {
         panelFilms()
-        screenTest("UpNext", mostDifferent = 26.5, before = { take("Caminandes 3") }) { Panel() }
+        screenTest("UpNext", mostDifferent = 11.6, from = 720, before = { take("Caminandes 3") }) { Panel() }
+        assertFits("Spring", "7:44", "42:10", "Sintel", "9 min left", "Undo", "Caminandes 3 removed")
+        namesAreLargeEnough("Grandad’s 80th, part 2")
     }
 
     @Test fun upNextDay() {
@@ -76,12 +86,14 @@ class QueueScreens : ScreenTest() {
     @Test fun upNextRight() {
         panelFilms()
         screenTest("UpNext-right", rightHand = true, before = { take("Caminandes 3") }) { Panel() }
+        namesAreLargeEnough("Grandad’s 80th, part 2")
     }
 
     @Test fun upNextSmall() {
         panelFilms()
         screenTest("UpNext-small", compact = true, before = { take("Spring") }) { Panel() }
-        assertFits("Undo", "Spring removed", "Play one after another", "Repeat")
+        assertFits("Undo", "Spring removed", "Play one after another", "Repeat", "42:10")
+        namesAreLargeEnough("Grandad’s 80th, part 2")
     }
 
     @Test fun upNextLong() {
@@ -96,12 +108,27 @@ class QueueScreens : ScreenTest() {
 
     @Test fun upNextEmpty() {
         graph.queue = FakeQueue(emptyList())
-        screenTest("UpNextEmpty", mostDifferent = 22.0) { Panel() }
+        screenTest("UpNextEmpty", mostDifferent = 4.0, from = 720) { Panel() }
     }
 
     @Test fun upNextEmptySmall() {
         graph.queue = FakeQueue(emptyList())
         screenTest("UpNextEmpty-small", compact = true) { Panel() }
+    }
+
+    /** Names of two lines do not shrink, so what they say about their size is what is drawn. */
+    private fun namesAreLargeEnough(vararg names: String) {
+        for (name in names) {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(name, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val text = results.single()
+            assertEquals(name, 2, text.lineCount)
+            assertTrue("$name is drawn at ${text.layoutInput.style.fontSize}", text.layoutInput.style.fontSize.value >= 24f)
+            assertFalse("$name is cut off", text.hasVisualOverflow)
+            // At the side of the picture: left here, and right when the driver is there.
+            val right = text.layoutInput.layoutDirection == LayoutDirection.Rtl
+            assertEquals(name, right, text.getLineLeft(0) > 0.5f || text.getLineLeft(1) > 0.5f)
+        }
     }
 
     /** Right after the tap and the fade: Undo goes by itself after a while. */

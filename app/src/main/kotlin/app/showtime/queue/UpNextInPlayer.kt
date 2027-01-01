@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.showtime.R
@@ -38,6 +37,7 @@ import app.showtime.core.ui.SmallButton
 import app.showtime.core.ui.SwitchRow
 import app.showtime.core.ui.ValueRow
 import app.showtime.core.ui.Words
+import app.showtime.core.ui.driverSide
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.press
 import app.showtime.core.ui.rememberPoster
@@ -68,7 +68,7 @@ internal fun UpNextInPlayer(graph: AppGraph, modifier: Modifier) {
                     row = { PanelFilm(graph, model, it, rows) },
                     undo = { Undo(it) { model.undo(it.entryId) } },
                 )
-                if (page.count > 1) PageRow(page, turn)
+                if (page.count > 1) PageRow(page, turn, counted = counted(rows, page))
             }
         }
         // With nothing in the list only Repeat still changes something, and only when it is on.
@@ -130,7 +130,7 @@ private fun PanelFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Li
                 // A short name large on one line, a longer one on two.
                 val short = film.title.length <= 8
                 if (short) Words(film.title, type(32, 38, 650), maxLines = 1, fitDownTo = 24.sp)
-                else Words(film.title, type(24, 26, 650), maxLines = 2, align = TextAlign.End)
+                else Words(film.title, type(24, 26, 650), maxLines = 2, align = driverSide)
                 Words(words.detail(film.copy(watched = false)), type(24, 28, tabular = true), color = Showtime.colors.dim, maxLines = 1)
             }
         }
