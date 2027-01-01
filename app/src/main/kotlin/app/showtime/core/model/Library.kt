@@ -12,7 +12,12 @@ data class Volume(
     val totalBytes: Long,
     val usedBytes: Long,
     val videoCount: Int,
+    /** When it was last plugged in. Of several drives that are out, the one seen last is the one to show. */
+    val lastSeenAt: Long = 0,
 )
+
+/** Which videos Android lets the app read. */
+enum class VideoAccess { NONE, SELECTED, ALL }
 
 data class Video(
     val id: Long,

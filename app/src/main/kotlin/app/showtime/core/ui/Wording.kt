@@ -58,6 +58,8 @@ class Wording(private val res: Resources) {
     /** The line under a film's name on a card: "9 min left", "3:05, watched", "7:44", "On USB drive". */
     fun detail(v: Video): String = when {
         !v.available -> onVolume(v.volumeKind)
+        // Not read yet, or the file does not say. Better no words than "0:00".
+        v.durationMs <= 0 -> ""
         v.inProgress -> left(v.durationMs, v.positionMs)
         v.watched -> res.getString(R.string.length_watched, clock(v.durationMs))
         v.fromCamera -> res.getString(R.string.length_camera, clock(v.durationMs))
