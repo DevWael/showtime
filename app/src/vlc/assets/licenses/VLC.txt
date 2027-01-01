@@ -4,10 +4,13 @@ libVLC is free software under the GNU Lesser General Public License, version 2.1
 Version: libVLC for Android 3.7.8, with VLC 3.0.x.
 Source:  https://code.videolan.org/videolan/libvlcjni  commit 0c32e70aff29b01a67f5c734f9f7fd72070bbe7b
          https://code.videolan.org/videolan/vlc        commit 84177b2273abc5c4300234e6e18b55a4d2dd5a03
+         The libraries inside it are downloaded by VLC's own build from https://downloads.videolan.org/pub/contrib
+         and checked against the SHA-512 sums in VLC's contrib/src.
 Our changes and the steps to build it: tools/build_vlc.sh and tools/vlc in https://github.com/DevWael/showtime
 
-libvlc.so, libvlcjni.so and libc++_shared.so are files of their own in the app. You may replace them with your own build and
-take the app apart to do so.
+You may change libVLC and use your own version in this app, and take the app apart to do so and to find faults in that.
+libvlc.so, libvlcjni.so and libc++_shared.so are files of their own in the app. The Java classes org.videolan.* are libVLC
+too: put your own libvlc.aar in app/libs and build the app again (docs/DEVELOPING.md).
 
 The libraries inside libvlc.so are under the LGPL 2.1 (or an older or newer LGPL that allows it), or under the licences
 written out after it. This software is based in part on the work of the Independent JPEG Group. Portions of this software

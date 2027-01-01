@@ -44,8 +44,11 @@ def licence(path):
     with open(path, errors="replace") as f:
         head = f.read(6000)
     head = re.sub(r"[\s*#/]+", " ", head)
+    if re.search(r"GNU Affero", head, re.I):
+        return "GPL"
+    # A head that names both could be two licences for two parts, so it has to be looked at by hand.
     if re.search(r"GNU (Lesser|Library) General Public", head, re.I):
-        return "LGPL"
+        return "both" if re.search(r"terms of the GNU General Public", head, re.I) else "LGPL"
     # What bison writes may be used under any terms: "As a special exception, you may create a larger work …".
     if re.search(r"special exception, you may create a larger work that contains part or all of the Bison", head):
         return "free"
@@ -132,7 +135,7 @@ for (lib, folder), objects in sorted(taken.items()):
                 unknown.add(f"lib{lib}: {o}")
             for p in {p for d in found for p in vlc_files(d)}:
                 checked.add(p)
-                if licence(p) == "GPL":
+                if licence(p) in ("GPL", "both"):
                     bad.append(f"GPL source in lib{lib}: {os.path.relpath(p, vlc)}")
     elif "/contrib/" in folder:
         outside.append(lib)
@@ -144,7 +147,7 @@ for (lib, folder), objects in sorted(taken.items()):
                 unknown.add(f"lib{lib}, all of it")
             for p in files:
                 checked.add(p)
-                if licence(p) == "GPL":
+                if licence(p) in ("GPL", "both"):
                     bad.append(f"GPL source in lib{lib}: {os.path.relpath(p, vlc)}")
     else:
         system.add(lib)
