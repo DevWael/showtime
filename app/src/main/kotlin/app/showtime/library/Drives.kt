@@ -114,6 +114,13 @@ class Drives(
         false
     }
 
+    /** Nothing on it can be deleted. */
+    fun isReadOnly(id: String): Boolean = try {
+        storage.storageVolumes.any { it.volumeId == id && it.state == Environment.MEDIA_MOUNTED_READ_ONLY }
+    } catch (_: RuntimeException) {
+        false
+    }
+
     fun start() {
         val comeAndGo = IntentFilter().apply {
             for (action in listOf(
@@ -277,7 +284,7 @@ internal val StorageVolume.isIn: Boolean
 
 internal val StorageVolume.volumeId: String? get() = if (isPrimary) BUILT_IN else uuid?.lowercase(Locale.US)
 
-private fun StorageVolume.root(): File? = when {
+internal fun StorageVolume.root(): File? = when {
     Build.VERSION.SDK_INT >= 30 -> directory
     isPrimary -> @Suppress("DEPRECATION") Environment.getExternalStorageDirectory()
     else -> uuid?.let { File("/storage/$it") }
