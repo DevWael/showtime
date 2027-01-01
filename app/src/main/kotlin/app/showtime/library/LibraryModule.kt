@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -23,8 +24,16 @@ import java.io.File
 class LibraryModule(private val graph: AppGraph) : FeatureModule {
     private val files = OpenFiles()
     private val readers by lazy { SystemFilmReaders(graph.context.contentResolver) }
+
+    /** Read at once: until then neither the library nor Up next nor search knows what to show. */
+    internal val hidden by lazy {
+        HiddenFilms(File(graph.context.filesDir, "library/hidden.json")).also { graph.scope.launch(Dispatchers.IO) { it.load() } }
+    }
     private val library by lazy {
-        RealLibrary(graph.context, graph.scope, graph.database, graph.videos, files, readers, onLeaving = { pictures.forget(it) })
+        RealLibrary(
+            graph.context, graph.scope, graph.database, graph.videos, files, readers, hidden = hidden,
+            onLeaving = { pictures.forget(it) },
+        )
     }
     private val pictures by lazy {
         FilmPictures(

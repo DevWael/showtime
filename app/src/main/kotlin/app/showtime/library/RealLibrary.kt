@@ -95,7 +95,7 @@ class RealLibrary(
     private val heads: FileHeads = SystemFileHeads(context.contentResolver),
     private val now: () -> Long = SystemClock::elapsedRealtime,
     /** Films a scan did not find, or that Android does not let us see. They keep their row. */
-    private val hidden: HiddenFilms = HiddenFilms(File(context.filesDir, "library/hidden.json")),
+    private val hidden: HiddenFilms,
     private val onLeaving: (String) -> Unit = {},
 ) : LibraryRepository {
     private val resolver: ContentResolver = context.contentResolver
@@ -105,9 +105,8 @@ class RealLibrary(
     private val notes = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val drives = Drives(context, scope, now, onLeaving = ::left) { finished -> if (finished) ask() }
 
-    override fun videos(volumeId: String?): Flow<List<Video>> = combine(store.observe(volumeId), hidden.all.filterNotNull()) { films, away ->
-        if (away.isEmpty()) films else films.filter { away[it.volumeId]?.containsKey(it.path) != true }
-    }.distinctUntilChanged()
+    /** The store leaves out what [hidden] says. */
+    override fun videos(volumeId: String?): Flow<List<Video>> = store.observe(volumeId)
 
     // Counted from the same list, so a tab never says more than there is.
     override val volumes: StateFlow<List<Volume>> = combine(
@@ -733,8 +732,12 @@ class RealLibrary(
             consented += id
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
         }
+        // Android 10 takes a film off its list also when the file itself would not go, and says nothing of it.
+        val file = resolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
         return try {
-            if (resolver.delete(uri, null, null) > 0) DeleteResult.Deleted else DeleteResult.Failed
+            val gone = resolver.delete(uri, null, null) > 0 && file?.exists() != true
+            if (gone) DeleteResult.Deleted else DeleteResult.Failed
         } catch (e: SecurityException) {
             if (e is RecoverableSecurityException) {
                 DeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
@@ -778,8 +781,6 @@ private fun FoundVideo.toRow(volumeId: String, known: VideoView?, locale: Locale
 private fun VideoRow.differsFrom(known: VideoView?) = known == null || uri != known.uri || title != known.title ||
     folder != known.folder || durationMs != known.durationMs || width != known.width || height != known.height ||
     sizeBytes != known.sizeBytes || addedAt != known.addedAt || modifiedAt != known.modifiedAt || fromCamera != known.fromCamera
-
-private val Video.path get() = if (folder == null) fileName else "$folder/$fileName"
 
 private fun VideoView.toRow() = VideoRow(
     0, volumeId, path, uri, title, fileName, folder, durationMs, width, height, sizeBytes, addedAt, modifiedAt, fromCamera,

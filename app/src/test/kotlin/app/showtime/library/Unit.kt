@@ -232,7 +232,6 @@ class TestUnit(private val patience: Patience = quick) {
     val heads = FakeHeads()
     val files = OpenFiles()
     val db = Room.inMemoryDatabaseBuilder(app, ShowtimeDatabase::class.java).build()
-    val store = RoomVideoStore(db.videos())
     var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val storage = shadowOf(app.getSystemService(StorageManager::class.java))
     private val drives = LinkedHashMap<String, StorageVolume>()
@@ -249,9 +248,12 @@ class TestUnit(private val patience: Patience = quick) {
         allow()
     }
 
+    private fun marksFile() = HiddenFilms(marks) { today }
+    var hidden = marksFile()
+    var store = RoomVideoStore(db.videos(), hidden = hidden.all)
     private fun newLibrary() = RealLibrary(
         app, scope, db, store, files, readers, patience, heads, now = { System.nanoTime() / 1_000_000 + later },
-        hidden = HiddenFilms(marks) { today },
+        hidden = hidden,
     )
 
     var library = newLibrary()
@@ -260,6 +262,8 @@ class TestUnit(private val patience: Patience = quick) {
     fun restart() = runBlocking {
         scope.coroutineContext.job.cancelAndJoin()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        hidden = marksFile()
+        store = RoomVideoStore(db.videos(), hidden = hidden.all)
         library = newLibrary()
         library.start()
         await("the first scan after a start") { library.scan.value == ScanState.Done }

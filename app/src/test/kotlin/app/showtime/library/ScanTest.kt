@@ -8,6 +8,7 @@ import app.showtime.core.model.ScanState
 import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.VolumeKind
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -638,7 +639,7 @@ class ScanTest {
         library.checkAccess()
     }
 
-    private suspend fun seen(of: app.showtime.core.data.LibraryRepository = library) = of.videos(null).first().map { it.fileName }.toSet()
+    private suspend fun seen(of: app.showtime.core.data.VideoStore = unit.store) = of.observe(null).first().map { it.fileName }.toSet()
     private fun count(volume: String = BUILT_IN) = library.volumes.value.first { it.id == volume }.videoCount
 
     @Test
@@ -656,7 +657,9 @@ class ScanTest {
 
         unit.scan()
         // The app starts afresh: not for one moment are they all there.
-        val next = RealLibrary(unit.app, unit.scope, unit.db, unit.store, unit.files, unit.readers, TestUnit.quick, hidden = HiddenFilms(unit.marks))
+        val marks = HiddenFilms(unit.marks)
+        val next = app.showtime.core.data.RoomVideoStore(unit.db.videos(), hidden = marks.all)
+        unit.scope.launch { marks.load() }
         assertEquals(setOf("b.mp4"), seen(next))
 
         unit.media.rows += a

@@ -6,6 +6,7 @@ import app.showtime.core.data.RoomQueueRepository
 import app.showtime.core.model.DeleteResult
 import app.showtime.core.model.ScanState
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -250,6 +251,25 @@ class MissingTest {
         assertEquals(3, unit.shown(ID).size)
     }
 
+    @Test
+    @Config(sdk = [29])
+    fun aFileThatWouldNotGoIsNotDeleted() = runBlocking {
+        val file = java.io.File.createTempFile("locked", ".mp4")
+        unit.video(BUILT_IN, "a.mp4", "_data" to file.path)
+        unit.video(BUILT_IN, "b.mp4")
+        library.start()
+        unit.await("both") { unit.shown(BUILT_IN).size == 2 }
+        // Android 10 takes it off its list whatever became of the file.
+        unit.media.allowDelete = true
+        val a = unit.find("a.mp4")!!.id
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertEquals(2, unit.paths(BUILT_IN).size)
+        file.delete()
+        unit.video(BUILT_IN, "a.mp4", "_data" to file.path)
+        unit.scan()
+        assertEquals(DeleteResult.Deleted, library.delete(a))
+    }
+
     // ---- When a row goes
 
     @Test
@@ -356,10 +376,13 @@ class MissingTest {
         unit.media.rows.removeIf { it.name == "a.mp4" }
         lookLater()
         // Not for a moment does it show up when the app starts again: the first list has to be right.
-        val next = RealLibrary(
-            unit.app, unit.scope, unit.db, unit.store, unit.files, unit.readers, TestUnit.quick, hidden = HiddenFilms(unit.marks) { unit.today },
-        )
-        assertEquals(listOf("b.mp4"), next.videos(null).first().map { it.fileName })
+        val marks = HiddenFilms(unit.marks)
+        val next = app.showtime.core.data.RoomVideoStore(unit.db.videos(), hidden = marks.all)
+        unit.scope.launch {
+            kotlinx.coroutines.delay(100)
+            marks.load()
+        }
+        assertEquals(listOf("b.mp4"), next.observe(null).first().map { it.fileName })
     }
 
     @Test
