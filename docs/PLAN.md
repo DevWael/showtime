@@ -4,7 +4,7 @@ How the work in `BUILD.md` is split, and what each part promises to the others. 
 
 ## Shape of the code
 
-One Gradle module, `app`. Package `app.drivein`. Each folder below has one owner, so three branches can move at once without touching the same files.
+One Gradle module, `app`. Package `app.showtime`. Each folder below has one owner, so three branches can move at once without touching the same files.
 
 | Folder | What is in it | Owner |
 |---|---|---|
@@ -19,7 +19,7 @@ One Gradle module, `app`. Package `app.drivein`. Each folder below has one owner
 
 A package that needs a change in `core` makes it small, adds rather than renames, and says so in its pull request.
 
-Wiring is by hand, no DI library: `AppGraph` (created in `DriveInApp`) holds each interface below. Each feature folder has one `…Module.kt` which builds its parts and its screens; `AppGraph` and `NavHost` call only those files. Package 1 ships a stub of each one, so later branches replace their own file and nothing else.
+Wiring is by hand, no DI library: `AppGraph` (created in `ShowtimeApp`) holds each interface below. Each feature folder has one `…Module.kt` which builds its parts and its screens; `AppGraph` and `NavHost` call only those files. Package 1 ships a stub of each one, so later branches replace their own file and nothing else.
 
 ## Interfaces
 
