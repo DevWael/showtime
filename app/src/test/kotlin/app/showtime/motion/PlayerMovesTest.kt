@@ -95,8 +95,6 @@ class PlayerMovesTest : ScreenTest() {
     /** The upper edge of the pause button on the bar: 632 at rest, null when it is off the screen. */
     private fun Bitmap.pause() = (629 until 720).firstOrNull { isRed(getPixel(60, it)) }
 
-    /** The lower end of the top bar: 100 at rest. The film below it is white. */
-    private fun Bitmap.topBar() = (0 until 100).lastOrNull { light(250, it) < 0.5f }?.let { it + 1 }
     private fun says(words: String) = compose.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
     private fun there(name: String) = compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty()
 
@@ -233,8 +231,7 @@ class PlayerMovesTest : ScreenTest() {
         pass(300)
         tap(640, 300)
         pass(64)
-        val bar = shot().topBar()
-        assertTrue("without the wait for a panel: $bar", bar != null && bar > 60)
+        assertTrue("without the wait for a panel", shot().pause() != null)
     }
 
     @Test

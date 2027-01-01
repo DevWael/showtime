@@ -5,11 +5,18 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +28,7 @@ import androidx.compose.ui.test.pressKey
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DayNight
 import app.showtime.core.nav.Destination
+import app.showtime.core.nav.FeatureModule
 import app.showtime.core.nav.ShowtimeRoot
 import app.showtime.core.ui.FilmFlight
 import app.showtime.player.cosmosState
@@ -61,8 +69,9 @@ class PlayerFlightTest {
     @Suppress("UNCHECKED_CAST")
     private val film get() = (graph.modules.player.session as FilmControl).film as MutableStateFlow<FilmState>
 
-    private fun start(settings: AppSettings = AppSettings(dayNight = DayNight.NIGHT, dimAtNight = false)) {
+    private fun start(settings: AppSettings = AppSettings(dayNight = DayNight.NIGHT, dimAtNight = false), modules: List<FeatureModule> = emptyList()) {
         graph = FakeAppGraph(compose.activity)
+        graph.moreModules = modules
         graph.filmAtOnce = false
         graph.settings = FakeSettings(settings)
         film.value = cosmosState().copy(visible = false)
@@ -132,6 +141,29 @@ class PlayerFlightTest {
         assertNull(flight.flying)
         assertTrue(flight.playerGone)
         assertEquals(1, here.size)
+    }
+
+    @Test
+    fun aDialReachesTheButtonsOnceTheyAreSeen() {
+        lateinit var inputMode: InputModeManager
+        start(modules = listOf(object : FeatureModule {
+            @Composable
+            override fun Overlay() {
+                inputMode = LocalInputModeManager.current
+            }
+        }))
+        compose.runOnUiThread { inputMode.requestInputMode(InputMode.Keyboard) }
+        open()
+        pass(64)
+        fun focused() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.first() }
+        fun turn() = compose.onRoot().performKeyInput { pressKey(Key.DirectionRight) }.also { pass(16) }
+        turn()
+        turn()
+        assertEquals(emptyList<String>(), focused())
+        pass(500)
+        assertEquals("nothing was waiting", emptyList<String>(), focused())
+        turn()
+        assertEquals(listOf("Pause"), focused())
     }
 
     /** They stay five seconds from when they can be seen, also when the film takes its time. */

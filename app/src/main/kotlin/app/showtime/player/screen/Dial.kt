@@ -32,8 +32,10 @@ class Dial {
     private var spent: Key? = null
 
     @Composable
-    fun Follow(ui: PlayerUi, ended: Boolean) =
-        LaunchedEffect(ui.bars.shown, ui.panel == null, ended) {
+    fun Follow(ui: PlayerUi, ended: Boolean, unseen: Boolean) =
+        LaunchedEffect(ui.bars.shown, ui.panel == null, ended, unseen) {
+            // Nothing in the player can have it before it is seen.
+            if (unseen) return@LaunchedEffect
             if (broughtByKey) {
                 broughtByKey = false
                 // They are not there before the next frame.

@@ -115,7 +115,7 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     BackHandler(ui.panel != null) { ui.back() }
 
     val dial = remember { Dial() }
-    dial.Follow(ui, ended)
+    dial.Follow(ui, ended, unseen)
 
     BoxWithConstraints(
         Modifier
