@@ -1,4 +1,4 @@
-# Drive-In
+# Showtime
 
 A video player for Android head units in cars. It plays the owner's own files from a USB drive, an SD card or the unit itself.
 
