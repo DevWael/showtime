@@ -1,3 +1,146 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the library folder. Each name starts with library_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <!-- Drives inside a sentence -->
+    <string name="library_the_usb">the USB drive</string>
+    <string name="library_the_sd">the SD card</string>
+    <string name="library_the_tablet">this tablet</string>
+    <!-- The second drive of a kind: "USB drive 2" -->
+    <string name="library_drive_number">%1$s %2$d</string>
+    <string name="library_plug_in_usb">Plug in the USB drive</string>
+    <string name="library_plug_in_sd">Put in the SD card</string>
+    <string name="library_tab_out">%1$s, not plugged in</string>
+
+    <!-- Home -->
+    <string name="library_resume">Resume</string>
+    <string name="library_play">Play</string>
+    <string name="library_start_over">Start over</string>
+    <string name="library_new_usb">new on your USB drive</string>
+    <string name="library_new_sd">new on your SD card</string>
+    <string name="library_new_tablet">new on this tablet</string>
+    <string name="library_two_facts">%1$s, %2$s</string>
+    <plurals name="library_all_videos">
+        <item quantity="one">See the video</item>
+        <item quantity="other">All %1$d videos</item>
+    </plurals>
+    <string name="library_out_carry_on_usb">On your USB drive. Plug it in to carry on.</string>
+    <string name="library_out_carry_on_sd">On your SD card. Put it in to carry on.</string>
+    <string name="library_out_watch_usb">On your USB drive. Plug it in to watch.</string>
+    <string name="library_out_watch_sd">On your SD card. Put it in to watch.</string>
+    <string name="library_use">Use %1$s</string>
+    <string name="library_use_tablet">Use this tablet</string>
+
+    <!-- Library -->
+    <string name="library_choose_more">Choose more videos</string>
+    <string name="library_choose_more_why">Showtime sees only the ones you chose</string>
+    <string name="library_out_kept">Its videos are waiting for you.</string>
+    <string name="library_none_here">No videos here yet</string>
+    <string name="library_none_here_why">We looked and found none.</string>
+    <string name="library_none_chosen">None of your chosen videos is here</string>
+    <string name="library_unseen">We cannot see its videos yet</string>
+    <string name="library_looking">Looking for videos</string>
+    <string name="library_still_looking">Still looking\nfor videos</string>
+    <string name="library_looking_why">They show up here as we find them.</string>
+    <string name="library_not_allowed">Showtime may not see your videos</string>
+    <string name="library_not_allowed_why">Allow it, and they show up here.</string>
+
+    <!-- Sort -->
+    <string name="library_sort_by">Sort by</string>
+    <string name="library_sort_button">Sort by: %1$s</string>
+    <string name="library_sort_newest">Newest</string>
+    <string name="library_sort_oldest">Oldest</string>
+    <string name="library_sort_name">Name, A to Z</string>
+    <string name="library_sort_name_short">Name</string>
+    <string name="library_sort_longest">Longest</string>
+    <string name="library_sort_unwatched">Unwatched first</string>
+    <string name="library_sort_unwatched_short">Unwatched</string>
+
+    <!-- Folder -->
+    <string name="library_order_newest">newest first</string>
+    <string name="library_order_oldest">oldest first</string>
+    <string name="library_order_name">by name</string>
+    <string name="library_order_longest">longest first</string>
+    <string name="library_order_unwatched">unwatched first</string>
+    <string name="library_play_all">Play all %1$d</string>
+    <string name="library_details">Details</string>
+    <string name="library_details_of">Details of %1$s</string>
+
+    <!-- Film -->
+    <string name="library_delete">Delete</string>
+    <string name="library_length">Length</string>
+    <string name="library_length_unknown">Not known</string>
+    <string name="library_subtitles">Subtitles</string>
+    <string name="library_stored_on">Stored on</string>
+    <string name="library_file">File</string>
+    <string name="library_add">Add to Up next</string>
+    <string name="library_undo">Undo</string>
+    <string name="library_see_up_next">See Up next</string>
+    <string name="library_plays_next">Added. Plays next</string>
+    <string name="library_plays_at">Added. Plays %1$s</string>
+    <string name="library_plays_number">Added. Number %1$d in Up next</string>
+    <string-array name="library_places">
+        <item>second</item>
+        <item>third</item>
+        <item>fourth</item>
+        <item>fifth</item>
+        <item>sixth</item>
+        <item>seventh</item>
+        <item>eighth</item>
+        <item>ninth</item>
+        <item>tenth</item>
+    </string-array>
+
+    <!-- Delete -->
+    <string name="library_delete_title">Delete\nthis video?</string>
+    <string name="library_delete_text">%1$s will be erased from %2$s for good.</string>
+    <string name="library_keep">Keep it</string>
+    <string name="library_delete_video">Delete video</string>
+    <string name="library_deleting">Deleting…</string>
+    <string name="library_delete_failed_title">It could not\nbe deleted</string>
+    <string name="library_delete_failed_text">%1$s is still on %2$s. The drive may be locked against changes.</string>
+    <string name="library_try_again">Try again</string>
+
+    <!-- Welcome -->
+    <string name="library_welcome_title">Bring your\nown films</string>
+    <string name="library_welcome_text">Plug in a USB drive or SD card. Your videos show up here.</string>
+    <string name="library_use_videos_on">Use videos on %1$s</string>
+
+    <!-- Permission -->
+    <string name="library_permission_title">Let Showtime\nsee your videos</string>
+    <string name="library_permission_text">Allow Showtime to read your videos so they appear in your library.</string>
+    <string name="library_allow">Allow videos</string>
+    <string name="library_go_back">Go back</string>
+
+    <!-- Reading -->
+    <string name="library_reading_title">Finding\nyour videos</string>
+    <string name="library_found_on">%1$d found so far on %2$s.</string>
+    <string name="library_found">%1$d found so far.</string>
+    <string name="library_browse">Browse videos</string>
+    <string name="library_percent">%1$d%% done</string>
+
+    <!-- The unit does not list the drive -->
+    <string name="library_folder_title">Show us\nyour videos</string>
+    <string name="library_folder_text">This unit does not list %1$s. Tap Choose folder, then Use this folder.</string>
+    <string name="library_folder_other">That was somewhere else. Please choose %1$s.</string>
+    <!-- An SD card from Android 11 on: a folder on it can be used, the whole card cannot. -->
+    <string name="library_folder_text_sd">This unit does not list the SD card. Open the folder with your films, then tap Use this folder.</string>
+    <string name="library_folder_other_sd">That was somewhere else. Please open a folder on the SD card.</string>
+    <string name="library_choose_folder">Choose folder</string>
+    <string name="library_not_now">Not now</string>
+
+    <!-- A drive the unit does not list, when it has no folder picker either -->
+    <string name="library_unseen_title">We cannot\nsee inside</string>
+    <string name="library_unseen_text">This unit does not show apps what is on %1$s.</string>
+
+    <!-- EmptyDrive -->
+    <string name="library_empty_title">No videos\non this drive</string>
+    <string name="library_empty_title_sd">No videos\non this card</string>
+    <string name="library_empty_title_tablet">No videos\non this tablet</string>
+    <plurals name="library_empty_files">
+        <item quantity="one">We looked at the one file on it. It is not a video.</item>
+        <item quantity="other">We looked through all %1$d files. None of them is a video.</item>
+    </plurals>
+    <string name="library_empty_nothing">There is nothing on it.</string>
+    <string name="library_empty_text">We looked everywhere and found no video.</string>
+    <string name="library_look_again">Look again</string>
+</resources>

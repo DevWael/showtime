@@ -27,6 +27,10 @@
         <intent>
             <action android:name="android.settings.INTERNAL_STORAGE_SETTINGS" />
         </intent>
+        <!-- To know whether the unit has a folder picker. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
     </queries>
 
     <!-- requestLegacyExternalStorage: only Android 10 listens to it, and without it subtitle files next to a film

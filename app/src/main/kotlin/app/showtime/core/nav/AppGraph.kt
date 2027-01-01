@@ -94,8 +94,8 @@ class RealAppGraph(override val context: Context) : AppGraph {
     override val settings: SettingsRepository by lazy {
         DataStoreSettingsRepository(File(context.filesDir, "settings.json"), files)
     }
-    override val videos: VideoStore by lazy { RoomVideoStore(database.videos()) }
-    override val queue: QueueRepository by lazy { RoomQueueRepository(database.queue(), scope) }
+    override val videos: VideoStore by lazy { RoomVideoStore(database.videos(), hidden = modules.library.hidden.all) }
+    override val queue: QueueRepository by lazy { RoomQueueRepository(database.queue(), scope, modules.library.hidden.all) }
     override val recentSearches: RecentSearches by lazy { RoomRecentSearches(database.recentSearches()) }
 
     override val volume: VolumeControl by lazy { SystemVolumeControl(context) }
