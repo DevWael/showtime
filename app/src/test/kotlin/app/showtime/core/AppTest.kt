@@ -87,6 +87,8 @@ class StartTest {
         runBlocking { graph.settings.update { it.copy(welcomed = true) } }
         compose.runOnUiThread { graph.navigator.back() }
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        // The start picture takes every touch until it has faded.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Showtime")).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
         assertEquals(Destination.Settings(), graph.navigator.stack.value.last().destination)

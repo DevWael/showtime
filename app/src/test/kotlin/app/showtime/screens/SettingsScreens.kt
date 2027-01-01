@@ -53,8 +53,8 @@ class SettingsScreens : ScreenTest() {
     }
 
     // The player's left half is missing on purpose.
-    @Test fun sound() = screenTest("Sound") { SoundPanel() }
-    @Test fun soundDay() = screenTest("SoundDay", day = true) { SoundPanel() }
+    @Test fun sound() = screenTest("Parts-Sound") { SoundPanel() }
+    @Test fun soundDay() = screenTest("Parts-SoundDay", day = true) { SoundPanel() }
     @Test fun soundRight() = screenTest("Sound-right", rightHand = true) { SoundPanel() }
     @Test fun soundSmall() = screenTest("Sound-small", compact = true) { SoundPanel() }
 
