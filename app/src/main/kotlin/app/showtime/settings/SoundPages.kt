@@ -46,7 +46,7 @@ import androidx.compose.runtime.setValue
 internal fun SoundPage(graph: AppGraph, settings: AppSettings, set: Change) = Column {
     val compact = Showtime.compact
     if (graph.volume.supported) {
-        PageTitle(stringResource(R.string.settings_volume))
+        PageTitle(stringResource(R.string.settings_volume), if (compact) type(32, 56, 600) else null)
         Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
         val level by graph.volume.level.collectAsState()
         val muted by graph.volume.muted.collectAsState()
@@ -67,7 +67,7 @@ internal fun SoundPage(graph: AppGraph, settings: AppSettings, set: Change) = Co
     if (graph.seatAudio.supported) {
         if (graph.volume.supported) {
             Words(
-                stringResource(R.string.settings_seats), type(32, 40, 600), Modifier.padding(top = if (compact) 8.dp else 24.dp).semantics { heading() },
+                stringResource(R.string.settings_seats), type(32, 40, 600), Modifier.padding(top = if (compact) 4.dp else 24.dp).semantics { heading() },
                 maxLines = 1,
             )
             Spacer(Modifier.height(rowGap))

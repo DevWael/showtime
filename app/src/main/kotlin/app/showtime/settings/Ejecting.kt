@@ -23,6 +23,12 @@ internal enum class EjectState {
     /** The system has let go of it. Only now it may be pulled out. */
     SAFE,
 
+    /**
+     * It went while the viewer was in the storage page of the unit. Perhaps that page let go of it, perhaps it was
+     * pulled out. We cannot know, and so do not say it was safe.
+     */
+    GONE,
+
     /** Something still holds on to it. */
     BUSY,
 }
@@ -48,10 +54,9 @@ internal class Ejecting(
                 all.update { states ->
                     states.mapNotNull { (id, state) ->
                         when {
-                            // Let go of in the unit's own storage page.
-                            id !in now && state == EjectState.ASKED -> id to EjectState.SAFE
+                            id !in now && state == EjectState.ASKED -> id to EjectState.GONE
                             // Put back in.
-                            id in now && id !in before && state == EjectState.SAFE -> null
+                            id in now && id !in before && (state == EjectState.SAFE || state == EjectState.GONE) -> null
                             else -> id to state
                         }
                     }.toMap()

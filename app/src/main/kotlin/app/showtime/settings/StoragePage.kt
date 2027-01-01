@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,7 +68,9 @@ internal fun StoragePage(graph: AppGraph) = Column(Modifier.fillMaxHeight()) {
 
     PageTitle(stringResource(R.string.settings_where))
     Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
-    val shown = volumes.filter { it.mounted || states[it.id] == EjectState.SAFE }
+    val shown = volumes.filter { it.mounted || states[it.id] in out }
+    // Eject goes, and the cards below may move up.
+    LaunchedEffect(shown.map { it.id }, states) { graph.tapGuard.viewChanged() }
     var index by rememberSaveable { mutableIntStateOf(0) }
     val page = Page(index, if (shown.size > 3) 2 else 3, shown.size)
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp)) {
@@ -82,28 +85,30 @@ internal fun StoragePage(graph: AppGraph) = Column(Modifier.fillMaxHeight()) {
     Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
 }
 
+private val out = listOf(EjectState.SAFE, EjectState.GONE)
+
 @Composable
 private fun Drive(graph: AppGraph, volume: Volume, state: EjectState?, ejecting: Ejecting) {
     val compact = Showtime.compact
     val c = Showtime.colors
-    val safe = state == EjectState.SAFE
+    val gone = state in out
     val shape = RoundedCornerShape(36.dp)
     val words = wording()
     Row(
         Modifier
             .fillMaxWidth()
             .height(if (compact) 142.dp else 164.dp)
-            .then(if (safe) Modifier.border(4.dp, c.s3, shape) else Modifier.background(c.s2, shape))
+            .then(if (gone) Modifier.border(4.dp, c.s3, shape) else Modifier.background(c.s2, shape))
             .padding(horizontal = if (compact) 20.dp else 28.dp),
         Arrangement.spacedBy(if (compact) 16.dp else 24.dp),
         Alignment.CenterVertically,
     ) {
-        Icon(volume.kind.icon, if (compact) 60.dp else 72.dp, color = if (safe) c.dim else c.ink)
+        Icon(volume.kind.icon, if (compact) 60.dp else 72.dp, color = if (gone) c.dim else c.ink)
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
             Words(stringResource(volume.kind.title), type(34, 42, 700), maxLines = 1)
             when (state) {
-                EjectState.SAFE -> {
-                    Words(stringResource(R.string.settings_safe), type(30, 38), color = c.dim, maxLines = 1)
+                EjectState.SAFE, EjectState.GONE -> {
+                    Words(stringResource(if (state == EjectState.SAFE) R.string.settings_safe else R.string.settings_gone), type(30, 38), color = c.dim, maxLines = 1)
                     val waiting by graph.queue.entries.collectAsState()
                     val count = waiting.count { it.video.volumeId == volume.id }
                     if (count > 0) {
@@ -120,7 +125,7 @@ private fun Drive(graph: AppGraph, volume: Volume, state: EjectState?, ejecting:
                 }
             }
         }
-        if (safe) {
+        if (state == EjectState.SAFE) {
             Icon(R.drawable.ic_tick_circle, 72.dp, Modifier.padding(end = if (compact) 0.dp else 20.dp))
         } else if (ejecting.offered(volume)) {
             Eject(volume, state == EjectState.WORKING) { ejecting.eject(volume) }

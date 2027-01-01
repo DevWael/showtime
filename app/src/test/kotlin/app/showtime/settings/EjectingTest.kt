@@ -67,10 +67,13 @@ class EjectingTest {
         assertEquals("not safe just because a page was opened", EjectState.ASKED, it.states.value[Samples.USB])
         mounted(Samples.USB, false)
         runCurrent()
-        assertEquals(EjectState.SAFE, it.states.value[Samples.USB])
+        assertEquals("let go of or pulled out, nobody knows", EjectState.GONE, it.states.value[Samples.USB])
         it.cameBack()
         advanceTimeBy(60_000)
-        assertEquals(EjectState.SAFE, it.states.value[Samples.USB])
+        assertEquals(EjectState.GONE, it.states.value[Samples.USB])
+        mounted(Samples.USB, true)
+        runCurrent()
+        assertNull("in again", it.states.value[Samples.USB])
     }
 
     @Test

@@ -60,6 +60,7 @@ import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.StepperRow
 import app.showtime.core.ui.SwitchRow
 import app.showtime.core.ui.Words
+import app.showtime.core.ui.driverSide
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.type
 import app.showtime.core.ui.unitBrightness
@@ -185,7 +186,7 @@ private fun RowScope.Fit(text: Int, fit: PictureFit, settings: AppSettings, pict
             }
         }
         Spacer(Modifier.width(if (compact) 12.dp else 18.dp))
-        Words(stringResource(text), type(if (compact) 26 else 29, if (compact) 30 else 34, 650), Modifier.weight(1f), maxLines = 2)
+        Words(stringResource(text), type(if (compact) 26 else 29, if (compact) 30 else 34, 650), Modifier.weight(1f), maxLines = 2, align = driverSide)
         if (picked) PickedTick(if (compact) 32.dp else 40.dp)
         Spacer(Modifier.width(if (compact) 12.dp else 18.dp))
     }

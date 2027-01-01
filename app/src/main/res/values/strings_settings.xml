@@ -68,6 +68,7 @@
     <string name="settings_eject_drive">Eject the %1$s</string>
     <string name="settings_ejecting">One moment</string>
     <string name="settings_safe">Safe to take out.</string>
+    <string name="settings_gone">No longer in use.</string>
     <string name="settings_busy">Still in use. Close other apps and try again.</string>
     <plurals name="settings_still_waiting">
         <item quantity="one">%1$d film in Up next is on it.</item>
