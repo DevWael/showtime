@@ -5,6 +5,9 @@
 #   tools/check.sh           the usual check
 #   tools/check.sh --clean   throws away everything built before, first
 #
+# VLC is fetched when it is not in app/libs. When that cannot be done, the build without VLC is checked, and the summary
+# says so.
+#
 # Only one check runs on a machine at a time; the others wait their turn.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -38,6 +41,7 @@ if ! flock -n 9; then
 fi
 
 out=app/build
+tools/get_vlc.sh || echo "Checking the build without VLC."
 # With VLC there is one APK for each kind of processor (docs/DEVELOPING.md).
 abis=
 [ -f app/libs/libvlc.aar ] && abis="arm64-v8a armeabi-v7a x86_64"
@@ -148,9 +152,11 @@ if bad or not total:
 
 ok = not changed and {build, inside, lint_ok, tests_ok} == {"passed"}
 dirty = " with changes that are not committed" if git("status", "--porcelain") else ""
+vlc = "in the build" if ":" in apk else "not in the build"
 print(f"""
 Showtime check: {"PASSED" if ok else "FAILED"}
 Commit:       {git("rev-parse", "--short=10", "HEAD")} on {git("branch", "--show-current") or "no branch"}{dirty}
+VLC:          {vlc}
 Debug APK:    {build} ({size})
 Inside APK:   {inside} (no design pictures, no internet permission)
 Lint:         {lint_ok} ({lint_says})
