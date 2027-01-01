@@ -33,7 +33,7 @@ private const val ID = "1234-abcd"
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [29])
 class OwnWalkTest {
-    private val unit = TestUnit()
+    private var unit = TestUnit()
     private val library get() = unit.library
     private val stick = java.nio.file.Files.createTempDirectory("stick").toFile()
     private val tablet = java.nio.file.Files.createTempDirectory("tablet").toFile()
@@ -502,6 +502,31 @@ class OwnWalkTest {
         assertNull("nor does Storage offer it", library.folderRequest(ID))
         assertEquals(1, library.filesSeen(ID))
         assertTrue(library.canSee(ID))
+    }
+
+    @Test
+    fun aDriveThatOpensAMomentAfterThePermissionAsksForNoFolder() = runBlocking {
+        // Android has long read the drive, so nothing else makes the library wait.
+        unit.close()
+        unit = TestUnit(TestUnit.quick.copy(graceMs = 0, openingMs = 600))
+        put("a.avi")
+        unit.own.refused += stick.name
+        var first = 0L
+        unit.own.onList = {
+            if (first == 0L) first = System.nanoTime()
+            if (System.nanoTime() - first > 500_000_000) unit.own.refused.clear()
+        }
+        picker()
+        unit.own.roots[ID] = stick
+        unit.put(USB)
+        val states = CopyOnWriteArrayList<ScanState>()
+        val watching = unit.scope.launch { library.scan.collect { states += it } }
+        library.start()
+        unit.await("the film") { "a.avi" in unit.shown(ID) }
+        unit.await("the end") { library.scan.value == ScanState.Done }
+        watching.cancel()
+        assertTrue("$states", states.none { it is ScanState.NeedsFolder })
+        assertNull(library.folderRequest(ID))
     }
 
     @Test

@@ -93,6 +93,8 @@ data class Patience(
     val listAgainMs: Long = 5_000,
     /** A walk that could not read everything is tried once more after this. */
     val walkAgainMs: Long = 30_000,
+    /** After a yes to its question Android takes up to a second to open the drives to an app that is running. */
+    val openingMs: Long = 2_000,
 )
 
 /**
@@ -569,7 +571,12 @@ class RealLibrary(
         if (!walksItself(allowed)) return null
         val root = fileWalker.root(d)
         if (root != null && lastLook(d) != null) return root
-        val can = if (root == null) false else fileWalker.canList(d.id, root)
+        var can = if (root == null) false else fileWalker.canList(d.id, root)
+        // Not believed at the first look.
+        if (root != null && can == false && listable[d.id] == null) {
+            delay(patience.openingMs)
+            can = fileWalker.canList(d.id, root)
+        }
         // Once it could, a failure is the drive's and not the unit's way.
         if (can == true) listable[d.id] = true else if (can == false) listable.putIfAbsent(d.id, false)
         return root.takeIf { can != false }

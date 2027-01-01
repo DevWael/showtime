@@ -9,13 +9,14 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
@@ -239,21 +240,27 @@ open class FileWalk(private val limitMs: Long = 10_000) {
     private suspend fun <T : Any> ask(volumeId: String, look: (step: () -> Unit) -> T?): T? {
         if (stuck[volumeId]?.isCompleted == false) return null
         val steps = AtomicInteger()
-        val work = threads.async {
+        // Apart from the work, which can only end when the drive answers.
+        val answer = CompletableDeferred<T?>()
+        running[answer] = volumeId
+        val work = threads.launch {
             try {
-                look {
-                    ensureActive()
-                    steps.incrementAndGet()
-                }
-            } catch (_: SecurityException) {
-                null
+                answer.complete(
+                    look {
+                        answer.ensureActive()
+                        steps.incrementAndGet()
+                    },
+                )
+            } catch (_: CancellationException) {
+                // Nobody waits any more.
+            } catch (_: RuntimeException) {
+                answer.complete(null)
             }
         }
-        running[work] = volumeId
         try {
             while (true) {
                 val before = steps.get()
-                if (withTimeoutOrNull(limitMs) { work.join() } != null) return work.await()
+                if (withTimeoutOrNull(limitMs) { answer.join() } != null) return answer.await()
                 if (steps.get() == before) {
                     stuck[volumeId] = work
                     return null
@@ -264,14 +271,14 @@ open class FileWalk(private val limitMs: Long = 10_000) {
             currentCoroutineContext().ensureActive()
             return null
         } finally {
-            running -= work
-            work.cancel()
+            running -= answer
+            answer.cancel()
         }
     }
 
-    /** The drive goes: no more looks at it than the one under way. */
+    /** The drive goes. Whoever waits for it gets null at once, and nothing more of it is read. */
     fun stop(volumeId: String) {
-        running.forEach { (work, drive) -> if (drive == volumeId) work.cancel() }
+        running.forEach { (answer, drive) -> if (drive == volumeId) answer.cancel() }
         stuck -= volumeId
     }
 

@@ -418,7 +418,7 @@ class TestUnit(private val patience: Patience = quick) {
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150, goneMs = 100, listAgainMs = 100, walkAgainMs = 400)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150, goneMs = 100, listAgainMs = 100, walkAgainMs = 400, openingMs = 150)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)
