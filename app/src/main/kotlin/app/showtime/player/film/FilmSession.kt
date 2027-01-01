@@ -1,0 +1,638 @@
+@file:OptIn(UnstableApi::class)
+
+package app.showtime.player.film
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import app.showtime.core.device.PlayerSession
+import app.showtime.core.model.AppSettings
+import app.showtime.core.model.PlayerState
+import app.showtime.core.model.RepeatMode
+import app.showtime.core.model.TrackChoice
+import app.showtime.core.model.Video
+import app.showtime.core.model.WhenCarStarts
+import app.showtime.core.nav.AppGraph
+import app.showtime.core.nav.CantPlayReason
+import app.showtime.core.nav.Destination
+import app.showtime.player.chapters.ChapterReader
+import app.showtime.player.chapters.Chapters
+import app.showtime.player.chapters.Chapter
+import app.showtime.player.chapters.chaptersIn
+import app.showtime.player.sound.FilmSound
+import app.showtime.player.subtitles.CueStore
+import app.showtime.player.subtitles.EarlierLines
+import app.showtime.player.subtitles.SubtitleFiles
+import app.showtime.player.subtitles.Track
+import app.showtime.player.subtitles.soundTracks
+import app.showtime.player.subtitles.subtitleToShow
+import app.showtime.player.subtitles.subtitleTracks
+import app.showtime.player.subtitles.trackOf
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The film that plays. It lives with the app and follows the navigator: while the player is the page on top its film is
+ * open, and otherwise nothing is. Everything here runs on the main thread.
+ *
+ * There is one ExoPlayer. It is made when a film opens and let go when the film is closed or the app leaves the front,
+ * so the unit's decoders are free for a reversing camera or another app.
+ */
+class FilmSession(
+    private val graph: AppGraph,
+    private val sound: FilmSound,
+    private val files: OpenFiles = OpenFiles(graph.context),
+    private val players: Players = RealPlayers,
+    private val chapterReader: ChapterReader = ChapterReader(graph.context),
+    private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context),
+    private val earlierLines: EarlierLines = EarlierLines(files),
+) : PlayerSession, FilmControl {
+    override val state = MutableStateFlow(PlayerState())
+    override val film = MutableStateFlow(FilmState())
+    override val positionMs = MutableStateFlow(0L)
+    override val lines = MutableStateFlow<List<Cue>>(emptyList())
+    override val player = MutableStateFlow<ExoPlayer?>(null)
+
+    private val scope = CoroutineScope(graph.scope.coroutineContext + SupervisorJob(graph.scope.coroutineContext[Job]))
+
+    /** Everything that belongs to one open film, and stops with it. */
+    private val work = SupervisorJob(scope.coroutineContext[Job])
+    private val filmScope = CoroutineScope(scope.coroutineContext + work)
+
+    private val settings: AppSettings get() = graph.settings.settings.value
+    private var inFront = false
+    private var shown: Destination.Player? = null
+
+    /** The viewer wants it to play. Stays true while it is held, in the background, or stopped by a broken drive. */
+    private var wanted = true
+    private var held = false
+    private var choice = TrackChoice(0)
+    private var retried = false
+    private var leaving = false
+
+    /** What Media3 or our own reader found, before the length of the film was known. */
+    private var foundChapters: List<Chapter> = emptyList()
+    private val inside = CueStore()
+    private var fromFile: CueStore? = null
+    private var fromFiles: List<Track> = emptyList()
+    private var gap: Job? = null
+    private var ticks = 0
+
+    /** Once, when the app starts. */
+    fun start() {
+        scope.launch { graph.navigator.stack.collect { show(it.last().destination as? Destination.Player) } }
+        scope.launch { graph.settings.settings.collect(::applySettings) }
+    }
+
+    fun toFront() {
+        if (inFront) return
+        inFront = true
+        val video = film.value.video ?: return
+        if (film.value.ending != null) return countDown()
+        // The car was started, or the viewer came back from another app.
+        if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) wanted = false
+        if (player.value == null) open(video.id, positionMs.value)
+    }
+
+    fun toBack() {
+        if (!inFront) return
+        inFront = false
+        savePlace()
+        closePlayer()
+    }
+
+    private fun show(d: Destination.Player?) {
+        val before = shown
+        shown = d
+        if (d == null) {
+            if (before != null) close()
+            return
+        }
+        if (d == before) return
+        val same = film.value.video?.id == d.videoId && film.value.ending == null
+        if (same && d.startMs == null) return
+        if (same && d.startMs != null && player.value != null) {
+            seekTo(d.startMs)
+            return play()
+        }
+        close()
+        // Opened before the app is in front means: it was there when the unit was switched off.
+        wanted = inFront || settings.whenCarStarts == WhenCarStarts.START_PLAYING
+        open(d.videoId, d.startMs)
+    }
+
+    // ---- Opening and closing
+
+    private fun open(videoId: Long, startMs: Long?) {
+        work.cancelChildren()
+        leaving = false
+        filmScope.launch {
+            val video = graph.videos.find(videoId)
+            if (video == null) {
+                leave { graph.navigator.back() }
+                return@launch
+            }
+            val at = Places.start(startMs, video)
+            choice = graph.videos.trackChoice(videoId)
+            positionMs.value = at
+            film.update { old ->
+                // Coming back to the same film keeps what is known about it, so nothing flickers.
+                val known = old.takeIf { it.video?.id == videoId && it.ending == null }
+                (known ?: FilmState(durationMs = video.durationMs, shape = shapeOf(video))).copy(
+                    video = video,
+                    playing = wanted,
+                    visible = false,
+                    subtitleOffsetMs = choice.subtitleOffsetMs,
+                    ending = null,
+                )
+            }
+            report()
+            if (!video.available) return@launch unplugged()
+            if (inFront) load(video, at)
+        }
+    }
+
+    private fun load(video: Video, at: Long) {
+        closePlayer()
+        val p = players.make(graph.context, files, inside)
+        player.value = p
+        p.addListener(Events(p))
+        sound.follow(p)
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(settings.audioLanguage)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        p.playbackParameters = speedOf(settings)
+        p.setMediaItem(MediaItem.fromUri(video.uri), at)
+        p.playWhenReady = wanted
+        p.prepare()
+
+        filmScope.launch { watchDrive(video.id) }
+        filmScope.launch { tick() }
+        if (foundChapters.isEmpty()) filmScope.launch {
+            val found = chapterReader.read(video.uri)
+            if (found.isNotEmpty()) chapters(found)
+        }
+        filmScope.launch {
+            fromFiles = subtitleFiles.find(video.uri, video.fileName).map { trackOf(video.fileName, it) }
+            tracks(p.currentTracks)
+        }
+    }
+
+    /** Stops, closes the file and forgets the film. */
+    private fun close() {
+        savePlace()
+        work.cancelChildren()
+        closePlayer()
+        foundChapters = emptyList()
+        fromFiles = emptyList()
+        retried = false
+        film.value = FilmState()
+        positionMs.value = 0
+        report()
+    }
+
+    private fun closePlayer() {
+        val p = player.value ?: return
+        positionMs.value = placeIn(p)
+        player.value = null
+        held = false
+        gap?.cancel()
+        work.cancelChildren()
+        sound.letGo()
+        p.release()
+        inside.clear()
+        fromFile = null
+        lines.value = emptyList()
+        film.update { it.copy(visible = false) }
+        report()
+    }
+
+    override fun releaseVolume(volumeId: String) {
+        if (film.value.video?.volumeId != volumeId) return
+        close()
+        files.awaitClosed(CLOSE_MS)
+        // Nothing may ask for the film again while its drive is on the way out.
+        if (shown != null) leave { graph.navigator.back() }
+    }
+
+    /** One way out only, whatever else happens at the same moment. */
+    private inline fun leave(go: () -> Unit) {
+        if (leaving || graph.navigator.stack.value.last().destination !is Destination.Player) return
+        leaving = true
+        go()
+    }
+
+    // ---- What the viewer does
+
+    override fun play() {
+        wanted = true
+        held = false
+        retried = false
+        player.value?.play()
+        film.update { it.copy(playing = true) }
+        report()
+    }
+
+    override fun pause() {
+        wanted = false
+        held = false
+        player.value?.pause()
+        film.update { it.copy(playing = false) }
+        savePlace()
+        report()
+    }
+
+    override fun hold() {
+        held = true
+        player.value?.pause()
+    }
+
+    override fun letGo() {
+        if (!held) return
+        held = false
+        if (wanted) player.value?.play()
+    }
+
+    override fun seekTo(ms: Long) {
+        positionMs.value = ms
+        val p = player.value ?: return
+        p.seekTo(ms)
+        showLines()
+        fillGap()
+        savePlace()
+    }
+
+    override fun playNext() {
+        savePlace()
+        scope.launch { goOn() }
+    }
+
+    override fun stopHere() {
+        leave { graph.navigator.back() }
+    }
+
+    /** Instead of a film that cannot play. */
+    fun playNextInstead() {
+        scope.launch {
+            val next = graph.queue.takeNext() ?: return@launch
+            graph.navigator.replace(Destination.Player(next.video.id))
+        }
+    }
+
+    // ---- The end
+
+    private fun ended() {
+        val video = film.value.video ?: return
+        positionMs.value = film.value.durationMs
+        scope.launch {
+            graph.videos.markWatched(video.id)
+            if (film.value.video?.id != video.id) return@launch
+            when (val next = after(video)) {
+                WhatNext.Again -> again()
+                WhatNext.Nothing -> leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
+                is WhatNext.Film -> {
+                    film.update { it.copy(ending = Ending(next.video, if (next.byItself) COUNT_FROM else null)) }
+                    graph.tapGuard.viewChanged()
+                    countDown()
+                }
+            }
+        }
+    }
+
+    private fun after(video: Video) =
+        whatNext(settings.repeat, settings.playOneAfterAnother, graph.queue.entries.value, video)
+
+    private fun again() {
+        film.update { it.copy(ending = null) }
+        seekTo(0)
+        play()
+    }
+
+    private fun countDown() {
+        if (film.value.ending?.seconds == null) return
+        filmScope.launch {
+            while (true) {
+                delay(1_000)
+                // While the app is away nobody sees the seconds go by.
+                if (!inFront) return@launch
+                val video = film.value.video ?: return@launch
+                val seconds = (film.value.ending?.seconds ?: return@launch) - 1
+                // The list can change meanwhile, for instance because its drive came out.
+                val next = after(video)
+                if (next !is WhatNext.Film) {
+                    return@launch leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
+                }
+                if (seconds <= 0) {
+                    scope.launch { goOn() }
+                    return@launch
+                }
+                film.update { it.copy(ending = Ending(next.video, seconds)) }
+            }
+        }
+    }
+
+    private var goingOn = false
+
+    private suspend fun goOn() {
+        val video = film.value.video ?: return
+        if (goingOn) return
+        goingOn = true
+        try {
+            if (settings.repeat == RepeatMode.ALL) graph.queue.add(video.id)
+            val next = graph.queue.takeNext()
+            when {
+                next == null -> if (film.value.ending != null) leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
+                next.video.id == video.id -> if (player.value != null) again() else open(video.id, 0)
+                else -> graph.navigator.go(Destination.Player(next.video.id))
+            }
+        } finally {
+            goingOn = false
+        }
+    }
+
+    // ---- When something is wrong
+
+    private fun cantPlay(reason: CantPlayReason) {
+        val video = film.value.video ?: return
+        savePlace()
+        closePlayer()
+        leave { graph.navigator.replace(Destination.CantPlay(video.id, reason)) }
+    }
+
+    /** The drive is gone. The place is kept, and the film carries on from there when it is back. */
+    private fun unplugged() {
+        val video = film.value.video ?: return
+        savePlace()
+        closePlayer()
+        leave { graph.navigator.replace(Destination.Unplugged(video.id, positionMs.value)) }
+    }
+
+    private suspend fun watchDrive(videoId: Long) {
+        graph.videos.observeOne(videoId).first { it != null && !it.available }
+        unplugged()
+    }
+
+    private fun failed(p: ExoPlayer, error: PlaybackException) {
+        val video = film.value.video ?: return
+        positionMs.value = placeIn(p)
+        when (val problem = problemOf(error, video)) {
+            is Problem.Hopeless -> cantPlay(problem.reason)
+            Problem.Passing -> if (retried) cantPlay(CantPlayReason.DAMAGED) else again(p)
+            Problem.Unreadable -> filmScope.launch {
+                // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
+                // come back, its films get new addresses.
+                val news = withTimeoutOrNull(DRIVE_NEWS_MS) {
+                    graph.videos.observeOne(video.id).first { it == null || !it.available || it.uri != video.uri }
+                }
+                when {
+                    news != null && !news.available -> unplugged()
+                    news != null -> open(video.id, positionMs.value)
+                    retried -> cantPlay(
+                        if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) CantPlayReason.GONE else CantPlayReason.DAMAGED,
+                    )
+                    else -> again(p)
+                }
+            }
+        }
+    }
+
+    private fun again(p: ExoPlayer) {
+        retried = true
+        if (player.value === p) p.prepare()
+    }
+
+    // ---- What the player says
+
+    private inner class Events(private val p: ExoPlayer) : Player.Listener {
+        private val current get() = player.value === p
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (!current) return
+            if (playbackState == Player.STATE_READY) {
+                val length = p.duration
+                if (length != C.TIME_UNSET && length != film.value.durationMs) {
+                    film.update { it.copy(durationMs = length) }
+                    chapters(foundChapters)
+                }
+                report()
+            }
+            if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!current || held || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) return
+            // Another app took the sound for good, or the headphones came out.
+            wanted = playWhenReady
+            film.update { it.copy(playing = playWhenReady) }
+            if (!playWhenReady) savePlace()
+            report()
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (!current) return
+            problemIn(tracks)?.let { return cantPlay(it) }
+            if (foundChapters.isEmpty()) chapters(chaptersIn(tracks.groups.map { it.getTrackFormat(0) }))
+            tracks(tracks)
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (!current || videoSize.height == 0 || videoSize.width == 0) return
+            film.update { it.copy(shape = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height) }
+        }
+
+        override fun onRenderedFirstFrame() {
+            if (current) film.update { it.copy(visible = true) }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (current) failed(p, error)
+        }
+    }
+
+    private fun chapters(found: List<Chapter>) {
+        foundChapters = found
+        film.update { it.copy(chapters = Chapters.of(found, it.durationMs)) }
+    }
+
+    private fun tracks(tracks: Tracks) {
+        if (tracks.isEmpty) return
+        val subtitles = subtitleTracks(tracks) + fromFiles
+        val sounds = soundTracks(tracks)
+        film.update { it.copy(subtitles = subtitles, sounds = sounds) }
+        useSound(sounds.find { it.id == choice.audioTrack }, tracks)
+        useSubtitle(subtitleToShow(subtitles, choice, settings, Locale.getDefault()))
+    }
+
+    // ---- Sound and subtitle tracks
+
+    override fun pickSound(track: Track) {
+        remember(choice.copy(audioTrack = track.id))
+        useSound(track, player.value?.currentTracks ?: return)
+    }
+
+    private fun useSound(picked: Track?, tracks: Tracks) {
+        val p = player.value ?: return
+        val group = picked?.inside
+        if (group != null && p.trackSelectionParameters.overrides[group] == null) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(group, 0)).build()
+        }
+        val heard = tracks.groups.find { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.mediaTrackGroup
+        film.update { f -> f.copy(sound = picked ?: f.sounds.find { it.inside == heard }) }
+    }
+
+    override fun pickSubtitle(track: Track?) {
+        remember(choice.copy(subtitleTrack = track?.id, subtitlesOff = track == null))
+        if (track?.language != null) scope.launch { graph.settings.update { it.copy(subtitleLanguage = track.language) } }
+        useSubtitle(track)
+    }
+
+    private fun useSubtitle(track: Track?) {
+        val p = player.value ?: return
+        val before = film.value.subtitle
+        if (track == before && (track?.file == null || fromFile != null)) {
+            val on = track?.inside == null || p.trackSelectionParameters.overrides[track.inside] != null
+            if (on) return
+        }
+        film.update { it.copy(subtitle = track) }
+        fromFile = null
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, track?.inside == null)
+            .apply { if (track?.inside != null) setOverrideForType(TrackSelectionOverride(track.inside, 0)) }
+            .build()
+        showLines()
+        if (track?.file != null) filmScope.launch {
+            val read = subtitleFiles.read(track.file)
+            if (film.value.subtitle != track) return@launch
+            if (read != null) {
+                fromFile = read
+                showLines()
+            } else {
+                // Nothing in it can be read, so it is not offered either.
+                fromFiles = fromFiles - track
+                tracks(p.currentTracks)
+            }
+        }
+        fillGap(always = true)
+    }
+
+    override fun moveSubtitles(offsetMs: Long) {
+        val to = offsetMs.coerceIn(-AppSettings.SUBTITLE_LIMIT_MS, AppSettings.SUBTITLE_LIMIT_MS)
+        remember(choice.copy(subtitleOffsetMs = to))
+        film.update { it.copy(subtitleOffsetMs = to) }
+        showLines()
+        fillGap()
+    }
+
+    private fun remember(new: TrackChoice) {
+        choice = new
+        scope.launch { graph.videos.saveTrackChoice(new) }
+    }
+
+    /** See [EarlierLines]. */
+    private fun fillGap(always: Boolean = false) {
+        gap?.cancel()
+        val f = film.value
+        val track = f.subtitle ?: return
+        if (track.inside == null || (f.subtitleOffsetMs <= 0 && !always)) return
+        val uri = f.video?.uri ?: return
+        val index = f.subtitles.indexOf(track)
+        gap = filmScope.launch {
+            delay(GAP_REST_MS)
+            val toUs = (player.value ?: return@launch).currentPosition * 1_000
+            val fromUs = toUs - f.subtitleOffsetMs.coerceAtLeast(0) * 1_000 - LONG_LINE_US
+            earlierLines.fetch(uri, index, fromUs, toUs, inside::add)
+        }
+    }
+
+    // ---- Time
+
+    private suspend fun tick() {
+        while (true) {
+            val p = player.value ?: return
+            if (++ticks % 4 == 0 && !held && film.value.ending == null && p.playbackState == Player.STATE_READY) {
+                positionMs.value = placeIn(p)
+            }
+            if (ticks % 20 == 0) report()
+            if (ticks % 100 == 0 && p.isPlaying) savePlace()
+            showLines()
+            delay(TICK_MS)
+        }
+    }
+
+    private fun showLines() {
+        val p = player.value ?: return
+        val from = if (film.value.subtitle?.file != null) fromFile else inside
+        val now = when {
+            film.value.subtitle == null || from == null -> emptyList()
+            else -> from.at((p.currentPosition - film.value.subtitleOffsetMs) * 1_000)
+        }
+        if (now != lines.value) lines.value = now
+    }
+
+    private fun placeIn(p: ExoPlayer) = when {
+        film.value.ending != null -> positionMs.value
+        p.playbackState == Player.STATE_ENDED -> film.value.durationMs
+        else -> p.currentPosition.coerceAtLeast(0)
+    }
+
+    private fun savePlace() {
+        val video = film.value.video ?: return
+        val p = player.value ?: return
+        // Once it has ended it is marked as watched, and that must not be undone.
+        if (film.value.ending != null || p.playbackState == Player.STATE_ENDED) return
+        val at = placeIn(p)
+        val length = film.value.durationMs
+        scope.launch {
+            if (Places.nearEnd(at, length)) graph.videos.markWatched(video.id) else graph.videos.savePosition(video.id, at)
+        }
+    }
+
+    private fun report() {
+        val f = film.value
+        state.value = if (f.video == null) {
+            PlayerState()
+        } else {
+            PlayerState(f.video.id, f.playing && player.value != null, positionMs.value, f.durationMs, settings.speed, f.video.volumeId)
+        }
+    }
+
+    private fun applySettings(s: AppSettings) {
+        sound.apply(s)
+        val p = player.value ?: return
+        if (p.playbackParameters != speedOf(s)) p.playbackParameters = speedOf(s)
+    }
+
+    private companion object {
+        const val TICK_MS = 50L
+        const val COUNT_FROM = 10
+        const val CLOSE_MS = 1_500L
+        const val DRIVE_NEWS_MS = 3_000L
+        const val GAP_REST_MS = 300L
+        const val LONG_LINE_US = 10_000_000L
+
+        /** The pitch stays 1, so voices keep their own sound. */
+        fun speedOf(s: AppSettings) = PlaybackParameters(s.speed, 1f)
+        fun shapeOf(v: Video) = if (v.width > 0 && v.height > 0) v.width.toFloat() / v.height else 16f / 9f
+    }
+}
