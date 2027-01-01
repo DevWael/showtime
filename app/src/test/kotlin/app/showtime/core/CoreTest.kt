@@ -98,6 +98,26 @@ class NavigatorTest {
     }
 
     @Test
+    fun anotherPageAfterTheLanguageTakesThePlaceOfSound() {
+        nav.goTo(MenuItem.SETTINGS)
+        val id = nav.stack.value.last().id
+        for (page in listOf(SettingsPage.SOUND, SettingsPage.PICTURE)) {
+            nav.go(Destination.Settings(SettingsPage.SOUND))
+            nav.go(Destination.Settings(SettingsPage.SOUND_LANGUAGE))
+            nav.go(Destination.Settings(page))
+            assertEquals(listOf(Destination.Home, Destination.Settings(page)), here)
+            assertEquals(id, nav.stack.value.last().id)
+        }
+        nav.back()
+        assertEquals(listOf<Destination>(Destination.Home), here)
+
+        // Straight to the language, with no settings page below.
+        nav.go(Destination.Settings(SettingsPage.SOUND_LANGUAGE))
+        nav.go(Destination.Settings(SettingsPage.SOUND))
+        assertEquals(listOf(Destination.Home, Destination.Settings(SettingsPage.SOUND)), here)
+    }
+
+    @Test
     fun replace() {
         nav.go(Destination.Reading())
         nav.replace(Destination.Library("usb"))
@@ -115,7 +135,16 @@ class NavigatorTest {
         nav.go(Destination.CantPlay(5, CantPlayReason.TOO_LARGE))
         val next = StackNavigator()
         next.restore(nav.save())
-        assertEquals(nav.stack.value, next.stack.value)
+        // All but the place the film was opened at: it carries on from where it got to.
+        assertEquals(
+            listOf(
+                Destination.Home, Destination.Folder("usb", "Alps by air"), Destination.Player(5),
+                Destination.CantPlay(5, CantPlayReason.TOO_LARGE),
+            ),
+            next.stack.value.map { it.destination },
+        )
+        assertEquals(nav.stack.value.map { it.id }, next.stack.value.map { it.id })
+        assertEquals("only then", Destination.Player(5, 12_000), here[2])
         next.go(Destination.Queue)
         assertEquals(next.stack.value.size, next.stack.value.map { it.id }.toSet().size)
         next.restore("from another version")

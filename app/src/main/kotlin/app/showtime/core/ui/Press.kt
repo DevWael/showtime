@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -77,6 +78,26 @@ fun Modifier.guardTaps(guard: TapGuard): Modifier = pointerInput(guard) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 event.changes.forEach { it.consume() }
             } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+/**
+ * Keeps every touch from what is inside while [blocked]. A finger that is down when that starts loses its press, and
+ * one that went down meanwhile does nothing until all fingers are up, also when [blocked] has ended by then.
+ */
+@Composable
+fun Modifier.blockTouch(blocked: Boolean): Modifier {
+    val now by rememberUpdatedState(blocked)
+    return pointerInput(Unit) {
+        awaitPointerEventScope {
+            var swallow = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (now) swallow = true
+                if (swallow) event.changes.forEach { it.consume() }
+                if (event.changes.none { it.pressed }) swallow = false
+            }
         }
     }
 }

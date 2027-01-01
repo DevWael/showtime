@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,12 +114,17 @@ fun PickTile(text: String, picked: Boolean, onClick: () -> Unit, modifier: Modif
 
 /** The card a settings row stands on. */
 @Composable
-private fun RowCard(modifier: Modifier, content: @Composable RowScope.() -> Unit) = Row(
+private fun RowCard(
+    modifier: Modifier,
+    start: Dp = 22.dp,
+    end: Dp = 8.dp,
+    content: @Composable RowScope.() -> Unit,
+) = Row(
     modifier
         .fillMaxWidth()
         .height(92.dp)
         .background(LocalColors.current.s2, RoundedCornerShape(30.dp))
-        .padding(start = 22.dp, end = 8.dp),
+        .padding(start = start, end = end),
     verticalAlignment = Alignment.CenterVertically,
     content = content,
 )
@@ -130,9 +137,9 @@ fun <T> ChoiceRow(
     chosen: T,
     onChoose: (T) -> Unit,
     modifier: Modifier = Modifier,
-    optionsWidth: Dp = if (LocalCompact.current) 360.dp else 456.dp,
+    optionsWidth: Dp = if (LocalCompact.current) 348.dp else 456.dp,
 ) = RowCard(modifier) {
-    Words(label, ShowtimeType.row, Modifier.weight(1f), maxLines = 1, fitDownTo = 24.sp)
+    Words(label, ShowtimeType.row, Modifier.weight(1f).padding(end = 12.dp), maxLines = 1, fitDownTo = 24.sp)
     LeftToRight {
         Row(Modifier.width(optionsWidth).selectableGroup(), Arrangement.spacedBy(12.dp)) {
             for ((value, text) in options) {
@@ -189,6 +196,9 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier:
 /**
  * Less, the value, more. Null for [onLess] or [onMore] means it is at its end.
  * With [lessWord] and [moreWord] the buttons carry words, "Sooner" and "Later", and no signs.
+ * The value has [valueWidth], and between words up to [LONGEST_TIMING] when it needs that. A row as narrow as the panel
+ * of the small canvas moves together, and there [valueWidth] does not count: it is 128, enough for "Very large", or
+ * [LONGEST_TIMING] between words.
  */
 @Composable
 fun StepperRow(
@@ -202,27 +212,39 @@ fun StepperRow(
     lessWord: String? = null,
     moreWord: String? = null,
     valueWidth: Dp = 150.dp,
-) = RowCard(modifier) {
-    Words(label, ShowtimeType.row, Modifier.weight(1f), maxLines = 1, fitDownTo = 24.sp)
-    // Less stays left of more, whichever side the driver sits.
-    LeftToRight {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            StepButton(R.drawable.ic_minus, lessWord, lessLabel, onLess)
-            Words(
-                value,
-                if (lessWord == null) type(30, 38, 700, tabular = true) else type(26, 32, 700, tabular = true),
-                Modifier.width(valueWidth).semantics { liveRegion = LiveRegionMode.Polite },
-                maxLines = 1,
-                align = TextAlign.Center,
-                fitDownTo = 24.sp,
-            )
-            StepButton(R.drawable.ic_plus, moreWord, moreLabel, onMore)
+) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val narrow = maxWidth < 480.dp
+    val gap = if (narrow) 4.dp else 6.dp
+    val room = when {
+        narrow -> Modifier.width(if (lessWord == null) 128.dp else LONGEST_TIMING)
+        lessWord == null -> Modifier.width(valueWidth)
+        else -> Modifier.widthIn(valueWidth, maxOf(valueWidth, LONGEST_TIMING))
+    }
+    RowCard(Modifier, start = if (narrow) 14.dp else 22.dp, end = if (narrow) 6.dp else 8.dp) {
+        Words(label, ShowtimeType.row, Modifier.weight(1f).padding(end = gap), maxLines = 1, fitDownTo = 24.sp)
+        // Less stays left of more, whichever side the driver sits.
+        LeftToRight {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                StepButton(R.drawable.ic_minus, lessWord, lessLabel, onLess, narrow)
+                Words(
+                    value,
+                    if (lessWord == null) type(30, 38, 700, tabular = true) else type(26, 32, 700, tabular = true),
+                    room.semantics { liveRegion = LiveRegionMode.Polite },
+                    maxLines = 1,
+                    align = TextAlign.Center,
+                    fitDownTo = 24.sp,
+                )
+                StepButton(R.drawable.ic_plus, moreWord, moreLabel, onMore, narrow)
+            }
         }
     }
 }
 
+/** Room for "10.5 s sooner" at 24sp. */
+private val LONGEST_TIMING = 158.dp
+
 @Composable
-private fun StepButton(@DrawableRes icon: Int, word: String?, label: String, onClick: (() -> Unit)?) {
+private fun StepButton(@DrawableRes icon: Int, word: String?, label: String, onClick: (() -> Unit)?, narrow: Boolean) {
     if (word == null) {
         IconButton(
             icon, label, onClick ?: {}, width = 76.dp, height = 76.dp, look = ButtonLook.ON_CARD, enabled = onClick != null,
@@ -234,12 +256,13 @@ private fun StepButton(@DrawableRes icon: Int, word: String?, label: String, onC
     Box(
         Modifier
             .height(76.dp)
+            .widthIn(min = 76.dp)
             .press(onClick ?: {}, 30.dp, label, enabled = onClick != null)
             .surface(paint, 30.dp, 3.dp)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (narrow) 5.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Words(word, type(26, 32, 650), color = paint.ink, maxLines = 1)
+        Words(word, if (narrow) type(24, 30, 650) else type(26, 32, 650), color = paint.ink, maxLines = 1)
     }
 }
 

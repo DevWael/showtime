@@ -109,6 +109,8 @@ fun LevelSlider(
                     do {
                         val event = awaitPointerEvent()
                         val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                        // Something above took the finger, for instance the player opening over this page.
+                        if (finger.isConsumed) break
                         if (finger.position != finger.previousPosition) {
                             change(LevelMath.level(finger.position.x, size.width.toFloat(), stub, grip))
                         }

@@ -45,8 +45,12 @@ import org.junit.Test
 class ShellScreens : ScreenTest() {
     @Test fun main() = screenTest("Main", mostDifferent = 2.0) { HomeSample() }
     @Test fun day() = screenTest("HomeDay", day = true, mostDifferent = 3.0) { HomeSample() }
+
+    // No limit for these two: the big picture is cut differently here than in the design, and that outweighs all the
+    // rest. The real Home cuts it right and gets a limit; the picture beside it is for looking at the other parts.
     @Test fun small() = screenTest("HomeSmall", compact = true) { HomeSample() }
     @Test fun right() = screenTest("HomeRight", rightHand = true) { HomeSample() }
+
     @Test fun driveOut() = screenTest("HomeOut", mostDifferent = 3.5) { HomeSample(out = true) }
 
     @Composable
