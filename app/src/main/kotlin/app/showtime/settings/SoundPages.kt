@@ -82,11 +82,17 @@ internal fun SoundPage(graph: AppGraph, settings: AppSettings, set: Change) = Co
                     Seats.FRONT to R.string.settings_front, Seats.BACK to R.string.settings_back,
                 )) {
                     val picked = settings.seats == seats
-                    // The picked one needs room for its tick.
+                    // The picked one needs room for its tick. On the small canvas each gets what its word needs.
+                    val share = when {
+                        !compact -> if (picked) 204f else 180f
+                        seats == Seats.DRIVER -> 108f
+                        seats == Seats.EVERYONE -> 152f
+                        else -> 172f
+                    }
                     PickTile(stringResource(text), picked, {
                         set { it.copy(seats = seats) }
                         graph.seatAudio.playFor(seats)
-                    }, Modifier.weight(if (picked && !compact) 204f else 180f))
+                    }, Modifier.weight(share))
                 }
             }
         }
@@ -129,11 +135,7 @@ internal fun LanguagePage(graph: AppGraph, settings: AppSettings, set: Change) =
         IconButton(
             R.drawable.ic_back,
             stringResource(R.string.settings_back_to_sound),
-            {
-                val before = graph.navigator.stack.value.let { it.getOrNull(it.size - 2) }?.destination
-                if (before == Destination.Settings(SettingsPage.SOUND)) graph.navigator.back()
-                else graph.navigator.replace(Destination.Settings(SettingsPage.SOUND))
-            },
+            { graph.navigator.go(Destination.Settings(SettingsPage.SOUND)) },
             width = 84.dp,
             height = 84.dp,
         )

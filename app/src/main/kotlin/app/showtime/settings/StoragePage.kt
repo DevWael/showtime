@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,16 +35,19 @@ import app.showtime.R
 import app.showtime.core.model.Page
 import app.showtime.core.model.Volume
 import app.showtime.core.nav.AppGraph
-import app.showtime.core.ui.ActionButton
 import app.showtime.core.ui.AmountBar
 import app.showtime.core.ui.BrandFooter
 import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.Icon
+import app.showtime.core.ui.LeftToRight
 import app.showtime.core.ui.PageRow
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.ShowtimeType
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.icon
+import app.showtime.core.ui.paint
+import app.showtime.core.ui.press
+import app.showtime.core.ui.surface
 import app.showtime.core.ui.title
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
@@ -133,13 +137,18 @@ private fun Eject(volume: Volume, working: Boolean, onClick: () -> Unit) {
         }
         return
     }
-    val name = stringResource(volume.kind.title)
-    ActionButton(
-        stringResource(R.string.settings_eject),
-        onClick,
-        Modifier.width(if (Showtime.compact) 160.dp else 176.dp),
-        R.drawable.ic_eject,
-        ButtonLook.ON_CARD,
-        label = stringResource(R.string.settings_eject_drive, name),
-    )
+    val paint = ButtonLook.ON_CARD.paint()
+    LeftToRight {
+        Row(
+            Modifier
+                .size(if (Showtime.compact) 160.dp else 176.dp, 96.dp)
+                .press(onClick, 30.dp, stringResource(R.string.settings_eject_drive, stringResource(volume.kind.title)))
+                .surface(paint, 30.dp, 0.dp),
+            Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            Alignment.CenterVertically,
+        ) {
+            Icon(R.drawable.ic_eject, 44.dp, color = paint.ink)
+            Words(stringResource(R.string.settings_eject), ShowtimeType.button, color = paint.ink, maxLines = 1)
+        }
+    }
 }
