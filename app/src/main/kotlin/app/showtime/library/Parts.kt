@@ -112,9 +112,13 @@ internal fun Resources.useDrive(volume: Volume, volumes: List<Volume>, first: Bo
     else -> getString(R.string.library_use, nameOf(volume, volumes))
 }
 
-internal fun Resources.theDrive(video: Video, volumes: List<Volume>): String {
-    val number = volumes.find { it.id == video.volumeId }?.let { numberOf(it, volumes) } ?: 1
-    val name = the(video.volumeKind)
+internal fun Resources.theDrive(video: Video, volumes: List<Volume>): String =
+    volumes.find { it.id == video.volumeId }?.let { the(it, volumes) } ?: the(video.volumeKind)
+
+/** "the USB drive", and "the USB drive 2" when there are two. */
+internal fun Resources.the(volume: Volume, volumes: List<Volume>): String {
+    val number = numberOf(volume, volumes)
+    val name = the(volume.kind)
     return if (number < 2) name else getString(R.string.library_drive_number, name, number)
 }
 
@@ -125,13 +129,13 @@ internal fun Resources.plugIn(kind: VolumeKind) =
  * What to do in the folder picker. From Android 11 on it does not give away an SD card as a whole, only a folder on it;
  * a USB drive it does.
  */
-internal fun Resources.folderHelp(kind: VolumeKind, elsewhere: Boolean): String {
-    val inside = kind == VolumeKind.SD && Build.VERSION.SDK_INT >= 30
+internal fun Resources.folderHelp(volume: Volume, volumes: List<Volume>, elsewhere: Boolean): String {
+    val inside = volume.kind == VolumeKind.SD && Build.VERSION.SDK_INT >= 30
     return when {
         elsewhere && inside -> getString(R.string.library_folder_other_sd)
-        elsewhere -> getString(R.string.library_folder_other, the(kind))
+        elsewhere -> getString(R.string.library_folder_other, the(volume, volumes))
         inside -> getString(R.string.library_folder_text_sd)
-        else -> getString(R.string.library_folder_text, the(kind))
+        else -> getString(R.string.library_folder_text, the(volume, volumes))
     }
 }
 

@@ -118,6 +118,13 @@ class SettingsPageScreens : ScreenTest() {
         night("Storage-many", SettingsPage.STORAGE)
     }
 
+    /** Two alike, with their numbers. */
+    @Test fun storageTwoUsbSmallRight() {
+        graph.library.volumes.value = listOf(Samples.usb, Samples.usb.copy(id = "usb-2", totalBytes = 3_900_000_000, usedBytes = 1_240_000_000), Samples.tablet)
+        screenTest("Storage-two-usb-small-right", compact = true, rightHand = true) { Page(SettingsPage.STORAGE) }
+        assertFits("USB drive", "USB drive 2", "42 videos, 1.2 of 3.9 GB used")
+    }
+
     // ---- A drive that was never opened through a folder
 
     /** Three drives in, and two of them have the row: 1 on the first page and 2 on the second. */

@@ -146,7 +146,7 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
     BillboardMessage(
         r.getString(R.string.library_reading_title),
         if (volume == null) r.getString(R.string.library_found, found)
-        else r.getString(R.string.library_found_on, found, r.the(volume.kind)),
+        else r.getString(R.string.library_found_on, found, r.the(volume, volumes)),
         art = BoardArts.drivePlugged,
         extra = {
             // Without a total there is nothing true to show on a bar. Its room stays, so nothing jumps.
@@ -201,7 +201,7 @@ private fun FolderQuestion(graph: AppGraph, volume: Volume, onSaved: () -> Unit,
     }
     BackHandler(onBack = skip)
     BillboardMessage(
-        r.getString(R.string.library_folder_title), r.folderHelp(volume.kind, elsewhere),
+        r.getString(R.string.library_folder_title), r.folderHelp(volume, rememberVolumes(graph), elsewhere),
         art = BoardArts.drivePlugged,
     ) {
         if (pick != null) ActionButton(r.getString(R.string.library_choose_folder), pick, icon = R.drawable.ic_folder)
@@ -214,7 +214,7 @@ private fun FolderQuestion(graph: AppGraph, volume: Volume, onSaved: () -> Unit,
  * folder can be chosen, and [elsewhere] when the one chosen was on another drive.
  */
 internal fun Resources.emptyWords(
-    volume: Volume?, files: Int?, chosenOnly: Boolean, unseen: Boolean, canPick: Boolean, elsewhere: Boolean,
+    volume: Volume?, volumes: List<Volume>, files: Int?, chosenOnly: Boolean, unseen: Boolean, canPick: Boolean, elsewhere: Boolean,
 ): Pair<String, String> {
     val title = when {
         unseen -> if (canPick) R.string.library_folder_title else R.string.library_unseen_title
@@ -224,7 +224,8 @@ internal fun Resources.emptyWords(
     }
     return getString(title) to when {
         chosenOnly -> getString(R.string.library_choose_more_why) + "."
-        unseen && volume != null -> if (canPick) folderHelp(volume.kind, elsewhere) else getString(R.string.library_unseen_text, the(volume.kind))
+        unseen && volume != null -> if (canPick) folderHelp(volume, volumes, elsewhere)
+        else getString(R.string.library_unseen_text, the(volume, volumes))
         files == null -> getString(R.string.library_empty_text)
         files == 0 -> getString(R.string.library_empty_nothing)
         else -> getQuantityString(R.plurals.library_empty_files, files, files)
@@ -253,7 +254,7 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
         elsewhere = answer == FolderAnswer.OTHER_DRIVE
         if (answer == FolderAnswer.SAVED && graph.here == d) graph.navigator.replace(Destination.Reading(d.volumeId))
     }
-    val (title, text) = r.emptyWords(volume, files, chosenOnly, unseen, pick != null, elsewhere)
+    val (title, text) = r.emptyWords(volume, volumes, files, chosenOnly, unseen, pick != null, elsewhere)
     BillboardMessage(title, text, art = BoardArts.driveEmpty) {
         // Three buttons only just fit as drawn. Longer names and the small canvas take the icons away first.
         val compact = Showtime.compact

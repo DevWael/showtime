@@ -166,7 +166,7 @@ private fun NothingOnDrives(graph: AppGraph, drives: List<Volume>, access: Video
         if (answer == FolderAnswer.SAVED && graph.here == Destination.Home) graph.navigator.go(Destination.Reading(unseen?.id))
     }
     val files = one?.let { graph.library.filesSeen(it.id) }
-    val (title, text) = r.emptyWords(one, files, chosenOnly, unseen != null, pick != null, elsewhere)
+    val (title, text) = r.emptyWords(one, drives, files, chosenOnly, unseen != null, pick != null, elsewhere)
     PageBillboard(if (one != null) title else r.getString(R.string.library_empty_title_drives), text, art = BoardArts.driveEmpty) {
         when {
             chosenOnly -> ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus)

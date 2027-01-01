@@ -896,6 +896,16 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun ofTwoDrivesTheQuestionNamesTheOneItMeans() {
+        val two = listOf(Samples.usb, Samples.usb.copy(id = "usb-2", videoCount = 0), Samples.tablet)
+        graph.library = FakeLibrary(graph.videos, two)
+        graph.library.folderPicker = Intent("pick")
+        graph.library.scan.value = ScanState.NeedsFolder(two[1])
+        show(Destination.Reading("usb-2"))
+        compose.onNodeWithText("This unit does not list the USB drive 2. Tap Choose folder, then Use this folder.").assertExists()
+    }
+
+    @Test
     @Config(sdk = [29, 30, 36])
     fun aCardIsGivenByAFolderFromAndroid11On() {
         unseen(picker = true)

@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnySibling
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -289,6 +291,41 @@ class SettingsActions : PageActions() {
         page(SettingsPage.STORAGE)
         tapFast("Eject the USB drive")
         assertEquals(1, graph.ejector.openedSettings)
+    }
+
+    // ---- Two drives of one kind
+
+    private val second = Samples.usb.copy(id = "usb-2")
+
+    @Test fun twoUsbDrivesCanBeToldApart() {
+        graph.library.volumes.value = listOf(Samples.usb, second, Samples.tablet)
+        page(SettingsPage.STORAGE)
+        tapOn("Eject the USB drive 2")
+        assertEquals(listOf("usb-2"), graph.ejector.unmounted)
+        fun safe(name: String) = compose.onNode(hasText(name) and hasAnySibling(hasText("Safe to take out.")), useUnmergedTree = true)
+        safe("USB drive 2").assertIsDisplayed()
+        // It is out now, and still goes by its number.
+        graph.library.volumes.value = listOf(Samples.usb, second.copy(mounted = false), Samples.tablet)
+        compose.waitForIdle()
+        safe("USB drive 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Eject the USB drive").assertIsDisplayed()
+    }
+
+    @Test fun theOneThatStaysKeepsItsNumberToo() {
+        graph.library.volumes.value = listOf(Samples.usb, second, Samples.tablet)
+        page(SettingsPage.STORAGE)
+        tapOn("Eject the USB drive")
+        graph.library.volumes.value = listOf(Samples.usb.copy(mounted = false), second, Samples.tablet)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Eject the USB drive 2").assertIsDisplayed()
+    }
+
+    @Test fun theWrongFolderIsSaidWithTheNumber() {
+        graph.library.volumes.value = listOf(Samples.usb, second)
+        graph.library.folders.value = setOf(Samples.USB)
+        folders(FolderAnswer.OTHER_DRIVE)
+        tap(more)
+        compose.onNodeWithText("That was somewhere else. Please choose the USB drive 2.").assertIsDisplayed()
     }
 
     // ---- More films, through a folder

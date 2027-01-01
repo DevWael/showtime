@@ -57,10 +57,10 @@ import app.showtime.core.ui.icon
 import app.showtime.core.ui.paint
 import app.showtime.core.ui.press
 import app.showtime.core.ui.surface
-import app.showtime.core.ui.title
 import app.showtime.core.ui.type
 import app.showtime.core.ui.wording
 import app.showtime.library.folderHelp
+import app.showtime.library.nameOf
 import app.showtime.library.rememberFolderPicker
 
 /** Storage and Ejected in the design. Drives that are out are left out, except one that was just ejected here. */
@@ -79,6 +79,8 @@ internal fun StoragePage(graph: AppGraph) = Column(Modifier.fillMaxHeight()) {
     PageTitle(stringResource(R.string.settings_where))
     Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
     val shown = volumes.filter { it.mounted || states[it.id] in out }
+    // One that was just ejected keeps its number while it is here, and so do the others.
+    val numbered = shown.map { it.copy(mounted = true) }
     // Android shows apps nothing of the rarer kinds of film. Those are only found through a folder that is opened once.
     val folders by graph.library.folders.collectAsState()
     val canOpen = remember(volumes, folders) {
@@ -95,7 +97,7 @@ internal fun StoragePage(graph: AppGraph) = Column(Modifier.fillMaxHeight()) {
     val here = pages.getOrElse(page.current) { emptyList() }
     Column(verticalArrangement = Arrangement.spacedBy(sizes.gap.dp)) {
         for (volume in here) key(volume.id) {
-            Drive(graph, volume, states[volume.id], ejecting, sizes, hasRow(volume))
+            Drive(graph, volume, numbered, states[volume.id], ejecting, sizes, hasRow(volume))
         }
         if (page.count > 1) {
             val before = pages.take(page.current).sumOf { it.size }
@@ -130,20 +132,24 @@ internal fun <T> inPages(all: List<T>, room: Int, gap: Int, turn: Int, height: (
 
 /** A drive, and below it the row that opens a folder on it. */
 @Composable
-private fun Drive(graph: AppGraph, volume: Volume, state: EjectState?, ejecting: Ejecting, sizes: Sizes, hasRow: Boolean) {
-    val name = stringResource(volume.kind.title)
+private fun Drive(
+    graph: AppGraph, volume: Volume, numbered: List<Volume>, state: EjectState?, ejecting: Ejecting, sizes: Sizes, hasRow: Boolean,
+) {
+    val r = LocalResources.current
+    val inList = volume.copy(mounted = true)
+    val name = r.nameOf(inList, numbered)
     var elsewhere by rememberSaveable { mutableStateOf(false) }
     val pick = rememberFolderPicker(graph, volume.id) { elsewhere = it == FolderAnswer.OTHER_DRIVE }
     Column(verticalArrangement = Arrangement.spacedBy(sizes.rowGap.dp)) {
-        Card(graph, volume, name, state, ejecting, sizes, elsewhere && hasRow)
+        Card(graph, volume, name, state, ejecting, sizes, r.folderHelp(inList, numbered, elsewhere = true).takeIf { elsewhere && hasRow })
         if (hasRow && pick != null) ValueRow(stringResource(R.string.settings_more_films), name, pick, height = ROW.dp)
     }
 }
 
-/** @param elsewhere the folder just chosen is not on this drive. */
+/** @param elsewhere what to say when the folder just chosen is not on this drive. */
 @Composable
 private fun Card(
-    graph: AppGraph, volume: Volume, name: String, state: EjectState?, ejecting: Ejecting, sizes: Sizes, elsewhere: Boolean,
+    graph: AppGraph, volume: Volume, name: String, state: EjectState?, ejecting: Ejecting, sizes: Sizes, elsewhere: String?,
 ) {
     val compact = Showtime.compact
     val c = Showtime.colors
@@ -162,11 +168,8 @@ private fun Card(
         Icon(volume.kind.icon, if (compact) 60.dp else 72.dp, color = if (gone) c.dim else c.ink)
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
             Words(name, type(34, 42, 700), maxLines = 1)
-            if (elsewhere && state != EjectState.BUSY) {
-                Words(
-                    LocalResources.current.folderHelp(volume.kind, elsewhere = true), if (compact) type(24, 30) else ShowtimeType.bigDetail,
-                    color = c.dim, maxLines = 3,
-                )
+            if (elsewhere != null && state != EjectState.BUSY) {
+                Words(elsewhere, if (compact) type(24, 30) else ShowtimeType.bigDetail, color = c.dim, maxLines = 3)
             } else when (state) {
                 EjectState.SAFE, EjectState.GONE -> {
                     Words(stringResource(if (state == EjectState.SAFE) R.string.settings_safe else R.string.settings_gone), type(30, 38), color = c.dim, maxLines = 1)
