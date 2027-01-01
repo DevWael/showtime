@@ -1,5 +1,8 @@
 package app.showtime.player.screen
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +50,8 @@ import app.showtime.core.model.VolumeKind
 import app.showtime.core.ui.Icon
 import app.showtime.core.ui.LeftToRight
 import app.showtime.core.ui.LocalInk
+import app.showtime.core.ui.LocalReducedMotion
+import app.showtime.core.ui.Motion
 import app.showtime.core.ui.NightColors
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.Words
@@ -146,17 +151,22 @@ private fun Answer(words: String, icon: Int, first: Boolean, onClick: () -> Unit
     }
 }
 
-/** A ring that loses a tenth every second. */
+/** A ring that loses a tenth every second: evenly, or in one step with reduced motion. */
 @Composable
 private fun Countdown(seconds: Int) {
     val says = pluralStringResource(R.plurals.player_seconds_to_next, seconds, seconds)
+    val left by animateFloatAsState(
+        seconds.toFloat(),
+        if (LocalReducedMotion.current) snap() else tween(Motion.COUNTDOWN_STEP_MS.toInt(), easing = Motion.Even),
+        label = "ring",
+    )
     Box(
         Modifier.size(112.dp).semantics { contentDescription = says }.drawBehind {
             val line = RING_LINE.dp.toPx()
             val inset = (size.width - 2 * RING_RADIUS.dp.toPx()) / 2
             val box = Size(size.width - 2 * inset, size.height - 2 * inset)
             drawArc(NightColors.off, 0f, 360f, false, Offset(inset, inset), box, style = Stroke(line))
-            drawArc(NightColors.red, -90f, 36f * seconds, false, Offset(inset, inset), box, style = Stroke(line, cap = StrokeCap.Round))
+            drawArc(NightColors.red, -90f, 36f * left, false, Offset(inset, inset), box, style = Stroke(line, cap = StrokeCap.Round))
         },
         contentAlignment = Alignment.Center,
     ) {

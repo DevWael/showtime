@@ -56,6 +56,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.util.ReflectionHelpers
 
 /** Real fingers on the real player screen. */
 @OptIn(ExperimentalTestApi::class)
@@ -581,6 +582,37 @@ class PlayerTouchTest : ScreenTest() {
         assertEquals(listOf("Play now"), focused())
         key(Key.DirectionCenter)
         assertEquals(listOf("next"), film.calls)
+    }
+
+    /** What a real finger does to the window. Without it the system gives a lost focus back to the first thing it finds. */
+    private fun touchMode() = compose.runOnUiThread {
+        val window = ReflectionHelpers.callInstanceMethod<Any>(compose.activity.window.decorView, "getViewRootImpl")
+        ReflectionHelpers.callInstanceMethod<Any>(window, "ensureTouchModeLocally", ReflectionHelpers.ClassParameter.from(java.lang.Boolean.TYPE, true))
+    }
+
+    /** The buttons go while the level is there, and what was lit with them. */
+    @Test
+    fun `a finger that sets the volume does not take the dial away`() {
+        show()
+        dial()
+        key(Key.DirectionRight)
+        assertEquals(listOf("Pause"), focused())
+        touchMode()
+        compose.onNodeWithTag("screen").performTouchInput {
+            down(Offset(640f, 400f))
+            repeat(20) { moveBy(Offset(0f, -10f)) }
+        }
+        pass(300)
+        assertTrue(ui.volumeShown)
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        pass(1_500)
+        assertFalse(ui.volumeShown)
+        // No key is lost: the first one goes to the play button.
+        key(Key.DirectionCenter)
+        assertEquals(listOf("Pause"), focused())
+        assertTrue("${film.calls}", film.calls.isEmpty())
+        key(Key.DirectionCenter)
+        assertEquals(listOf("pause"), film.calls)
     }
 
     @Test
