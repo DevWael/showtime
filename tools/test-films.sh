@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes the films for testing, with ffmpeg only. Nothing is downloaded, and nothing of it belongs in git.
 #
-#   tools/test-films.sh [OUT_DIR]     default: /tmp/showtime-films. About 40 MB, a few minutes
+#   tools/test-films.sh [OUT_DIR]     default: /tmp/showtime-films. About 35 MB, a few minutes
 #
 #   OUT_DIR/tablet, usb, sd           what goes on each drive. tools/test-drives.sh puts it there
 #
@@ -30,8 +30,9 @@ ff() { ffmpeg -nostdin -hide_banner -loglevel error -y "$@" || { echo "test-film
 picture() {
   local label=$1 seconds=$2 size=${3:-640x360} fps=${4:-15}
   shift $(($# < 4 ? $# : 4))
-  local codec=("$@") hue=$((number * 47 % 360)) high=${size#*x}
+  local codec=("$@") hue=$((number * 47 % 360)) high=${size#*x} wide=${size%x*}
   [ ${#codec[@]} -gt 0 ] || codec=(-c:v libx264 -preset veryfast -crf 34 -profile:v main -pix_fmt yuv420p -g $((fps * 2)))
+  [ $high -lt $wide ] || high=$((wide * 9 / 10))
   printf '%s' "$label" >"$work/label"
   tone=$((220 + number * 20))
   ff -f lavfi -i "testsrc=size=$size:rate=$fps:duration=$seconds" -f lavfi -i "sine=frequency=$tone:sample_rate=44100:duration=$seconds" \
@@ -161,6 +162,12 @@ done_with "$out/sd/No Decoder Prores.mov"
 picture "AC-3 sound" 26
 ff -i "$work/picture.mkv" -c:v copy -c:a ac3 -b:a 96k "$out/sd/Dolby Sound.mkv"
 done_with "$out/sd/Dolby Sound.mkv"
+# Android 10 takes this kind for sound, and asks differently before it deletes one.
+for place in tablet/Movies sd; do
+  picture "Old Reel (rm)" 27
+  ff -i "$work/picture.mkv" -s 352x288 -c:v rv10 -b:v 200k -c:a ac3 -b:a 64k "$out/$place/Old Reel.rm"
+  done_with "$out/$place/Old Reel.rm"
+done
 for n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do film "sd/Shorts/Short $n.mp4" "Short $n" $((40 + 10#$n)) 480x270 10; done
 
 echo "Done: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1), in $out"
