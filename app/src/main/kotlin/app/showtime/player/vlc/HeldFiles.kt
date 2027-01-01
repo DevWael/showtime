@@ -40,24 +40,18 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
     }
 
     /** Whether the drive still gives this file, tried at [part] of its length. Waits for the drive. */
-    fun canRead(uri: Uri, part: Double): Boolean = taste(uri, TASTE) { size -> ((size - TASTE) * part.coerceIn(0.0, 1.0)).toLong() } != null
-
-    /** The first [most] bytes, or null when it cannot be read. */
-    fun start(uri: Uri, most: Int): ByteArray? = taste(uri, most) { 0 }
-
-    private fun taste(uri: Uri, most: Int, at: (size: Long) -> Long): ByteArray? {
+    fun canRead(uri: Uri, part: Double): Boolean {
         val file = hold(uri)
         return try {
             val open = file.open()
-            val bytes = ByteArray(most)
-            val got = Os.pread(open.fileDescriptor, bytes, 0, most, at(open.statSize).coerceAtLeast(0))
-            if (got > 0) bytes.copyOf(got) else null
+            val at = ((open.statSize - TASTE) * part.coerceIn(0.0, 1.0)).toLong().coerceAtLeast(0)
+            Os.pread(open.fileDescriptor, ByteArray(TASTE), 0, TASTE, at) > 0
         } catch (_: IOException) {
-            null
+            false
         } catch (_: ErrnoException) {
-            null
+            false
         } catch (_: SecurityException) {
-            null
+            false
         } finally {
             file.close()
         }

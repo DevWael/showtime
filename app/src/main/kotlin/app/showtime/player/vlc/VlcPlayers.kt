@@ -3,12 +3,12 @@
 package app.showtime.player.vlc
 
 import android.content.Context
-import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
 import app.showtime.core.model.Video
+import app.showtime.player.film.HEAD_BYTES
+import app.showtime.player.film.OpenFiles
 import app.showtime.player.subtitles.CueStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,10 +16,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Everything about VLC the session that plays films has to know. [files] are for Media3, which reads the subtitles. */
+/** Everything about VLC the session that plays films has to know. [files] are for Media3, which looks at the start of a film and reads its subtitles. */
 class VlcPlayers(
     private val context: Context,
-    private val files: DataSource.Factory,
+    private val files: OpenFiles,
     private val source: VlcSource = BuiltInVlc,
     private val held: HeldFiles = HeldFiles(context),
     private val lines: FilmLines = Media3Lines(context, files),
@@ -29,12 +29,11 @@ class VlcPlayers(
 
     /** A film that opens gets a new turn, and keeps it until another one opens. */
     suspend fun turnFor(film: Video): EngineTurn {
-        val wide = source.there && needsPacketLook(film.fileName) && hasWidePackets(startOf(film))
-        return EngineTurn(firstEngine(film.fileName, wide, source.there), source.there)
+        return EngineTurn(if (source.there) startOf(film) else ByteArray(0), source.there)
     }
 
     private suspend fun startOf(film: Video): ByteArray {
-        val look = looks.async { held.start(Uri.parse(film.uri), PACKET_LOOK_BYTES) }
+        val look = looks.async { files.head(film.uri, HEAD_BYTES) }
         // A file that cannot be read is for Media3 to complain about.
         return withTimeoutOrNull(LOOK_MS) { look.await() } ?: ByteArray(0)
     }

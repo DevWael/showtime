@@ -15,6 +15,9 @@ import app.showtime.core.nav.CantPlayReason.DAMAGED
 import app.showtime.core.nav.CantPlayReason.GONE
 import app.showtime.core.nav.CantPlayReason.TOO_LARGE
 import app.showtime.core.nav.CantPlayReason.UNKNOWN_KIND
+import app.showtime.player.FilmKinds
+import app.showtime.player.TestMedia
+import app.showtime.player.film.HEAD_BYTES
 import app.showtime.player.vlc.Verdict.CantPlay
 import app.showtime.player.vlc.Verdict.OtherEngine
 import app.showtime.testing.Samples
@@ -36,56 +39,48 @@ class EngineChoiceTest {
     private fun inPicture(code: Int, format: Format) =
         ExoPlaybackException.createForRenderer(RuntimeException(), "video", 0, format, C.FORMAT_HANDLED, null, false, code)
 
-    private fun turn(first: Engine = Engine.MEDIA3, vlc: Boolean = true) = EngineTurn(first, vlc)
+    /** Films as they begin: one for Media3, and one only VLC reads. */
+    private val mkv = TestMedia.mkv(1_000)
+    private fun turn(head: ByteArray = mkv, vlc: Boolean = true) = EngineTurn(head.copyOf(HEAD_BYTES), vlc)
 
     // ---- The first one
 
+    private fun first(film: ByteArray, vlc: Boolean = true) = firstEngine(film.copyOf(HEAD_BYTES), vlc)
+
     @Test
     fun `kinds Media3 has no reader for begin in VLC`() {
-        for (name in listOf("a.wmv", "a.ASF", "a.rm", "a.rmvb", "a.ogv", "a.ogm", "a.m2v")) {
-            assertEquals(name, Engine.VLC, firstEngine(name, widePackets = false, vlcThere = true))
+        val foreign = mapOf(
+            "asf" to FilmKinds.asf(), "rm" to FilmKinds.rm(), "ogv" to FilmKinds.ogv(), "ogm" to FilmKinds.ogm(), "m2v" to FilmKinds.m2v(1_000),
+            "mpeg1" to FilmKinds.mpeg1(),
+        )
+        for ((name, film) in foreign) {
+            assertEquals(name, Engine.VLC, first(film))
+            assertEquals("$name without VLC is as before", Engine.MEDIA3, first(film, vlc = false))
         }
-        for (name in listOf("a.mkv", "a.mp4", "a.avi", "a.mpg", "a.ts", "wmv", "a.wmv.mp4", "")) {
-            assertEquals(name, Engine.MEDIA3, firstEngine(name, widePackets = true, vlcThere = true))
-        }
+        val own = mapOf(
+            "mkv" to mkv, "mp4" to FilmKinds.mp4(1_000, "isom"), "old mov" to FilmKinds.mp4(1_000, null), "avi" to FilmKinds.avi(1_000),
+            "mpg" to FilmKinds.ps(1_000), "flv" to FilmKinds.flv(1_000), "nothing" to ByteArray(0),
+        )
+        for ((name, film) in own) assertEquals(name, Engine.MEDIA3, first(film))
     }
 
     @Test
     fun `camera files begin in VLC only with wide packets`() {
-        for (name in listOf("a.m2ts", "a.MTS", "a.m2t")) {
-            assertTrue(needsPacketLook(name))
-            assertEquals(Engine.VLC, firstEngine(name, widePackets = true, vlcThere = true))
-            assertEquals(Engine.MEDIA3, firstEngine(name, widePackets = false, vlcThere = true))
-        }
-        assertFalse(needsPacketLook("a.ts"))
-        assertFalse(needsPacketLook("a.wmv"))
+        assertEquals(Engine.VLC, first(FilmKinds.ts(2_000, time = true)))
+        assertEquals(Engine.MEDIA3, first(FilmKinds.ts(2_000)))
+        assertEquals("nothing but 0x47 fits both", Engine.MEDIA3, first(ByteArray(5_000) { 0x47 }))
+        assertEquals("too short to tell", Engine.MEDIA3, first(FilmKinds.ts(2_000, time = true).copyOf(500)))
     }
 
     @Test
     fun `without VLC everything is as before`() {
-        assertEquals(Engine.MEDIA3, firstEngine("a.wmv", widePackets = false, vlcThere = false))
-        assertEquals(Engine.MEDIA3, firstEngine("a.m2ts", widePackets = true, vlcThere = false))
         for (reason in CantPlayReason.entries) {
             val turn = turn(vlc = false)
             assertEquals(CantPlay(reason), turn.after(error(PlaybackException.ERROR_CODE_DECODING_FAILED), reason, film))
+            assertEquals(CantPlay(reason), turn.after(reason, film))
             assertEquals(Engine.MEDIA3, turn.engine)
         }
-        assertNull(turn(vlc = false).after(tracks(sound("dts", "en", false), sound("aac", "fr", true)), null, film))
-    }
-
-    private fun packets(size: Int, first: Int, count: Int = 12) = ByteArray(first + size * count) { i -> if (i >= first && (i - first) % size == 0) 0x47 else (i % 64).toByte() }
-
-    @Test
-    fun `wide packets are told from plain ones by their sync bytes`() {
-        assertTrue(hasWidePackets(packets(192, 4)))
-        assertTrue(hasWidePackets(packets(192, 4).copyOf(PACKET_LOOK_BYTES)))
-        assertFalse(hasWidePackets(packets(188, 0)))
-        assertFalse(hasWidePackets(packets(188, 0).copyOf(PACKET_LOOK_BYTES)))
-        assertFalse(hasWidePackets(ByteArray(0)))
-        assertFalse(hasWidePackets(ByteArray(5_000)))
-        assertFalse("too short to tell", hasWidePackets(packets(192, 4, count = 3)))
-        // Nothing but 0x47 fits both. Media3 gets it, as it does when in doubt.
-        assertFalse(hasWidePackets(ByteArray(5_000) { 0x47 }))
+        assertNull(turn(vlc = false).after(tracks(picture(true), sound("dts", "en", false), sound("aac", "fr", true)), null, film))
     }
 
     // ---- From one to the other
@@ -142,11 +137,11 @@ class EngineChoiceTest {
         late.after(error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED), TOO_LARGE, film)
         assertEquals(CantPlay(TOO_LARGE), late.after(error(VlcPlayer.CANNOT_START), DAMAGED, film))
 
-        val first = turn(Engine.VLC)
+        val first = turn(FilmKinds.asf())
         assertEquals(OtherEngine, first.after(error(VlcPlayer.CANNOT_START), DAMAGED, film))
         assertEquals(Engine.MEDIA3, first.engine)
         assertEquals(CantPlay(UNKNOWN_KIND), first.after(error(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED), UNKNOWN_KIND, film))
-        assertNull("and not back for a sound track", first.after(tracks(sound("dts", "en", false), sound("aac", "fr", true)), null, film))
+        assertNull("and not back for a sound track", first.after(tracks(picture(true), sound("dts", "en", false), sound("aac", "fr", true)), null, film))
     }
 
     // ---- What it says in the end
@@ -169,8 +164,19 @@ class EngineChoiceTest {
     }
 
     @Test
+    fun `nothing to play in either`() {
+        val turn = turn()
+        assertEquals(OtherEngine, turn.after(UNKNOWN_KIND, film))
+        assertEquals(CantPlay(UNKNOWN_KIND), turn.after(UNKNOWN_KIND, film))
+    }
+
+    @Test
+    fun `a file called wmv with nothing in it is damaged as well`() =
+        assertEquals(DAMAGED, afterBoth(UNKNOWN_KIND, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, film.copy(fileName = "Old.wmv")))
+
+    @Test
     fun `a broken wmv is damaged, not unknown`() {
-        val turn = turn(Engine.VLC)
+        val turn = turn(FilmKinds.asf())
         val verdict = turn.after(error(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED), UNKNOWN_KIND, film.copy(fileName = "Old.wmv"))
         assertEquals(CantPlay(DAMAGED), verdict)
         assertEquals("Media3 cannot read it either, so it is not asked", Engine.VLC, turn.engine)
@@ -192,7 +198,8 @@ class EngineChoiceTest {
         assertNull(turn().after(tracks(picture(true), sound("aac", "en", true)), null, film))
         assertNull(turn().after(tracks(picture(true)), null, film))
         assertNull(turn().after(Tracks.EMPTY, null, film))
-        assertEquals(CantPlay(DAMAGED), turn(Engine.VLC).after(tracks(one(Format.Builder().setSampleMimeType("text/x").build(), true)), null, film))
+        assertEquals("a sound alone is no film, in either", CantPlay(UNKNOWN_KIND), turn(FilmKinds.asf()).after(tracks(sound("wma", "en", true)), null, film))
+        assertEquals(OtherEngine, turn().after(tracks(sound("aac", "en", true)), null, film))
     }
 
     @Test

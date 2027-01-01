@@ -101,7 +101,7 @@ interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>;
 
 ## Two engines
 
-Media3 comes first. VLC (`player/vlc`) is for wmv, asf, rm, rmvb, ogv, ogm, m2v, for camera files with packets of 192 bytes, and for films in which Media3 has no decoder for the picture or the main sound. `VlcPlayer` is a Media3 `Player`, so the rest of the app sees no difference. `EngineTurn` decides and gives each engine one turn at most. A drive that does not give the file is no reason to change.
+Media3 comes first. VLC (`player/vlc`) is for files whose first bytes show a kind Media3 cannot read (`isForeign`: wmv, rm, ogv, ogm, m2v, MPEG-1, camera files with packets of 192 bytes), and for films in which Media3 has no decoder for the picture or the main sound. What a file is called does not matter. `VlcPlayer` is a Media3 `Player`, so the rest of the app sees no difference. `EngineTurn` decides and gives each engine one turn at most. A drive that does not give the file is no reason to change.
 
 - The app's own code is in `src/main`, and only `src/vlc` knows VLC's classes. `src/noVlc` takes its place in a build without VLC.
 - VLC draws subtitles itself and does not hand out the words. That stays off. The lines inside a film come from Media3's reader where it can read the file, as in an mkv with DTS. Otherwise they are left out.

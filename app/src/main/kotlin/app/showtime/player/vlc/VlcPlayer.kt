@@ -112,6 +112,9 @@ class VlcPlayer(
         var drawn = false
         var seekTo: Long? = null
 
+        /** When it began. */
+        var since = 0L
+
         /** When something last happened, and how long it has played without a picture. */
         var alive = SystemClock.elapsedRealtime()
         var blind = 0L
@@ -253,6 +256,7 @@ class VlcPlayer(
             if (item?.localConfiguration?.uri != uri) return@launch
             seen = tracks ?: SeenTracks()
             showTracks()
+            current?.let(::settle)
             invalidateState()
         }
     }
@@ -368,6 +372,7 @@ class VlcPlayer(
             is VlcEvent.Seekable -> canSeek = e.can
             is VlcEvent.Pictures -> {
                 o.pictures = e.count
+                if (o.started && tracks.all.isEmpty) askTracks(o)
                 if (e.count > 0 && screen == null) drew(o)
             }
             is VlcEvent.Size -> size = VideoSize(e.width, e.height, e.pixelShape)
@@ -381,6 +386,7 @@ class VlcPlayer(
 
     private fun started(o: Opening) {
         o.started = true
+        o.since = SystemClock.elapsedRealtime()
         o.seekTo?.let { jump(o, it) }
         o.seekTo = null
         askTracks(o)
@@ -400,7 +406,8 @@ class VlcPlayer(
     /** Brings VLC to what is wanted, once it can be told. */
     private fun settle(o: Opening) {
         if (o !== current) return
-        now = if (o.started && o.full) STATE_READY else STATE_BUFFERING
+        // A film that is ready has tracks: that is how the app knows there is something to play.
+        now = if (o.started && o.full && !tracks.all.isEmpty) STATE_READY else STATE_BUFFERING
         clock.run(now == STATE_READY && moves)
         if (!o.started || o.running == moves) return
         o.running = moves
@@ -457,6 +464,7 @@ class VlcPlayer(
         val quietFor = SystemClock.elapsedRealtime() - o.alive
         if (o.asked && !o.started && quietFor > OPEN_MS) return stuck(o)
         if (!o.started) return
+        if (tracks.all.isEmpty && pictureIsLate) showTracks()
         if (moves && quietFor > STALL_MS) return stuck(o)
         // A jump VLC never confirmed, for instance in a film that cannot jump.
         if (clock.jumping && !o.full && quietFor > VlcClock.LONGEST_JUMP_MS && !moves) o.full = true
@@ -535,12 +543,18 @@ class VlcPlayer(
         val p = what.picture
         if (size == VideoSize.UNKNOWN && p != null && p.width > 0 && p.height > 0) size = VideoSize(p.width, p.height, p.pixelShape)
         showTracks()
+        settle(o)
         invalidateState()
     }
 
-    /** All at once: a film with nothing but subtitles looks damaged, and one without them has none to pick. */
+    private val pictureIsLate get() = current?.let { it.started && SystemClock.elapsedRealtime() - it.since > PICTURE_MS } == true
+
+    /**
+     * All at once, and with the picture: some films tell of it a moment after the sound, and the app turns a film without
+     * one away. When it does not come in [PICTURE_MS] there is none.
+     */
     private fun showTracks() {
-        if (found.picture == null && found.sounds.isEmpty()) return
+        if (found.picture == null && (found.sounds.isEmpty() || !pictureIsLate)) return
         tracks = FilmTracks.of(found, seen ?: return)
         pickSound()
         pickLines()
@@ -568,12 +582,12 @@ class VlcPlayer(
         if (track == readingTrack) return
         readingTrack = track
         reading?.cancel()
-        store.clear()
+        val format = track?.let { tracks.subtitles[it].getFormat(0) }
+        store.follow(format)
         val uri = item?.localConfiguration?.uri
-        if (track == null || uri == null) return
-        store.open(tracks.subtitles[track].getFormat(0).oneAtATime)
+        if (track == null || format == null || uri == null) return
         spot = clock.snapshot()
-        reading = scope.launch { lines.follow(uri, track, store) { spot() } }
+        reading = scope.launch { lines.follow(uri, track, format, store) { spot() } }
     }
 
     // ---- The screen
@@ -664,7 +678,8 @@ class VlcPlayer(
         private const val LOOK_MS = 4_000L
         private const val SCREEN_MS = 2_000L
         private const val ANSWER_MS = 4_000L
-        private const val OPEN_MS = 30_000L
+        private const val OPEN_MS = 25_000L
+        private const val PICTURE_MS = 5_000L
         private const val STALL_MS = 20_000L
         private const val BLIND_MS = 8_000L
         private const val END_MS = 10_000L

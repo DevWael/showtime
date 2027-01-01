@@ -134,7 +134,8 @@ class VlcPlayerTest {
         assertEquals(listOf("show", "volume 1.0", "play"), film.calls)
         assertFalse(player.isPlaying)
         film.begins(60_000)
-        run()
+        // Ready comes with the tracks, a moment later.
+        run(500)
         assertTrue(player.isPlaying)
         assertEquals(60_000, player.duration)
         assertFalse("no picture was drawn yet", "picture" in said)
@@ -185,7 +186,7 @@ class VlcPlayerTest {
         assertEquals("the pitch stays", PlaybackParameters(1.5f, 1f), player.playbackParameters)
         assertEquals("the old time does not count", 30_000, player.currentPosition)
         film.say(VlcEvent.Buffering(0f), VlcEvent.Buffering(100f))
-        run()
+        run(500)
         assertEquals(Player.STATE_READY, player.playbackState)
         assertFalse(player.isPlaying)
     }
@@ -290,9 +291,10 @@ class VlcPlayerTest {
 
     /** The look at the drive is done by a thread that really runs. */
     private fun untilSaid(what: String) {
-        repeat(300) {
+        // Little of Android's time and much of the real, or the player gives up on a busy machine first.
+        repeat(1_000) {
             if (what in said) return
-            run()
+            run(2)
             Thread.sleep(5)
         }
         throw AssertionError("Waited in vain for $what: $said")
@@ -383,7 +385,7 @@ class VlcPlayerTest {
     @Test
     fun `a film that never opens is given up`() {
         open()
-        run(31_000)
+        run(26_000)
         untilSaid("error ${PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED}")
     }
 
@@ -653,6 +655,22 @@ class VlcPlayerTest {
         film.begins()
         run(500)
         assertEquals(4, player.currentTracks.groups.size)
+    }
+
+    @Test
+    fun `is ready only with its tracks, and waits for a picture that comes late`() {
+        open()
+        val picture = film.inside.picture
+        film.inside = film.inside.copy(picture = null)
+        film.begins()
+        run(1_000)
+        assertTrue("the app would turn it away", player.currentTracks.isEmpty)
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        film.inside = film.inside.copy(picture = picture)
+        film.say(VlcEvent.TracksChanged)
+        run(500)
+        assertEquals(Player.STATE_READY, player.playbackState)
+        assertEquals(3, player.currentTracks.groups.size)
     }
 
     @Test

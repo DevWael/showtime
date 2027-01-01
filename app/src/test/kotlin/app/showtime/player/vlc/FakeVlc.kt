@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package app.showtime.player.vlc
 
 import android.content.Context
@@ -7,7 +9,8 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.Surface
 import app.showtime.player.subtitles.CueStore
-import app.showtime.player.subtitles.Line
+import androidx.media3.extractor.text.CuesWithTiming
+import androidx.media3.common.Format
 import androidx.media3.common.text.Cue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
@@ -121,10 +124,10 @@ class FakeLines(var seen: SeenTracks = SeenTracks()) : FilmLines {
     val followed = mutableListOf<Int>()
     var following = 0
     override suspend fun tracks(uri: Uri) = seen
-    override suspend fun follow(uri: Uri, track: Int, into: CueStore, placeMs: () -> Long) {
+    override suspend fun follow(uri: Uri, track: Int, format: Format, into: CueStore, placeMs: () -> Long) {
         followed += track
         following++
-        into.add(Line(0, null, listOf(Cue.Builder().setText("Line of $track").build())))
+        into.add(CuesWithTiming(listOf(Cue.Builder().setText("Line of $track").build()), 0, 1_000_000), format)
         try {
             awaitCancellation()
         } finally {

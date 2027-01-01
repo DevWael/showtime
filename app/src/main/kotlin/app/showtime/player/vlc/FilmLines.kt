@@ -41,8 +41,11 @@ data class SeenTracks(val sounds: List<Format> = emptyList(), val subtitles: Lis
 interface FilmLines {
     suspend fun tracks(uri: Uri): SeenTracks
 
-    /** Keeps [into] filled around [placeMs], until it is cancelled. [track] counts [SeenTracks.subtitles]. */
-    suspend fun follow(uri: Uri, track: Int, into: CueStore, placeMs: () -> Long)
+    /**
+     * Keeps [into] filled around [placeMs], until it is cancelled. [track] counts [SeenTracks.subtitles], and [format] is
+     * that track, by which the store knows whose lines these are.
+     */
+    suspend fun follow(uri: Uri, track: Int, format: Format, into: CueStore, placeMs: () -> Long)
 }
 
 class Media3Lines(
@@ -67,7 +70,7 @@ class Media3Lines(
         SeenTracks()
     }
 
-    override suspend fun follow(uri: Uri, track: Int, into: CueStore, placeMs: () -> Long) = withContext(io) {
+    override suspend fun follow(uri: Uri, track: Int, format: Format, into: CueStore, placeMs: () -> Long) = withContext(io) {
         while (true) {
             ensureActive()
             val from = placeMs() * 1_000
@@ -100,7 +103,7 @@ class Media3Lines(
                     if (size in 1..MAX_LINE) {
                         val data = ByteArray(size.toInt())
                         film.readSampleData(ByteBuffer.wrap(data), 0)
-                        into.add(decoder.decode(at, data, 0, data.size))
+                        into.add(decoder.decode(at, data, 0, data.size), format)
                     }
                     until = maxOf(until, at)
                     film.advance()
@@ -155,8 +158,5 @@ private class Gentle(private val source: DataSource, private val wanted: () -> B
         const val BYTES_PER_MS = 8_000L
     }
 }
-
-/** True when a new line of this track always takes the place of the one before. */
-internal val Format.oneAtATime get() = cueReplacementBehavior == Format.CUE_REPLACEMENT_BEHAVIOR_REPLACE
 
 internal val Format.spoken get() = language?.takeIf { it != C.LANGUAGE_UNDETERMINED }

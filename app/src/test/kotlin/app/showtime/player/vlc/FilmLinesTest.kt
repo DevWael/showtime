@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import androidx.media3.common.Format
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.player.TestMedia
 import app.showtime.player.TestMedia.Spoken
@@ -21,7 +22,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +48,9 @@ class FilmLinesTest {
             ),
         ),
     )
+
+    /** The name by which the store knows the track. */
+    private val english = Format.Builder().setId("3").build()
 
     private fun CueStore.says(ms: Long) = at(ms * 1_000).map { it.text.toString() }
 
@@ -80,9 +83,9 @@ class FilmLinesTest {
 
     @Test
     fun `reads the lines around the place, also after a jump and back`() = runBlocking {
-        val store = CueStore().apply { open(false) }
+        val store = CueStore().apply { follow(english) }
         var place = 0L
-        val work = CoroutineScope(Dispatchers.Default).launch { lines.follow(dts, 0, store) { place } }
+        val work = CoroutineScope(Dispatchers.Default).launch { lines.follow(dts, 0, english, store) { place } }
         until { store.says(15_500) == listOf("Second") }
         assertEquals(listOf("First"), store.says(1_500))
         assertTrue("not yet wanted", store.says(90_500).isEmpty())
@@ -96,8 +99,8 @@ class FilmLinesTest {
 
     @Test
     fun `the second track is the second`() = runBlocking {
-        val store = CueStore().apply { open(false) }
-        val work = CoroutineScope(Dispatchers.Default).launch { lines.follow(dts, 1, store) { 0 } }
+        val store = CueStore().apply { follow(english) }
+        val work = CoroutineScope(Dispatchers.Default).launch { lines.follow(dts, 1, english, store) { 0 } }
         until { store.says(1_500) == listOf("Primeira") }
         work.cancelAndJoin()
     }
@@ -134,11 +137,9 @@ class FilmLinesTest {
         val files = held { out }
         assertTrue(files.canRead(dts, 0.0))
         assertTrue(files.canRead(dts, 1.0))
-        assertEquals(100, files.start(dts, 100)!!.size)
         assertFalse("an empty file gives nothing", files.canRead(film(ByteArray(0)), 0.5))
         out = true
         assertFalse(files.canRead(dts, 0.5))
-        assertNull(files.start(dts, 100))
         assertEquals(0, files.count)
     }
 }

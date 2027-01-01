@@ -10,46 +10,23 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import app.showtime.core.model.Video
 import app.showtime.core.nav.CantPlayReason
+import app.showtime.player.film.hasReadableEnding
+import app.showtime.player.film.isForeign
 import app.showtime.player.film.problemIn
 import app.showtime.player.film.sizeName
 
 /** What plays a film. Media3 is the first choice: it uses the unit's own decoders and can do more with the sound. */
 enum class Engine { MEDIA3, VLC }
 
-/** Kinds of file Media3 has no reader for. */
-private val ONLY_VLC = setOf("wmv", "asf", "rm", "rmvb", "ogv", "ogm", "m2v")
+/** VLC reads these besides everything with a readable ending. As there, it only chooses the words for a file nobody knows. */
+private val VLC_TOO = setOf("wmv", "asf", "rm", "rmvb", "ogv", "ogm", "m2v")
 
-/** Camera and Blu-ray files. Some have packets of 192 bytes, which Media3 cannot read, and some are like any .ts. */
-private val PERHAPS_WIDE = setOf("m2ts", "mts", "m2t")
+/** [head] is the start of the file. What it is called does not matter. */
+fun firstEngine(head: ByteArray, vlcThere: Boolean): Engine =
+    if (vlcThere && isForeign(head) && !isOrdinaryTs(head)) Engine.VLC else Engine.MEDIA3
 
-/** What Media3 reads. A file with one of these endings, or those above, that nothing can read is damaged. */
-private val MEDIA3_TOO = setOf("mp4", "m4v", "mov", "mkv", "webm", "3gp", "ts", "avi", "flv", "mpg", "mpeg", "vob")
-
-private fun ending(fileName: String) = fileName.substringAfterLast('.', "").lowercase()
-
-/** Whether [hasWidePackets] has to be asked before [firstEngine] can tell. */
-fun needsPacketLook(fileName: String) = ending(fileName) in PERHAPS_WIDE
-
-fun firstEngine(fileName: String, widePackets: Boolean, vlcThere: Boolean): Engine {
-    val ending = ending(fileName)
-    val vlc = vlcThere && (ending in ONLY_VLC || (ending in PERHAPS_WIDE && widePackets))
-    return if (vlc) Engine.VLC else Engine.MEDIA3
-}
-
-/**
- * Looks at the first bytes of a file. Each packet of a transport stream has 0x47 in front; in the wide ones, four bytes
- * with the time come before it.
- */
-fun hasWidePackets(start: ByteArray): Boolean {
-    fun fits(step: Int, first: Int) = start.size > first + step * (PACKETS - 1) && (0 until PACKETS).all { start[first + it * step] == SYNC }
-    return !fits(188, 0) && (0 until 192).any { fits(192, it) }
-}
-
-private const val SYNC: Byte = 0x47
-private const val PACKETS = 8
-
-/** Enough of a file for [hasWidePackets]. */
-const val PACKET_LOOK_BYTES = 192 * (PACKETS + 1)
+/** To [isForeign] this is foreign as well, because it is only asked after Media3 has failed on it. */
+private fun isOrdinaryTs(head: ByteArray) = (0 until 5).all { head.getOrNull(it * 188) == 0x47.toByte() }
 
 /** What to do when an engine has given up on a film. */
 sealed interface Verdict {
@@ -62,18 +39,19 @@ sealed interface Verdict {
  * Which engine has its turn with one film. Each gets one turn at most, so a film that neither can play never goes round
  * and round. Lives as long as the film is open, also when the app leaves the front and comes back.
  */
-class EngineTurn(first: Engine, private val vlcThere: Boolean) {
-    var engine = first
+class EngineTurn(head: ByteArray, private val vlcThere: Boolean) {
+    private val foreign = isForeign(head)
+    var engine = firstEngine(head, vlcThere)
         private set
 
     /** The unit's own decoder failed on the picture, so VLC must not try that one again. */
     var software = false
         private set
-    private val had = mutableSetOf(first)
+    private val had = mutableSetOf(engine)
     private var media3Says: CantPlayReason? = null
 
     /**
-     * After an error that trying again does not solve. [reason] is what the app would say about it. A file the drive does
+     * After an error that trying again does not solve. A decoder that was taken is such an error only the second time. [reason] is what the app would say about it. A file the drive does
      * not give is no reason to change: the other engine would not get it either.
      */
     fun after(error: PlaybackException, reason: CantPlayReason, film: Video): Verdict {
@@ -82,7 +60,7 @@ class EngineTurn(first: Engine, private val vlcThere: Boolean) {
         }
         if (engine == Engine.MEDIA3) {
             if (error.inPicture()) software = true
-            return media3Gave(reason, film)
+            return after(reason, film)
         }
         if (error.errorCode == VlcPlayer.CANNOT_START) {
             if (had.add(Engine.MEDIA3)) {
@@ -94,20 +72,22 @@ class EngineTurn(first: Engine, private val vlcThere: Boolean) {
         return Verdict.CantPlay(vlcGave(error, film))
     }
 
+    /** When an engine has found nothing to play, without an error. */
+    fun after(reason: CantPlayReason, film: Video): Verdict {
+        if (engine == Engine.VLC) return Verdict.CantPlay(reason)
+        media3Says = reason
+        val hopeless = reason == CantPlayReason.GONE || (reason == CantPlayReason.TOO_LARGE && huge(film))
+        return if (!vlcThere || Engine.VLC in had || hopeless) Verdict.CantPlay(reason) else toVlc()
+    }
+
     /**
      * Media3 plays on without what it cannot decode. Null when nothing is missing, or nothing can be done about it.
      * [picked] is the sound track remembered for this film.
      */
     fun after(tracks: Tracks, picked: String?, film: Video): Verdict? {
-        problemIn(tracks)?.let { return if (engine == Engine.MEDIA3) media3Gave(it, film) else Verdict.CantPlay(it) }
+        problemIn(tracks)?.let { return after(it, film) }
         if (engine == Engine.VLC || !vlcThere || Engine.VLC in had || !leavesSoundOut(tracks, picked)) return null
         return toVlc()
-    }
-
-    private fun media3Gave(reason: CantPlayReason, film: Video): Verdict {
-        media3Says = reason
-        val hopeless = reason == CantPlayReason.GONE || (reason == CantPlayReason.TOO_LARGE && huge(film))
-        return if (!vlcThere || Engine.VLC in had || hopeless) Verdict.CantPlay(reason) else toVlc()
     }
 
     private fun toVlc(): Verdict {
@@ -119,12 +99,11 @@ class EngineTurn(first: Engine, private val vlcThere: Boolean) {
     private fun vlcGave(error: PlaybackException, film: Video): CantPlayReason {
         // Media3 also calls a film too large when only its colours are too fine for the unit.
         if (media3Says == CantPlayReason.TOO_LARGE && (huge(film) || sizeName(film.width, film.height) == "4K")) return CantPlayReason.TOO_LARGE
-        val ending = ending(film.fileName)
         return when {
             error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> CantPlayReason.UNKNOWN_KIND
             error.errorCode != PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> CantPlayReason.DAMAGED
             // VLC reads all of these, so a file it can make nothing of is broken.
-            ending in ONLY_VLC || ending in PERHAPS_WIDE || ending in MEDIA3_TOO -> CantPlayReason.DAMAGED
+            foreign || hasReadableEnding(film.fileName) || film.fileName.substringAfterLast('.', "").lowercase() in VLC_TOO -> CantPlayReason.DAMAGED
             else -> CantPlayReason.UNKNOWN_KIND
         }
     }
