@@ -12,6 +12,7 @@ import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.Volume
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 
 /** Made by the library package. */
@@ -60,4 +61,7 @@ interface Thumbnails {
 interface SpokenLineIndex {
     suspend fun index(v: Video)
     suspend fun find(q: String): List<SpokenLine>
+
+    /** A new number each time the lines of a film were read: [find] may know more now. */
+    val changes: Flow<Int> get() = flowOf(0)
 }
