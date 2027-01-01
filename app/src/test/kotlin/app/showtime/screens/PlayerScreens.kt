@@ -485,6 +485,14 @@ class PlayerScreens : ScreenTest() {
     }
 
     @Test fun endRight() = ended(name = "Ended-right", rightHand = true)
+
+    @Test
+    fun endLengthUnknown() {
+        ended(name = "Ended-length-unknown", next = Samples.spring.copy(durationMs = 0))
+        compose.onNodeWithText("On USB drive").assertExists()
+        compose.onNodeWithText("0:00", substring = true).assertDoesNotExist()
+    }
+
     @Test fun endWaits() = ended(null, "Ended-waits", next = Samples.forest)
 }
 
