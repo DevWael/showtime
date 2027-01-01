@@ -228,6 +228,7 @@ class FakeVoiceEffects(
 ) : VoiceEffects
 
 class FakeSpokenLines(var lines: List<SpokenLine> = emptyList()) : SpokenLineIndex {
+    override val changes = MutableStateFlow(0)
     override suspend fun index(v: Video) = Unit
     override suspend fun find(q: String) = lines.filter { it.text.contains(q, ignoreCase = true) }
 }
@@ -247,7 +248,10 @@ open class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
 /** Everything in memory, filled with the films of the design. Change a part before the first screen asks for it. */
 class FakeAppGraph(override val context: Context) : AppGraph {
     override val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    override val tapGuard = TapGuard()
+
+    /** What [tapGuard] takes for the time. A test can set its own. */
+    var tapClock: () -> Long = SystemClock::uptimeMillis
+    override val tapGuard = TapGuard { tapClock() }
     override val filmBounds = FilmBounds()
     override val navigator = StackNavigator(tapGuard::viewChanged)
     override var settings = FakeSettings()

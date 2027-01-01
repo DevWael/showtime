@@ -45,4 +45,13 @@ class SubtitleNamesTest {
         assertNull(SubtitleNames.tidyTag("und"))
         assertNull(SubtitleNames.tidyTag(null))
     }
+
+    @Test
+    fun chinese() {
+        fun language(name: String) = SubtitleNames.belongs("Sintel.mkv", name)?.language
+        for (word in listOf("chs", "CHS", "sc", "gb", "zh.chs", "zh-Hans")) assertEquals(word, "zh-Hans", language("Sintel.$word.srt"))
+        for (word in listOf("cht", "tc", "big5", "zh.cht")) assertEquals(word, "zh-Hant", language("Sintel.$word.srt"))
+        assertEquals("still a country", "en-GB", language("Sintel.en-GB.srt"))
+        assertEquals("inside a film it is Sardinian", "sc", SubtitleNames.tidyTag("sc"))
+    }
 }

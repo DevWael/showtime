@@ -24,8 +24,11 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 
-/** The text inside one film. [languages] also has those of subtitles which are pictures and cannot be searched. */
-class InsideFilm(val tracks: List<Track>, val languages: List<String>) {
+/**
+ * The text inside one film. [languages] also has those of subtitles which are pictures and cannot be searched.
+ * [whole] is false when the reading was given up before the end, because it took far more than such a film should.
+ */
+class InsideFilm(val tracks: List<Track>, val languages: List<String>, val whole: Boolean = true) {
     class Track(val language: String?, val lines: List<TimedLine>)
 }
 
@@ -40,21 +43,18 @@ class InsideFilm(val tracks: List<Track>, val languages: List<String>) {
 object FilmSubtitles {
     private const val MOST_TRACKS = 40
 
-    /** Far more than the lines and the lists of the longest film. Stops a file made to keep us busy. */
-    private const val MOST_BYTES = 1_500_000_000L
-    private const val MOST_STEPS = 20_000_000L
-
     /** [goOn] is asked again and again. It throws when the reading has to stop at once. */
-    fun read(file: FileChannel, goOn: () -> Unit = {}, mostBytes: Long = MOST_BYTES): InsideFilm {
+    fun read(file: FileChannel, goOn: () -> Unit = {}, mostBytes: Long = Long.MAX_VALUE): InsideFilm {
         val input = JumpingInput(file, goOn, mostBytes)
         val output = TextOnly()
+        var whole = true
         try {
             val extractor = extractorFor(input) ?: return InsideFilm(emptyList(), emptyList())
             extractor.init(output)
             val seekTo = PositionHolder()
-            var steps = 0L
-            while (steps++ < MOST_STEPS) {
+            while (true) {
                 goOn()
+                input.count()
                 // All text tracks are full, or there are none.
                 if (output.complete && output.wanted.none { !it.full }) break
                 when (extractor.read(input, seekTo)) {
@@ -67,6 +67,7 @@ object FilmSubtitles {
         } catch (_: EOFException) {
             // Cut off.
         } catch (_: TooMuch) {
+            whole = false
         } catch (e: IOException) {
             throw e
         } catch (e: java.util.concurrent.CancellationException) {
@@ -77,7 +78,7 @@ object FilmSubtitles {
             // A length in the file that cannot be true.
         }
         val tracks = output.wanted.map { InsideFilm.Track(it.language, it.lines.sortedBy(TimedLine::startMs)) }
-        return InsideFilm(tracks.filter { it.lines.isNotEmpty() }, output.languages.toList())
+        return InsideFilm(tracks.filter { it.lines.isNotEmpty() }, output.languages.toList(), whole)
     }
 
     private fun extractorFor(input: JumpingInput): Extractor? {
@@ -154,9 +155,12 @@ object FilmSubtitles {
             parser = if (format.sampleMimeType in texts && factory.supportsFormat(format)) factory.create(format) else null
         }
 
+        /** Media3 takes the codes out of a line in a time that grows with the square of its length. */
+        private val longest get() = if (format?.sampleMimeType == MimeTypes.APPLICATION_TTML) BIGGEST else LONGEST_LINE
+
         private fun room(more: Int) {
             if (size + more > BIGGEST) {
-                // No line of text is this long.
+                // No text is this long.
                 size = 0
                 throw ParserException.createForMalformedContainer("subtitle too long", null)
             }
@@ -183,7 +187,7 @@ object FilmSubtitles {
             val parser = parser ?: return
             val end = this.size - offset
             val start = end - size
-            if (start >= 0 && end <= held.size && cryptoData == null && !full) {
+            if (start >= 0 && end <= held.size && size <= longest && cryptoData == null && !full) {
                 try {
                     parser.parse(held, start, size, SubtitleParser.OutputOptions.allCues()) { cue ->
                         val text = SubtitleText.tidy(cue.cues.joinToString(" ") { it.text ?: "" })
@@ -216,10 +220,14 @@ object FilmSubtitles {
     /** For a track that does not say its language. */
     const val UNKNOWN = "und"
     private const val BIGGEST = 1_000_000
+    private const val LONGEST_LINE = 8_000
 
     private class TooMuch : IOException()
 
-    /** Reads ahead a little, and jumps over what nobody wants instead of reading it. */
+    /**
+     * Jumps over what nobody wants instead of reading it. After a jump only a small piece is read, because the next
+     * jump mostly comes at once: a film of two hours has 170,000 pictures. Reading on in one go takes larger pieces.
+     */
     private class JumpingInput(private val file: FileChannel, private val goOn: () -> Unit, private val mostBytes: Long) : ExtractorInput {
         private val end = file.size()
         private val buffer = ByteBuffer.allocate(BUFFER)
@@ -231,11 +239,11 @@ object FilmSubtitles {
         private var taken = 0L
 
         // A broken film can send its reader round in circles. An honest one never needs this much for its size.
-        private val mostTaken = minOf(mostBytes, end * 4 + 20_000_000)
-        private val mostCalls = minOf(end + 5_000_000, 200_000_000)
+        private val mostTaken = minOf(mostBytes, end * 3 + 50_000_000)
+        private val mostCalls = end / 4 + 10_000_000
         private var calls = 0L
 
-        private fun count() {
+        fun count() {
             if (++calls > mostCalls) throw TooMuch()
         }
 
@@ -258,7 +266,10 @@ object FilmSubtitles {
 
         private fun fill(at: Long) {
             goOn()
+            val readingOn = bufferSize > 0 && at == bufferAt + bufferSize
+            val piece = if (readingOn) minOf(buffer.limit() * 2, BUFFER) else PIECE
             buffer.clear()
+            buffer.limit(piece)
             bufferAt = at
             bufferSize = 0
             val read = file.read(buffer, at)
@@ -351,6 +362,7 @@ object FilmSubtitles {
 
         private companion object {
             const val BUFFER = 32 * 1024
+            const val PIECE = 4 * 1024
         }
     }
 }

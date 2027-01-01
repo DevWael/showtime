@@ -182,10 +182,12 @@ internal object SubtitleNames {
         var language: String? = null
         for (part in rest.split(Regex("[^\\p{L}\\p{N}\\p{M}]+")).filter { it.isNotEmpty() }) {
             val small = part.lowercase(Locale.ROOT)
-            val tag = tagOf(small)
+            val tag = if (language == null) chinese[small] ?: tagOf(small) else null
             when {
                 language == null && tag != null -> language = tag
                 small in extra -> Unit
+                // "zh.chs"
+                language == "zh" && small in chinese -> language = chinese[small]
                 // "pt-BR", "zh-Hans"
                 language != null && '-' !in language && (small in regions || small in writing) ->
                     language += "-" + if (small in writing) small.replaceFirstChar { it.uppercase() } else small.uppercase(Locale.ROOT)
@@ -208,6 +210,12 @@ internal object SubtitleNames {
     }
 
     private val extra = setOf("forced", "sdh", "cc", "hi", "full", "sub", "subs", "subtitle", "subtitles", "default", "signs", "utf8", "utf")
+
+    /** How Chinese subtitles are named. Only for files: "sc" in a film is Sardinian. */
+    private val chinese = mapOf(
+        "chs" to "zh-Hans", "sc" to "zh-Hans", "gb" to "zh-Hans", "gbk" to "zh-Hans", "gb2312" to "zh-Hans",
+        "cht" to "zh-Hant", "tc" to "zh-Hant", "big5" to "zh-Hant",
+    )
     private val writing = setOf("hans", "hant", "latn", "cyrl")
     private val regions: Set<String> by lazy { Locale.getISOCountries().mapTo(HashSet()) { it.lowercase(Locale.ROOT) } + "419" }
 

@@ -144,4 +144,87 @@ class SubtitleTextTest {
         val long = SubtitleText.srt("00:00:01,000 --> 00:00:02,000\n" + "word ".repeat(100_000)).single().text
         assertTrue(long.length <= 500)
     }
+
+    @Test
+    fun anEmptyLineInTheMiddleOfWhatIsSaid() {
+        fun entry(n: Int, text: String) = "$n\n00:00:0$n,000 --> 00:00:0$n,500\n$text"
+        assertEquals(listOf("First. Second.", "Next"), texts(entry(1, "First.\n\nSecond.\n\n") + entry(2, "Next")))
+        assertEquals("an empty line first", listOf("Late", "Next"), texts(entry(1, "\nLate\n\n") + entry(2, "Next")))
+        assertEquals("a year on its own", listOf("It was 1984 and cold", "Next"), texts(entry(1, "It was\n\n1984\n\nand cold\n\n") + entry(2, "Next")))
+        assertEquals("the last one", listOf("First. Second."), texts(entry(1, "First.\n\nSecond.\n")))
+        assertEquals("nothing at all", listOf("Next"), texts(entry(1, "\n\n") + entry(2, "Next")))
+    }
+
+    /** Each of these took from seconds to minutes when a pattern looked again from every brace. */
+    @Test(timeout = 10_000)
+    fun filesMadeToKeepUsBusy() {
+        val head = "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        for (piece in listOf("{", "{\\", "{\\p", "<", "{a", "<a", "{<", " ", "\u00A0", "&", "}", "\\N", "1:", "-->", "00:00:01,")) {
+            val long = piece.repeat(2_000_000 / piece.length)
+            SubtitleText.read((head + "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,$long").toByteArray(), "ass")
+            SubtitleText.read("1\n00:00:01,000 --> 00:00:02,000\n$long".toByteArray(), "srt")
+            SubtitleText.read("1\n$long --> $long\n$long".toByteArray(), "srt")
+            SubtitleText.read((head + "Dialogue: 0,$long,0:00:02.00,Default,,0,0,0,,x").toByteArray(), "ass")
+            SubtitleText.tidy(long.take(1_000_000))
+        }
+    }
+
+    @Test
+    fun itStopsBetweenLines() {
+        val many = (1..1_000).joinToString("\n") { "x" }
+        for (kind in listOf("srt", "ass")) {
+            var asked = 0
+            org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+                SubtitleText.read(many.toByteArray(), kind) { if (++asked == 100) throw java.util.concurrent.CancellationException() }
+            }
+            assertEquals(100, asked)
+        }
+    }
+
+    private fun entries(vararg lines: String) =
+        lines.withIndex().joinToString("\n") { (i, line) -> "${i + 1}\n00:00:0${i + 1},000 --> 00:00:0${i + 1},900\n$line\n" }
+
+    private val simplified = entries("我走了很长的路来找你，弗兰克。", "你看看你自己。你是一个冒险家。", "他们说我们不会再见面了", "这是什么？我不知道")
+    private val traditional = entries("我走了很長的路來找你，法蘭克。", "你看看你自己。你是一個冒險家。", "他們說我們不會再見面了", "這是什麼？我不知道")
+    private val japanese = entries("長い道のりを歩いてきたんだ、フランク。", "自分を見てごらん。君は冒険家だ。", "これは何ですか？", "わかりません")
+    private val korean = entries("나는 너를 위해 먼 길을 왔어, 프랭크.", "너 자신을 봐. 너는 모험가야.", "이게 뭐야? 나는 모르겠어", "우리는 다시 만나지 못할 거야")
+
+    @Test
+    fun twoBytesToALetterWithoutTheLanguageInTheName() {
+        assertEquals(simplified, through(simplified, "GB18030"))
+        assertEquals(traditional, through(traditional, "Big5"))
+        assertEquals(japanese, through(japanese, "Shift_JIS"))
+        assertEquals(japanese, through(japanese, "EUC-JP"))
+        assertEquals(korean, through(korean, "EUC-KR"))
+    }
+
+    @Test
+    fun twoBytesToALetterWithIt() {
+        assertEquals(simplified, through(simplified, "GB18030", "zh-Hans"))
+        assertEquals("zh alone says nothing about the writing", traditional, through(traditional, "Big5", "zh"))
+        assertEquals(traditional, through(traditional, "Big5", "zh-Hant"))
+        assertEquals("a name that is wrong about it", simplified, through(simplified, "GB18030", "zh-Hant"))
+        assertEquals(korean, through(korean, "EUC-KR", "ko"))
+    }
+
+    /** Also in short files, where a few letters may happen to fit another encoding. */
+    @Test
+    fun noneIsTakenForAnother() {
+        val one = mapOf(
+            arabic to "windows-1256", russian to "windows-1251", greek to "windows-1253", hebrew to "windows-1255",
+            french to "windows-1252", polish to "windows-1250", turkish to "windows-1254",
+            simplified to "GB18030", traditional to "Big5", japanese to "Shift_JIS", korean to "EUC-KR",
+        )
+        val wrong = mutableListOf<String>()
+        for ((text, charset) in one) {
+            for (line in text.lines().filter { l -> l.count { it > '\u0080' && it.isLetter() } >= 7 } + text.repeat(300)) {
+                val file = "1\n00:00:01,000 --> 00:00:02,000\n$line\n"
+                if (through(file, charset) != file) wrong += "$charset: ${line.take(60)}"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        val spoiled = simplified.repeat(200).toByteArray(Charset.forName("GB18030"))
+        spoiled[spoiled.size / 2] = 0xFF.toByte()
+        assertTrue("one wrong byte is forgiven", SubtitleText.decode(spoiled).startsWith(simplified))
+    }
 }

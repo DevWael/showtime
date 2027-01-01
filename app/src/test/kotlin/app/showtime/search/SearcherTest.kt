@@ -105,4 +105,54 @@ class SearcherTest {
             cancel()
         }
     }
+
+    @Test
+    fun manyLines() = runBlocking {
+        fun lines(count: Int) = List(count) { SpokenLine(2, it * 10_000L, "you") }
+        assertEquals("exactly as many as fit", 300 to false, ask("you", lines(300)).let { it.lines.size to it.more })
+        assertEquals(300 to true, ask("you", lines(301)).let { it.lines.size to it.more })
+    }
+
+    @Test
+    fun itAnswersAgainWhenMoreLinesWereRead() = runBlocking {
+        val index = FakeSpokenLines()
+        Searcher(store, index).answers(MutableStateFlow("dragon"), 0, restMs = 50).test {
+            assertTrue(awaitItem()!!.nothing)
+            index.lines = listOf(SpokenLine(2, 1, "Dragon"))
+            index.changes.value++
+            assertEquals(1, awaitItem()!!.lines.size)
+            // Nothing new in it: nothing is shown anew.
+            index.changes.value++
+            delay(200)
+            expectNoEvents()
+            cancel()
+        }
+    }
+
+    @Test
+    fun manyChangesAskNowAndThen() = runBlocking {
+        var asked = 0
+        val index = object : SpokenLineIndex {
+            override val changes = MutableStateFlow(0)
+            override suspend fun index(v: Video) = Unit
+            override suspend fun find(q: String) = listOf(SpokenLine(2, changes.value.toLong(), q)).also { asked++ }
+        }
+        Searcher(store, index).answers(MutableStateFlow("sintel"), 0, restMs = 200).test {
+            repeat(50) { index.changes.value++; delay(5) }
+            var last = awaitItem()
+            while (last!!.lines.single().line.startMs != 50L) last = awaitItem()
+            assertTrue("asked $asked times", asked <= 5)
+            cancel()
+        }
+    }
+
+    @Test
+    fun aDatabaseThatFailsStillGivesTitles() = runBlocking {
+        val index = object : SpokenLineIndex {
+            override suspend fun index(v: Video) = Unit
+            override suspend fun find(q: String): List<SpokenLine> = throw android.database.sqlite.SQLiteException("disk")
+        }
+        val answer = withTimeout(5_000) { Searcher(store, index).answers(MutableStateFlow("sintel"), 0).filterNotNull().first() }
+        assertEquals(1, answer.films.size)
+    }
 }

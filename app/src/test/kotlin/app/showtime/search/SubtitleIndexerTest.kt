@@ -1,12 +1,17 @@
 package app.showtime.search
 
 import android.app.Application
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.data.RoomVideoStore
 import app.showtime.core.data.ShowtimeDatabase
+import app.showtime.core.data.SubtitleIndexRow
 import app.showtime.core.data.VideoRow
+import app.showtime.core.data.VideoStore
 import app.showtime.core.data.VolumeRow
 import app.showtime.core.model.Video
 import app.showtime.core.model.VolumeKind
@@ -21,6 +26,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -56,7 +62,7 @@ class SubtitleIndexerTest {
         @Volatile var whileReading: (Video, () -> Unit) -> Unit = { _, _ -> }
 
         override fun besides(film: Video) = if (out) null else files[film.fileName].orEmpty().map { it.first }
-        override fun readFile(file: SubtitleFile): ByteArray {
+        override fun readFile(file: SubtitleFile, goOn: () -> Unit): ByteArray {
             if (out) throw IOException("gone")
             return files.values.flatten().first { it.first == file }.second.toByteArray()
         }
@@ -280,5 +286,154 @@ class SubtitleIndexerTest {
         inA.await(5, TimeUnit.SECONDS)
         indexer.keepOff("usb")
         assertEquals(SubtitleIndexer.Outcome.NOT_REACHED, outcome.await())
+    }
+
+    /** The store of films, with a word to say before the languages of a film are written. */
+    private fun store(before: (Long) -> Unit) = object : VideoStore by videos {
+        override suspend fun setSubtitleLanguages(id: Long, languages: List<String>) {
+            before(id)
+            videos.setSubtitleLanguages(id, languages)
+        }
+    }
+
+    @Test
+    fun aFilmThatFailsInAnyWayDoesNotStopTheOthers() = runBlocking {
+        val a = film("a.mkv").id
+        for (trouble in listOf(SQLiteDiskIOException(), SQLiteException("locked"), NullPointerException("a provider"), IllegalStateException())) {
+            source.reads.clear()
+            db.subtitles().apply { for (f in videos.observe().first()) saveIndex(SubtitleIndexRow(f.id, "old", 0, 0)) }
+            var fails = 0
+            val indexer = SubtitleIndexer(db, store { if (it == a) { fails++; throw trouble } }, source, Dispatchers.IO)
+            val running = scope.launch { indexer.keepUp(MutableStateFlow(true), restMs = 0) }
+            waitUntil("the others, after $trouble") { source.reads.size == 3 }
+            delay(100)
+            assertEquals("once, and not over and over", 1, fails)
+            assertTrue(running.isActive)
+            running.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun aFilmThatFailsInTheSourceDoesNotStopTheOthers() = runBlocking {
+        source.whileReading = { film, _ -> if (film.fileName == "a.mkv") throw UnsupportedOperationException("a provider") }
+        assertEquals(SubtitleIndexer.Outcome.NOT_REACHED, indexer.read(film("a.mkv")))
+        assertNull("not taken for read", db.subtitles().index(film("a.mkv").id))
+        source.reads.clear()
+        scope.launch { indexer.keepUp(MutableStateFlow(true), restMs = 0) }
+        waitUntil("the others") { source.reads.size == 3 }
+    }
+
+    @Test
+    fun whenTheStorageIsFullItPauses() = runBlocking {
+        var full = true
+        val indexer = SubtitleIndexer(db, store { if (full) throw SQLiteFullException() }, source, Dispatchers.IO)
+        assertEquals(SubtitleIndexer.Outcome.NO_ROOM, indexer.read(film("a.mkv")))
+        source.reads.clear()
+        scope.launch { indexer.keepUp(MutableStateFlow(true), restMs = 0, restAfterTroubleMs = 400) }
+        waitUntil("the first") { source.reads.size == 1 }
+        delay(200)
+        assertEquals("it waits", listOf("a.mkv"), source.reads)
+        full = false
+        waitUntil("the rest") { source.reads.size == 3 }
+        assertEquals("not the same one again at once", listOf("a.mkv", "b.mkv", "c.mkv"), source.reads)
+    }
+
+    @Test
+    fun withoutRoomNothingIsReadAtAll() = runBlocking {
+        var room = 1_000_000L
+        val indexer = SubtitleIndexer(db, videos, source, Dispatchers.IO, room = { room })
+        scope.launch { indexer.keepUp(MutableStateFlow(true), restMs = 0, restAfterTroubleMs = 50) }
+        delay(200)
+        assertEquals(emptyList<String>(), source.reads)
+        room = 1_000_000_000
+        waitUntil("all") { source.reads.size == 3 }
+    }
+
+    @Test
+    fun aListOfFilmsThatCannotBeReadIsTriedAgain() = runBlocking {
+        var asked = 0
+        val broken = object : VideoStore by videos {
+            override fun observe(volumeId: String?) = if (++asked < 3) flow { throw SQLiteDiskIOException() } else videos.observe(volumeId)
+        }
+        scope.launch { SubtitleIndexer(db, broken, source, Dispatchers.IO).keepUp(MutableStateFlow(true), restMs = 0, restAfterTroubleMs = 20) }
+        waitUntil("all") { source.reads.size == 3 }
+        delay(100)
+        assertEquals("the list is asked for once, not for every film", 3, asked)
+    }
+
+    /** What was read is of use, but it is not all. */
+    @Test
+    fun aFilmThatWasGivenUpIsTriedAFewTimes() = runBlocking {
+        source.files.clear()
+        source.inside["a.mkv"] = InsideFilm(listOf(InsideFilm.Track("en", listOf(TimedLine(1_000, 2_000, "You are Franck.")))), listOf("en"), whole = false)
+        val a = film("a.mkv")
+        assertEquals(SubtitleIndexer.Outcome.DONE, indexer.read(a))
+        assertEquals(1, lines("franck").size)
+        val outcomes = List(4) { indexer.read(a) }
+        assertEquals(listOf("DONE", "DONE", "UNCHANGED", "UNCHANGED"), outcomes.map { it.name })
+        assertEquals(3, source.reads.size)
+        assertEquals("only once in the list", 1, lines("franck").size)
+        // Another file, another chance, and now all of it.
+        source.inside["a.mkv"] = InsideFilm(source.inside["a.mkv"]!!.tracks, listOf("en"))
+        videos.upsert("usb", listOf(row("a.mkv", 3, size = 2), row("b.mkv", 2)), true)
+        assertEquals(SubtitleIndexer.Outcome.DONE, indexer.read(film("a.mkv")))
+        assertEquals(SubtitleIndexer.Outcome.UNCHANGED, indexer.read(film("a.mkv")))
+    }
+
+    private fun many(count: Int, language: String, words: String = "you") =
+        InsideFilm.Track(language, List(count) { TimedLine(it * 4_000L, it * 4_000L + 1_000, "$words $it") })
+
+    @Test
+    fun linesThatCanPlayAreNotHiddenByThoseThatCannot() = runBlocking {
+        // The first film by number has far more lines than are shown, and its drive is out.
+        source.inside["b.mkv"] = InsideFilm(listOf(many(600, "en")), listOf("en"))
+        source.inside["c.mkv"] = InsideFilm(listOf(many(5, "en")), listOf("en"))
+        val first = listOf(film("b.mkv"), film("c.mkv"))
+        first.forEach { indexer.read(it) }
+        assertTrue("the order of this test", first[0].id < first[1].id)
+        db.volumes().setMounted(listOf("sd"))
+        val found = indexer.find("you")
+        assertEquals(List(5) { first[1].id }, found.take(5).map { it.videoId })
+        assertEquals(Searcher.MOST_LINES + 1, found.size)
+    }
+
+    @Test
+    fun theSameWordsInManySubtitlesDoNotUseUpTheRoom() = runBlocking {
+        source.inside["b.mkv"] = InsideFilm(List(8) { many(250, "l$it") }, listOf("en"))
+        indexer.read(film("b.mkv"))
+        assertEquals("all of them, each once", List(250) { it * 4_000L }, indexer.find("you").map { it.startMs })
+        source.inside["b.mkv"] = InsideFilm(List(4) { many(600, "l$it") }, listOf("en"))
+        db.subtitles().removeLines(film("b.mkv").id)
+        db.subtitles().saveIndex(SubtitleIndexRow(film("b.mkv").id, "old", 0, 0))
+        indexer.read(film("b.mkv"))
+        assertEquals("one more than is shown, so that it is known there are more", Searcher.MOST_LINES + 1, indexer.find("you").size)
+    }
+
+    @Test
+    fun itTellsWhenItKnowsMore() = runBlocking {
+        val before = indexer.changes.first()
+        indexer.read(film("a.mkv"))
+        val after = indexer.changes.first()
+        assertTrue(after != before)
+        indexer.read(film("a.mkv"))
+        assertEquals("nothing new", after, indexer.changes.first())
+    }
+
+    /** A file of five million characters in one place: Eject must not wait for it. */
+    @Test(timeout = 20_000)
+    fun ejectingStopsInTheMiddleOfAFile() = runBlocking {
+        source.files["a.mkv"] = listOf(file("a.en.srt", "en") to "x\n".repeat(2_000_000))
+        val text = CountDownLatch(1)
+        var asked = 0
+        val slow = object : SubtitleSource by source {
+            override fun readFile(file: SubtitleFile, goOn: () -> Unit) = source.readFile(file) { }.also { text.countDown() }
+        }
+        val indexer = SubtitleIndexer(db, videos, slow, Dispatchers.IO)
+        val a = film("a.mkv")
+        val outcome = scope.async { indexer.read(a).also { asked++ } }
+        text.await()
+        indexer.keepOff("usb")
+        assertEquals(SubtitleIndexer.Outcome.NOT_REACHED, outcome.await())
+        assertEquals("the film itself was not even opened", emptyList<String>(), source.reads)
     }
 }
