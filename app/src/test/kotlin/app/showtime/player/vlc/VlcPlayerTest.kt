@@ -656,8 +656,9 @@ class VlcPlayerTest {
             }
             film.begins()
             run(6_000)
+            // Its tracks come from a thread of its own.
+            waitFor("it is ready") { player.playbackState == Player.STATE_READY }
             assertNull(player.playerError)
-            assertEquals(Player.STATE_READY, player.playbackState)
             later.countDown()
         }
     }
