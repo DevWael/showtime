@@ -139,7 +139,7 @@ private fun PageFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Lis
                 available = film.available,
             ) {
                 val up = if (film.progress > 0f) 24.dp else 14.dp
-                PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(10.dp, -up), available = film.available)
+                PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(10.dp, -up), available = film.available, kind = film.volumeKind)
             }
             Column(Modifier.weight(1f)) {
                 Words(film.title, type(36, 44, 650), maxLines = 1, fitDownTo = 28.sp)

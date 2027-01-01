@@ -61,7 +61,13 @@ import kotlinx.coroutines.flow.update
 class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
     override val settings = MutableStateFlow(start)
     override val loaded = MutableStateFlow(true)
-    override suspend fun update(f: (AppSettings) -> AppSettings) = settings.update(f)
+
+    /** Saving takes until this is done. */
+    var saving: kotlinx.coroutines.Deferred<Unit>? = null
+    override suspend fun update(f: (AppSettings) -> AppSettings) {
+        saving?.await()
+        settings.update(f)
+    }
 }
 
 class FakeVideoStore(
@@ -258,11 +264,14 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     override fun filesSeen(volumeId: String) = files
     var folderPicker: Intent? = null
     override fun folderRequest(volumeId: String) = folderPicker
+    override val folders = MutableStateFlow(emptySet<String>())
     var folderAnswer = FolderAnswer.SAVED
     val foldersUsed = mutableListOf<Uri?>()
     override suspend fun useFolder(volumeId: String, folder: Uri?): FolderAnswer {
         foldersUsed += folder
-        return if (folder == null) FolderAnswer.CANCELLED else folderAnswer
+        if (folder == null) return FolderAnswer.CANCELLED
+        if (folderAnswer == FolderAnswer.SAVED) folders.update { it + volumeId }
+        return folderAnswer
     }
 }
 

@@ -14,9 +14,10 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 |---|---|---|---|
 | Read videos | `READ_EXTERNAL_STORAGE` | same | `READ_MEDIA_VIDEO`; 34+ also handles "selected videos only" |
 | Delete | `WRITE_EXTERNAL_STORAGE`, asked for at the first delete | `MediaStore.createDeleteRequest` | same |
+| Find films | Android's index, and the app goes through each drive itself: the index drops `.avi`, `.wmv`, `.rm` and what else Android cannot open | Android's index, and a folder the viewer opens for the kinds it hides | same |
 | Find drives | `MediaStore.getExternalVolumeNames`, `StorageManager`, mount broadcasts | same | same |
 
-- Some units do not index USB drives. If a mounted volume has no MediaStore rows, offer the system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) once and remember the grant.
+- Some units do not index USB drives. If a mounted volume has no MediaStore rows, offer the system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) once and remember the grant. On API 29 only when the app cannot list the drive's folders itself.
 - Test on API 29, 33 and the newest. Cloud machines cannot run an emulator: use Robolectric there, and keep a short list in `docs/TESTING.md` of what still needs a real device or an emulator.
 
 ## Needs the unit's help: build behind a check, hide when unsupported

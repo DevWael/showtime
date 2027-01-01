@@ -136,6 +136,8 @@
     <string name="library_empty_title">No videos\non this drive</string>
     <string name="library_empty_title_sd">No videos\non this card</string>
     <string name="library_empty_title_tablet">No videos\non this tablet</string>
+    <!-- Home, with two or more in -->
+    <string name="library_empty_title_drives">No videos\non these drives</string>
     <plurals name="library_empty_files">
         <item quantity="one">We looked at the one file on it. It is not a video.</item>
         <item quantity="other">We looked through all %1$d files. None of them is a video.</item>

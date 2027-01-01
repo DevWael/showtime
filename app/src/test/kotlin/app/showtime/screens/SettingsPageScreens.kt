@@ -1,12 +1,20 @@
 package app.showtime.screens
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DriverSide
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.Seats
 import app.showtime.core.model.SubtitleBackground
 import app.showtime.core.model.SubtitleSize
@@ -23,6 +31,7 @@ import app.showtime.testing.FakeVoiceEffects
 import app.showtime.testing.FakeVolumeControl
 import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -108,6 +117,67 @@ class SettingsPageScreens : ScreenTest() {
         )
         night("Storage-many", SettingsPage.STORAGE)
     }
+
+    /** Two alike, with their numbers. */
+    @Test fun storageTwoUsbSmallRight() {
+        graph.library.volumes.value = listOf(Samples.usb, Samples.usb.copy(id = "usb-2", totalBytes = 3_900_000_000, usedBytes = 1_240_000_000), Samples.tablet)
+        screenTest("Storage-two-usb-small-right", compact = true, rightHand = true) { Page(SettingsPage.STORAGE) }
+        assertFits("USB drive", "USB drive 2", "42 videos, 1.2 of 3.9 GB used")
+    }
+
+    // ---- A drive that was never opened through a folder
+
+    /** Three drives in, and two of them have the row: 1 on the first page and 2 on the second. */
+    private fun more(name: String, compact: Boolean = false, rightHand: Boolean = false, day: Boolean = false, next: Boolean = false) {
+        graph.library.folderPicker = Intent("pick")
+        screenTest(name, compact = compact, rightHand = rightHand, day = day, before = {
+            if (next) compose.onNodeWithContentDescription("Page down").performClick()
+        }) { Page(SettingsPage.STORAGE) }
+        val drive = if (next) "SD card" else "USB drive"
+        // The name of the drive stands on its card and in the row.
+        assertFits("Look for more films")
+        assertFits(drive, count = 2)
+        assertFits(if (next) "2 to 3 of 3" else "1 to 1 of 3")
+        everythingIsOnThePage(compact)
+    }
+
+    private fun everythingIsOnThePage(compact: Boolean) {
+        val foot = compose.onNodeWithContentDescription("Showtime").getBoundsInRoot()
+        assertTrue("the name at the foot is whole: $foot", foot.bottom <= (if (compact) 600 else 720).dp && foot.height > 27.dp)
+        val turn = compose.onNodeWithContentDescription("Page down").getBoundsInRoot()
+        assertTrue("$turn is above $foot", turn.bottom <= foot.top && turn.height >= 76.dp)
+        val row = compose.onNodeWithText("Look for more films").getBoundsInRoot()
+        assertTrue("$row", row.height >= 76.dp && row.bottom <= turn.top)
+    }
+
+    @Test fun storageMore() = more("Storage-more")
+    @Test fun storageMoreNext() = more("Storage-more-next", next = true)
+    @Test fun storageMoreDayRight() = more("Storage-more-day-right", rightHand = true, day = true, next = true)
+    @Test fun storageMoreSmall() = more("Storage-more-small", compact = true)
+    @Test fun storageMoreSmallNext() = more("Storage-more-small-next", compact = true, next = true)
+    @Test fun storageMoreSmallRight() = more("Storage-more-small-right", compact = true, rightHand = true, next = true)
+
+    /** One drive and the tablet: no pages to turn. */
+    @Test fun storageMoreOne() {
+        graph.library.folderPicker = Intent("pick")
+        graph.library.volumes.value = listOf(Samples.usb, Samples.tablet)
+        night("Storage-more-one", SettingsPage.STORAGE)
+        assertFits("Look for more films")
+        compose.onAllNodesWithContentDescription("Page down").assertCountEquals(0)
+    }
+
+    private fun wrongDrive(name: String, compact: Boolean) {
+        graph.library.folderPicker = Intent("pick")
+        graph.library.folderAnswer = FolderAnswer.OTHER_DRIVE
+        graph.library.volumes.value = listOf(Samples.sd, Samples.tablet)
+        screenTest(name, compact = compact, before = { compose.onNodeWithText("Look for more films").performClick() }) {
+            Answered { Page(SettingsPage.STORAGE) }
+        }
+        assertWhole("That was somewhere else. Please open a folder on the SD card.")
+    }
+
+    @Test fun storageWrongDrive() = wrongDrive("Storage-wrong-drive", compact = false)
+    @Test fun storageWrongDriveSmall() = wrongDrive("Storage-wrong-drive-small", compact = true)
 
     @Test fun ejected() = screenTest("Ejected", mostDifferent = 8.5, before = { eject() }) { Page(SettingsPage.STORAGE, true) }
     @Test fun ejectedDay() = screenTest("Ejected-day", day = true, before = { eject() }) { Page(SettingsPage.STORAGE, true) }

@@ -433,7 +433,7 @@ private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Uni
         Alignment.CenterVertically,
     ) {
         FilmPicture(rememberFrame(graph, film, hit.line.startMs, width), Modifier.size(width, height), 0.dp, available = film.available, spot = spot) {
-            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, (-12).dp), available = film.available)
+            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, (-12).dp), available = film.available, kind = film.volumeKind)
         }
         Column(Modifier.weight(1f).padding(end = 28.dp), Arrangement.spacedBy(6.dp)) {
             Marked(hit.line.text, hit.marks, type(if (Showtime.compact) 28 else 32, if (Showtime.compact) 35 else 40, 600), 2)
@@ -470,7 +470,7 @@ private fun FilmRow(graph: AppGraph, hit: TitleHit, height: Dp, onOpen: () -> Un
         }
         Box(Modifier.size(width, height).press({ spot.tapped(); onPlay() }, 32.dp, words.play(film), brighten = false)) {
             val up = if (film.progress > 0f) 24.dp else 12.dp
-            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, -up), available = film.available)
+            PlayMark(Modifier.fadesWith(spot).align(AbsoluteAlignment.BottomLeft).absoluteOffset(12.dp, -up), available = film.available, kind = film.volumeKind)
         }
     }
 }

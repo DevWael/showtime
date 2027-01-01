@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
 import app.showtime.core.model.QueueEntry
 import app.showtime.core.model.Video
+import app.showtime.core.model.VolumeKind
 import app.showtime.core.nav.MenuItem
 import app.showtime.core.nav.MenuShell
 import app.showtime.core.ui.PanelFrame
@@ -49,6 +50,11 @@ class QueueScreens : ScreenTest() {
     @Test fun queueOutSmall() {
         out()
         screenTest("QueueOut-small", compact = true) { Page() }
+    }
+
+    @Test fun queueCardOut() {
+        graph.queue = FakeQueue(entries(Samples.spring, Samples.sintel.copy(available = false, volumeKind = VolumeKind.SD)))
+        screenTest("Queue-card-out") { Page() }
     }
 
     @Test fun queueEmpty() {
