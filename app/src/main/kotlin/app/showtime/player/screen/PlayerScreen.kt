@@ -23,7 +23,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -227,8 +226,11 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
 
 /** What this says, and once the film is [closed] what it said last. Begins anew with another page on [top]. */
 @Composable
-private fun <T> StateFlow<T>.keptWhileLeaving(top: StackEntry, closed: () -> Boolean): State<T> =
-    produceState(value, this, top) { collect { if (!closed()) value = it } }
+private fun <T> StateFlow<T>.keptWhileLeaving(top: StackEntry, closed: () -> Boolean): State<T> {
+    val kept = remember { mutableStateOf(value) }
+    LaunchedEffect(this, top) { collect { if (!closed()) kept.value = it } }
+    return kept
+}
 
 private const val BIG_STEP_MS = 1_000L
 
