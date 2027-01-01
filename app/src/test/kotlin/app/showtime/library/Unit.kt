@@ -277,9 +277,13 @@ class TestUnit(private val patience: Patience = quick) {
 
     /** Off the system's list, with no word to anyone. */
     fun vanish(uuid: String) {
+        offTheList(uuid)
+        documents.gone += uuid
+    }
+
+    fun offTheList(uuid: String) {
         drives -= uuid
         list()
-        documents.gone += uuid
     }
 
     fun plugIn(uuid: String, description: String = "SanDisk USB drive") {
@@ -334,7 +338,7 @@ class TestUnit(private val patience: Patience = quick) {
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)

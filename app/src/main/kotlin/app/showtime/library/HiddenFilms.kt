@@ -14,19 +14,20 @@ import java.io.IOException
  * the place reached, the watched mark and the entries in Up next.
  *
  * A film is shown again the moment it is seen anywhere. Its row may go when it was missing at [TIMES] separate
- * occasions and for [LONG_MS]: a car's clock can be years off, and a car can also stand still for a month.
+ * occasions and for [LONG_MS]: a car's clock can be years off, and a car can also stand still for a month. For
+ * the same reason the time from one occasion to the next counts for no more than [GAP_MS].
  *
  * Kept in a small [file] of its own, by drive and path, as rows get new numbers.
  */
 class HiddenFilms(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     /**
-     * @param first when it was first missing, and [last] the latest time. Both by the clock on the wall.
+     * @param last the latest occasion, by the clock on the wall, and [waited] the time that counts up to then.
      * @param times at how many occasions. 0: only hidden, such as a film outside the folder we may see.
      * @param occasion the last one that counted.
      * @param notChosen Android does not show it while the viewer allows only some videos.
      */
     data class Mark(
-        val first: Long = 0, val last: Long = 0, val times: Int = 0, val occasion: String = "", val notChosen: Boolean = false,
+        val last: Long = 0, val waited: Long = 0, val times: Int = 0, val occasion: String = "", val notChosen: Boolean = false,
     )
 
     private val marks = MutableStateFlow<Map<String, Map<String, Mark>>?>(null)
@@ -78,16 +79,18 @@ class HiddenFilms(private val file: File, private val clock: () -> Long = System
         val marked = change(volumeId) { old ->
             old + paths.associateWith { path ->
                 val m = old[path] ?: Mark()
-                // A clock that was put back, or one that was not set yet when this began, tells nothing about the time in between.
-                val afresh = m.times == 0 || now < m.first || now < m.last || m.first < CLOCK_IS_SET
-                Mark(
-                    first = if (afresh) now else m.first, last = now,
-                    times = if (m.times > 0 && m.occasion == occasion) m.times else m.times + 1, occasion = occasion,
-                )
+                // A clock that was put back, or one that was not set yet last time, tells nothing about the time in between.
+                val unclear = now < m.last || m.last < CLOCK_IS_SET
+                when {
+                    m.times > 0 && m.occasion == occasion -> if (unclear) m.copy(last = now, waited = 0) else m
+                    else -> Mark(
+                        last = now, waited = if (m.times == 0 || unclear) 0 else m.waited + (now - m.last).coerceAtMost(GAP_MS),
+                        times = m.times + 1, occasion = occasion,
+                    )
+                }
             }
         }
-        if (now < CLOCK_IS_SET) return emptySet()
-        return paths.filterTo(HashSet()) { path -> marked[path]?.let { it.times >= TIMES && now - it.first >= LONG_MS } == true }
+        return paths.filterTo(HashSet()) { path -> marked[path]?.let { it.times >= TIMES && it.waited >= LONG_MS } == true }
     }
 
     /** Without the ones that have no row any more. */
@@ -113,7 +116,7 @@ class HiddenFilms(private val file: File, private val clock: () -> Long = System
     private fun text(all: Map<String, Map<String, Mark>>) = JSONObject().apply {
         for ((volume, films) in all) put(volume, JSONObject().apply {
             for ((path, m) in films) put(path, JSONObject().apply {
-                put("first", m.first).put("last", m.last).put("times", m.times).put("occasion", m.occasion).put("notChosen", m.notChosen)
+                put("last", m.last).put("waited", m.waited).put("times", m.times).put("occasion", m.occasion).put("notChosen", m.notChosen)
             })
         })
     }.toString()
@@ -124,7 +127,7 @@ class HiddenFilms(private val file: File, private val clock: () -> Long = System
             val films = all.getJSONObject(volume)
             films.keys().asSequence().associateWith { path ->
                 films.getJSONObject(path).let {
-                    Mark(it.getLong("first"), it.getLong("last"), it.getInt("times"), it.getString("occasion"), it.getBoolean("notChosen"))
+                    Mark(it.getLong("last"), it.getLong("waited"), it.getInt("times"), it.getString("occasion"), it.getBoolean("notChosen"))
                 }
             }
         }
@@ -133,6 +136,7 @@ class HiddenFilms(private val file: File, private val clock: () -> Long = System
     companion object {
         const val TIMES = 5
         const val LONG_MS = 14L * 24 * 60 * 60 * 1000
+        const val GAP_MS = 3L * 24 * 60 * 60 * 1000
 
         /** 1 January 2026. A unit that says it is earlier has not been told the time. */
         const val CLOCK_IS_SET = 1_767_225_600_000L

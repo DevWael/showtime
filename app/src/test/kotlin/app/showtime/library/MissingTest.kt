@@ -121,13 +121,17 @@ class MissingTest {
     }
 
     @Test
-    fun anEmptyIndexOfTheTabletLeavesAllAsItIs() = runBlocking {
+    fun anEmptyIndexOfTheTabletOnlyHides() = runBlocking {
         withIndex("a.mp4", "b.mp4")
         unit.store.savePosition(unit.find("a.mp4")!!.id, 5_000)
         unit.media.rows.clear()
+        unit.media.scanning = BUILT_IN
         lookLater(3)
+        assertEquals("not read yet", setOf("a.mp4", "b.mp4"), unit.shown(BUILT_IN))
+        unit.media.scanning = null
         repeat(7) { nextTime(days = 10) }
-        assertEquals(setOf("a.mp4", "b.mp4"), unit.shown(BUILT_IN))
+        assertEquals("read, and empty", emptySet<String>(), unit.shown(BUILT_IN))
+        assertEquals("never an occasion", setOf("a.mp4", "b.mp4"), unit.paths(BUILT_IN))
         // Read anew, with other numbers.
         unit.video(BUILT_IN, "a.mp4")
         lookLater()
@@ -185,15 +189,65 @@ class MissingTest {
         open("A")
         assertEquals(setOf("A/a.mp4"), unit.shown(ID))
         unit.documents.files -= "$USB:A/a.mp4"
-        lookLater()
-        assertEquals(emptySet<String>(), unit.shown(ID))
+        unit.scan()
+        assertEquals("one empty look means nothing", setOf("A/a.mp4"), unit.shown(ID))
+        unit.await("the second look comes by itself") { unit.shown(ID).isEmpty() }
+        repeat(7) { nextTime(days = 10) }
+        assertEquals("never an occasion", 2, unit.paths(ID).size)
         // When the folder itself is not there, the drive is the more likely one to be missing.
         unit.documents.files += "$USB:A/a.mp4"
         unit.scan()
         assertEquals(setOf("A/a.mp4"), unit.shown(ID))
         unit.documents.files -= listOf("$USB:A/a.mp4", "$USB:A/")
-        lookLater()
+        lookLater(3)
         assertEquals(setOf("A/a.mp4"), unit.shown(ID))
+    }
+
+    @Test
+    fun theLastFilmOfAStickGoesOutOfSightToo() = runBlocking {
+        withFolder("a.mp4")
+        unit.documents.files.clear()
+        lookLater(2)
+        assertEquals(emptySet<String>(), unit.shown(ID))
+        assertEquals(setOf("a.mp4"), unit.paths(ID))
+        unit.documents.files += "$USB:a.mp4"
+        unit.scan()
+        assertEquals(setOf("a.mp4"), unit.shown(ID))
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun anOldYesIsNotGoodForAnotherDelete() = runBlocking {
+        unit.media.volumes += ID
+        val row = unit.video(ID, "a.mp4")
+        unit.video(ID, "b.mp4")
+        unit.put(USB)
+        library.start()
+        unit.await("both") { unit.shown(ID).size == 2 }
+        val a = unit.find("a.mp4")!!.id
+        assertTrue(library.delete(a) is DeleteResult.NeedsConsent)
+        // Yes, but the stick is pulled before anything happens.
+        unit.pullOut(USB)
+        unit.await("out") { library.volumes.value.first { it.id == ID }.mounted.not() }
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        // Back in, and Android has not read it yet.
+        unit.media.rows.clear()
+        unit.plugIn(USB)
+        unit.await("in") { library.volumes.value.first { it.id == ID }.mounted }
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertEquals(2, unit.paths(ID).size)
+        unit.media.rows += row
+        assertTrue("asked anew", library.delete(a) is DeleteResult.NeedsConsent)
+    }
+
+    @Test
+    fun whatADriveOnItsWayOutShowsIsNotBelieved() = runBlocking {
+        withFolder("A/a.mp4", "B/b.mp4", "c.mp4")
+        unit.documents.broken += "$USB:B"
+        // Android has taken it off its list, while the files of the first folder still answer.
+        unit.documents.onAsk = { if (it == "$USB:B") unit.offTheList(USB) }
+        unit.scan()
+        assertEquals(3, unit.shown(ID).size)
     }
 
     // ---- When a row goes
@@ -205,12 +259,12 @@ class MissingTest {
         lookLater()
         assertEquals("out of sight at the next look", setOf("b.mp4"), unit.shown(BUILT_IN))
         lookLater(6)
-        unit.today += 20 * DAY
-        lookLater()
+        unit.today += 2 * DAY
+        lookLater(6)
         assertEquals("many looks, but one occasion", 2, unit.paths(BUILT_IN).size)
-        repeat(3) { nextTime(days = 0) }
-        assertEquals("four occasions", 2, unit.paths(BUILT_IN).size)
-        nextTime(days = 0)
+        repeat(4) { nextTime(days = 3) }
+        assertEquals(2, unit.paths(BUILT_IN).size)
+        nextTime(days = 3)
         assertEquals(setOf("b.mp4"), unit.paths(BUILT_IN))
         assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
         assertFalse("nothing is left behind", "a.mp4" in unit.marks.readText())
@@ -223,8 +277,31 @@ class MissingTest {
         lookLater()
         repeat(8) { nextTime(days = 1) }
         assertEquals(2, unit.paths(BUILT_IN).size)
-        nextTime(days = 6)
+        nextTime(days = 3)
+        assertEquals(2, unit.paths(BUILT_IN).size)
+        nextTime(days = 3)
         assertEquals(setOf("b.mp4"), unit.paths(BUILT_IN))
+    }
+
+    @Test
+    fun manyDaysAtFewOccasionsAreNotEnough() {
+        // No gap is that long, so this is written by hand.
+        unit.marks.parentFile!!.mkdirs()
+        unit.marks.writeText("""{"v":{"a":{"last":${unit.today},"waited":${20 * DAY},"times":3,"occasion":"x","notChosen":false}}}""")
+        val marks = HiddenFilms(unit.marks) { unit.today }.also { it.load() }
+        assertEquals(emptySet<String>(), marks.missed("v", listOf("a"), "4"))
+        assertEquals(setOf("a"), marks.missed("v", listOf("a"), "5"))
+    }
+
+    @Test
+    fun aClockThatJumpsAheadDoesNotFillTheDays() = runBlocking {
+        withIndex("a.mp4", "b.mp4")
+        unit.media.rows.removeIf { it.name == "a.mp4" }
+        lookLater()
+        repeat(6) { nextTime(days = 0) }
+        nextTime(days = 4_000)
+        nextTime(days = 2)
+        assertEquals("5 days count", 2, unit.paths(BUILT_IN).size)
     }
 
     @Test
@@ -232,8 +309,8 @@ class MissingTest {
         withFolder("a.mp4", "b.mp4")
         unit.documents.files -= "$USB:a.mp4"
         lookLater()
-        unit.today += 15 * DAY
-        repeat(4) { i ->
+        repeat(5) { i ->
+            unit.today += 3 * DAY
             assertEquals("after $i", 2, unit.paths(ID).size)
             unit.pullOut(USB)
             unit.await("out") { library.volumes.value.first { it.id == ID }.mounted.not() }

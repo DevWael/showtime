@@ -74,6 +74,8 @@ data class Patience(
     val pollMs: Long = 1_000,
     /** A broken film can hold its reader for ever. */
     val readFilmMs: Long = 10_000,
+    /** A folder that is empty is believed at the second look, at least this long after the first. */
+    val emptyMs: Long = 5_000,
 )
 
 /**
@@ -380,9 +382,12 @@ class RealLibrary(
         // Too soon after the drive came in, the index can still be filling. Look once more when it is not.
         val quiet = drives.systemHasRead(d.id) || now() - d.since >= patience.trustMs
         if (listed != null && settled && !quiet) lookAgainIn(patience.trustMs - (now() - d.since))
-        // Nothing at all where there was something is an index that starts afresh, or a drive on its way out.
+        // Nothing at all where there was something can be an index that starts afresh, or a drive on its way out. Then
+        // the films are out of sight, and that is no proof that they are gone.
         val indexSpeaks = !listed.isNullOrEmpty() && settled && quiet
+        val indexIsEmpty = listed != null && listed.isEmpty() && settled && quiet
         val folderSpeaks = walk != null && walk.complete && !walk.nothing
+        if (walk?.nothing == false) emptySince -= d.id
         if (absent.isEmpty() || !drives.isInNow(d.id)) return
 
         val gone = ArrayList<VideoView>()
@@ -390,12 +395,12 @@ class RealLibrary(
         val (inFolder, elsewhere) = absent.partition { folder?.holds(it.path) == true }
         when {
             folderSpeaks -> gone += inFolder
-            // A folder on the drive that is there and empty. Perhaps it was emptied, and that is no proof.
-            walk != null && walk.complete && folder!!.path.isNotEmpty() && walker.isThere(folder) -> away += inFolder
+            walk != null && walk.complete && walker.isThere(folder!!) && isStillEmpty(d, folder) -> away += inFolder
         }
         // Films of a folder we may no longer look into. The index need not know them.
         val (cutOff, indexed) = elsewhere.partition { it.fromFolder }
-        if (indexSpeaks || folderSpeaks) away += cutOff
+        if (indexSpeaks || folderSpeaks || indexIsEmpty) away += cutOff
+        if (indexIsEmpty) away += indexed
         if (indexSpeaks && allowed == VideoAccess.ALL) gone += indexed
 
         currentCoroutineContext().ensureActive()
@@ -410,6 +415,17 @@ class RealLibrary(
         if (allowed == VideoAccess.SELECTED && listed != null && settled && (listed.isNotEmpty() || d.id == BUILT_IN || quiet)) {
             hidden.hide(d.id, elsewhere.map { it.path }, notChosen = true)
         }
+    }
+
+    private val emptySince = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /** Whether the folder was empty before, a while ago, since the drive came in. */
+    private fun isStillEmpty(d: Drive, folder: PickedFolder): Boolean {
+        val look = "${d.since} ${folder.tree}"
+        val first = emptySince[d.id]?.takeIf { it.first == look }?.second ?: now().also { emptySince[d.id] = look to it }
+        val left = patience.emptyMs - (now() - first)
+        if (left > 0) lookAgainIn(left)
+        return left <= 0
     }
 
     private suspend fun remove(d: Drive, films: List<VideoView>) {
@@ -651,10 +667,10 @@ class RealLibrary(
     override suspend fun delete(id: Long): DeleteResult = withContext(Dispatchers.IO + NonCancellable) {
         // To the end, also when the page that asked is gone.
         val film = database.videos().find(id) ?: return@withContext DeleteResult.NotThere
+        // Good for one answer, whatever becomes of it. Whoever says no has to be asked again.
+        val agreed = consented.remove(id)
         if (!drives.isInNow(film.volumeId)) return@withContext DeleteResult.Failed
         files.closeVideo(id)
-        // Good for one answer. Whoever says no has to be asked again.
-        val agreed = consented.remove(id)
         var result = tryDelete(film, film.uri.toUri(), agreed)
         if (result == null) result = lookFor(film)
         if (result == DeleteResult.Deleted) {

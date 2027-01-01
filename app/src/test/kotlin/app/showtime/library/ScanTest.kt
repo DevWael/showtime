@@ -102,13 +102,15 @@ class ScanTest {
         unit.scan()
         assertEquals(setOf("b.mp4"), unit.shown(ID))
 
-        // All gone at once: more likely an index that starts afresh, whatever Android says about it.
+        // All gone at once: perhaps an index that starts afresh.
         unit.media.rows.clear()
+        unit.media.scanning = ID
         unit.scan()
         assertEquals(setOf("b.mp4"), unit.shown(ID))
+        unit.media.scanning = null
         unit.tell(Intent.ACTION_MEDIA_SCANNER_FINISHED, USB)
         unit.scan()
-        assertEquals(setOf("b.mp4"), unit.shown(ID))
+        assertEquals("the last one is gone as well", emptySet<String>(), unit.shown(ID))
         assertEquals("and no row goes", 2, unit.paths(ID).size)
     }
 
@@ -456,6 +458,8 @@ class ScanTest {
     fun anEmptyDriveWithAFolderLosesNothing() = runBlocking {
         withFolder("a.mp4", "b.mp4")
         unit.documents.broken += "$USB:"
+        unit.scan()
+        assertEquals("one empty look means nothing", 2, unit.shown(ID).size)
         lookOften()
         assertEquals(2, unit.paths(ID).size)
     }
