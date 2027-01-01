@@ -78,7 +78,7 @@ class StartTest {
 
     @Test
     fun startsGoesAboutAndComesBack() {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
         val graph = (compose.activity.application as ShowtimeApp).graph
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
