@@ -145,7 +145,7 @@ private fun Picked(graph: AppGraph, film: Video, films: List<Video>, width: Dp, 
         ) {
             app.showtime.core.ui.LeftToRight {
                 Box(Modifier.fillMaxSize()) {
-                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available)
+                    PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = film.available, kind = film.volumeKind)
                 }
             }
         }

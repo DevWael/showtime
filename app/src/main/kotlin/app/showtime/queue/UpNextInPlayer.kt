@@ -124,7 +124,7 @@ private fun PanelFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Li
                 available = film.available,
             ) {
                 val up = if (film.progress > 0f) 20.dp else 6.dp
-                PlayMark(Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).absoluteOffset(6.dp, -up), 40.dp, film.available)
+                PlayMark(Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).absoluteOffset(6.dp, -up), 40.dp, film.available, film.volumeKind)
             }
             Column(Modifier.weight(1f)) {
                 // A short name large on one line, a longer one on two.

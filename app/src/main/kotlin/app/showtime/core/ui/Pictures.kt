@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.showtime.R
 import app.showtime.core.model.Video
+import app.showtime.core.model.VolumeKind
 import app.showtime.core.nav.LocalAppGraph
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -134,9 +135,9 @@ fun PictureProgress(progress: Float, modifier: Modifier = Modifier, available: B
     )
 }
 
-/** The ringed play mark. When the drive is out: a crossed USB mark without the ring. */
+/** The ringed play mark. When the drive is out: a crossed USB mark without the ring, or the SD card. */
 @Composable
-fun PlayMark(modifier: Modifier = Modifier, size: Dp = 60.dp, available: Boolean = true) {
+fun PlayMark(modifier: Modifier = Modifier, size: Dp = 60.dp, available: Boolean = true, kind: VolumeKind = VolumeKind.USB) {
     val shade = Color(0xFF0C090A)
     val look = if (available) {
         Modifier
@@ -149,7 +150,7 @@ fun PlayMark(modifier: Modifier = Modifier, size: Dp = 60.dp, available: Boolean
         if (available) {
             Icon(R.drawable.ic_play, size * 46 / 60, color = Color.White)
         } else {
-            Icon(R.drawable.ic_usb_off, size * 38 / 60, color = Color.White)
+            Icon(if (kind == VolumeKind.SD) R.drawable.ic_sd_card else R.drawable.ic_usb_off, size * 38 / 60, color = Color.White)
         }
     }
 }
@@ -167,6 +168,7 @@ fun WatchedMark(modifier: Modifier = Modifier) {
  * Wide ones (Library, Search) have a [pictureHeight] near 180 and the larger title.
  *
  * @param playLabel for a screen reader, "Play Sintel". With the drive out: "Sintel, plug in the USB drive to play".
+ * @param kind the drive it is on, for the mark when that is out.
  * @param videoId lets the picture grow into the player from here.
  */
 @Composable
@@ -188,6 +190,7 @@ fun FilmCard(
     watched: Boolean = false,
     available: Boolean = true,
     videoId: Long? = null,
+    kind: VolumeKind = VolumeKind.USB,
 ) = LeftToRight {
     val spot = rememberFilmSpot(videoId)
     Box(modifier.width(width)) {
@@ -225,7 +228,7 @@ fun FilmCard(
                     brighten = false,
                 ),
         ) {
-            PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = available)
+            PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = available, kind = kind)
         }
     }
 }

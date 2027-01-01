@@ -156,6 +156,23 @@ class LibraryScreens : ScreenTest() {
     @Test fun libraryOutDay() { library(out = true); screenTest("Library-out-day", day = true) { Library() } }
     @Test fun libraryOutSmall() { library(out = true); screenTest("Library-out-small", compact = true) { Library() } }
 
+    /** Every mark on it is an SD card. */
+    @Test
+    fun libraryCardOut() {
+        library()
+        graph.videos.films.value = shelf.map { it.copy(available = false, volumeId = Samples.SD, volumeKind = VolumeKind.SD) }
+        graph.library.volumes.value = listOf(Samples.usb, Samples.sd.copy(mounted = false), Samples.tablet)
+        screenTest("Library-card-out") { Library(Samples.SD) }
+    }
+
+    @Test
+    fun homeCardOut() {
+        home(out = true)
+        graph.videos.films.value = graph.videos.films.value.map { it.copy(volumeId = Samples.SD, volumeKind = VolumeKind.SD) }
+        graph.library.volumes.value = listOf(Samples.usb, Samples.sd.copy(mounted = false), Samples.tablet)
+        screenTest("Home-card-out", compact = true) { Home() }
+    }
+
     @Test
     fun libraryFourDrives() {
         library()

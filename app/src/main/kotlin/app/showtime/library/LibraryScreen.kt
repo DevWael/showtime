@@ -288,6 +288,7 @@ private fun Item(graph: AppGraph, volume: Volume, item: ShelfItem, fit: ShelfFit
             watched = item.video.watched,
             available = item.video.available,
             videoId = item.video.id,
+            kind = item.video.volumeKind,
         )
         is ShelfItem.Folder -> FolderCard(item, volume, fit) { graph.navigator.go(Destination.Folder(volume.id, item.path)) }
         ShelfItem.ChooseMore -> ChooseMoreCard(fit, rememberVideoQuestion(graph))

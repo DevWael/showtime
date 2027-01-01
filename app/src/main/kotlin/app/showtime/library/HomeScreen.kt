@@ -192,6 +192,7 @@ private fun HomePage(graph: AppGraph, home: HomeFilms) {
                                 watched = film.watched,
                                 available = film.available,
                                 videoId = film.id,
+                                kind = film.volumeKind,
                             )
                         }
                     }
