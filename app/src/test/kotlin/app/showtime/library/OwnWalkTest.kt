@@ -608,6 +608,22 @@ class OwnWalkTest {
     }
 
     @Test
+    fun aFilmAndroidListsAsSomethingIsDeletedToo() = runBlocking {
+        val divx = put("Films/b.divx")
+        val row = FakeMediaProvider.Row(ID, "Films/", "b.divx", mapOf("_data" to divx.path), seen = true)
+        unit.media.rows += row
+        put("c.avi")
+        start()
+        assertTrue("known from the index", "/file/" in unit.find("Films/b.divx")!!.uri)
+        unit.allowDelete()
+        assertEquals(DeleteResult.Deleted, library.delete(unit.find("Films/b.divx")!!.id))
+        assertFalse(divx.exists())
+        assertEquals("no row of ours", 0, unit.media.rows.count { it !== row })
+        lookLater()
+        assertEquals(setOf("c.avi"), unit.paths(ID))
+    }
+
+    @Test
     fun aDeleteThatFailsLeavesNothingBehind() = runBlocking {
         val a = put("a.avi")
         put("b.avi")

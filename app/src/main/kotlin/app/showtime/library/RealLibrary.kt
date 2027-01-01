@@ -573,7 +573,7 @@ class RealLibrary(
         if (root != null && lastLook(d) != null) return root
         var can = if (root == null) false else fileWalker.canList(d.id, root)
         // Not believed at the first look.
-        if (root != null && can == false && listable[d.id] == null) {
+        if (root != null && can == false && listable[d.id] != false) {
             delay(patience.openingMs)
             can = fileWalker.canList(d.id, root)
         }
@@ -997,7 +997,7 @@ class RealLibrary(
         when {
             uri.scheme == ContentResolver.SCHEME_FILE -> deleteFile(film.volumeId, File(uri.path.orEmpty()))
             uri.authority == DRIVES_AUTHORITY -> deleteDocument(uri)
-            else -> deleteIndexed(film.id, uri, target, agreed)
+            else -> deleteIndexed(film, uri, target, agreed)
         }
     } catch (_: RuntimeException) {
         DeleteResult.Failed
@@ -1084,7 +1084,7 @@ class RealLibrary(
         return false
     }
 
-    private fun deleteIndexed(id: Long, uri: Uri, target: Target, agreed: Boolean): DeleteResult? {
+    private fun deleteIndexed(film: VideoView, uri: Uri, target: Target, agreed: Boolean): DeleteResult? {
         // From 30 on Android deletes the file itself once the viewer agrees. When asked again it is gone.
         when (exists(uri)) {
             null -> return DeleteResult.Failed
@@ -1092,18 +1092,27 @@ class RealLibrary(
             true -> Unit
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            consented[id] = target
+            consented[film.id] = target
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
         }
         // Without it Android 10 asks for each file, and after a yes drops the film from its list and leaves the file.
         if (!mayWrite()) return DeleteResult.NeedsPermission
         return try {
-            if (resolver.delete(uri, null, null) > 0) DeleteResult.Deleted else DeleteResult.Failed
+            val said = resolver.delete(uri, null, null) > 0
+            val file = target.file
+            when {
+                // Of a kind Android does not take for a film (vob, divx) only the row goes, if that.
+                file != null && !isVideo(uri) && file.isThere() == true -> deleteFile(film.volumeId, file) ?: DeleteResult.Deleted
+                said -> DeleteResult.Deleted
+                else -> DeleteResult.Failed
+            }
         } catch (e: RecoverableSecurityException) {
             // A unit that asks for each file all the same.
             DeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
         }
     }
+
+    private fun isVideo(uri: Uri) = "video" in uri.pathSegments
 
     /** Null when Android will not say. */
     private fun exists(uri: Uri): Boolean? {

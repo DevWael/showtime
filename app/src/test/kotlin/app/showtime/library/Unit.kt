@@ -45,6 +45,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 class FakeMediaProvider : ContentProvider() {
     class Row(
         val volume: String, val folder: String, val name: String, val values: Map<String, Any?> = emptyMap(), putAs: Int? = null,
+        /** Android 10 does show rows of no kind to an app with the old way to files. */
+        val seen: Boolean = false,
     ) {
         val id = nextId++
 
@@ -58,7 +60,7 @@ class FakeMediaProvider : ContentProvider() {
         }
 
         /** What we may see with the permission for videos: nothing of no kind, and sound until 12. */
-        val shown get() = kind == VIDEO || kind == AUDIO && Build.VERSION.SDK_INT < 33
+        val shown get() = seen || kind == VIDEO || kind == AUDIO && Build.VERSION.SDK_INT < 33
     }
 
     /** A unit whose index answers for videos only. */
