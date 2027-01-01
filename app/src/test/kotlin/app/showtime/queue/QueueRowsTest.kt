@@ -29,6 +29,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,6 +105,23 @@ class QueueRowsTest {
         advanceTimeBy(3_000)
         assertEquals("1 2 3 4", stored())
         assertEquals("1 2 3 4", model.shown())
+    }
+
+    /** News from the store that was sent before the tap and arrives after it. */
+    @Test
+    fun aTapAtAnyMomentWhileThePageOpens() = runTest {
+        for (moment in 0..12) {
+            queue.entries.value = films.mapIndexed { i, f -> QueueEntry(i + 1L, f) }
+            val model = QueueRows(queue, videos, backgroundScope, backgroundScope, undoMs = 6_000)
+            repeat(moment) { yield() }
+            model.move(1, 1)
+            repeat(30) {
+                assertEquals("tap after $moment", "2 1 3 4", model.shown())
+                yield()
+            }
+            advanceTimeBy(1_000)
+            assertEquals("2 1 3 4", stored())
+        }
     }
 
     @Test

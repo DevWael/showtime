@@ -63,8 +63,9 @@ internal class QueueRows(
 
     init {
         scope.launch {
-            combine(queue.entries, waiting) { entries, count -> entries to count }.collect { (entries, count) ->
-                if (count == 0) shown.update { withKeptPlaces(it, entries) }
+            // Looked up afresh: a tap may have come in since this was sent.
+            combine(queue.entries, waiting) { _, _ -> }.collect {
+                if (waiting.value == 0) shown.update { withKeptPlaces(it, queue.entries.value) }
             }
         }
         scope.launch {
