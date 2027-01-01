@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.showtime.core.model.ScanState
 import app.showtime.core.model.Video
 import app.showtime.core.model.WhenCarStarts
 import app.showtime.core.nav.CantPlayReason
@@ -574,6 +575,10 @@ class TogetherTest {
         Disk.put(TABLET, "Movies/Lake.mkv", data)
         start()
         val lake = known("Lake.mkv")
+        // No search may still be going on: it would hide the film before the player has it.
+        val searched = graph.scope.launch { graph.library.rescan() }
+        until("the library is at rest") { searched.isCompleted && graph.library.scan.value == ScanState.Done }
+        assertEquals("it is still shown", listOf(lake.id), all().map { it.id })
         Disk.ids.clear()
         on { graph.navigator.go(Destination.Player(lake.id)) }
         until("it says so", seconds = 60) { here is Destination.CantPlay }
