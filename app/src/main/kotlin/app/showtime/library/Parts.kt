@@ -278,7 +278,7 @@ internal fun Notice(
 internal fun rememberVideoQuestion(graph: AppGraph): () -> Unit {
     val activity = LocalActivity.current
     val context = LocalContext.current
-    val again = remember { AskingAgain() }
+    val again = remember { AskingAgain(context.libraryNotes) }
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val before = graph.library.access.value
@@ -292,8 +292,13 @@ internal fun rememberVideoQuestion(graph: AppGraph): () -> Unit {
         }
     }
     return {
-        again.asking(activity?.mayExplainVideos() == true)
-        launcher.launch(videoPermissions())
+        val mayExplain = activity?.mayExplainVideos() == true
+        if (graph.library.access.value == VideoAccess.NONE && again.isFinal(mayExplain)) {
+            context.openAppSettings()
+        } else {
+            again.asking(mayExplain)
+            launcher.launch(videoPermissions())
+        }
     }
 }
 

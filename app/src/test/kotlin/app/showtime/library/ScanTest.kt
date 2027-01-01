@@ -338,6 +338,17 @@ class ScanTest {
     }
 
     @Test
+    fun aFinalNoIsForgottenOnceTheVideosMayBeSeen() {
+        unit.app.libraryNotes.noteFinalNo(true)
+        unit.deny()
+        library.checkAccess()
+        assertTrue(AskingAgain(unit.app.libraryNotes).isFinal(mayExplain = false))
+        unit.allow()
+        library.checkAccess()
+        assertFalse(AskingAgain(unit.app.libraryNotes).isFinal(mayExplain = false))
+    }
+
+    @Test
     fun withoutAPickerNobodyIsAsked() {
         unit.put(USB)
         start()

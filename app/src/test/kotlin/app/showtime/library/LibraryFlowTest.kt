@@ -623,6 +623,31 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun onASlowUnitTheFirstTapAfterTheFinalNoOpensTheSettings() {
+        firstStart()
+        tap("Use videos on this tablet")
+        fun no(mayExplain: Boolean) {
+            answer = {
+                android.os.SystemClock.sleep(1_300)
+                shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(videoPermissions().first(), mayExplain)
+                emptyMap<String, Boolean>()
+            }
+            tap("Allow videos")
+            assertNull("who just said no stays here", shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Destination.Permission, here)
+        }
+        no(mayExplain = true)
+        no(mayExplain = false)
+        assertEquals(2, asked.size)
+        // The page is left and opened again: as after a restart, only what was kept is known.
+        tap("Go back")
+        tap("Use videos on this tablet")
+        tap("Allow videos")
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
+        assertEquals("nothing that Android would only swallow", 2, asked.size)
+    }
+
+    @Test
     fun aLostPermissionIsAskedForOnce() {
         start()
         graph.library.access.value = VideoAccess.NONE

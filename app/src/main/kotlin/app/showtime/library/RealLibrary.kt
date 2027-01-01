@@ -116,7 +116,7 @@ class RealLibrary(
     private val index = SystemIndex(resolver)
     private val walker = FolderWalk(resolver)
     private val dao = database.volumes()
-    private val notes = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+    private val notes = context.libraryNotes
     private val drives = Drives(context, scope, now, onLeaving = ::left) { finished -> if (finished) ask() }
 
     /** The store leaves out what [hidden] says. */
@@ -233,6 +233,7 @@ class RealLibrary(
     override fun checkAccess() {
         val before = access.value
         access.value = context.videoAccess()
+        if (access.value != VideoAccess.NONE) notes.noteFinalNo(false)
         if (access.value == VideoAccess.ALL) {
             hidden.showNotChosen()
             scope.launch(Dispatchers.IO) { hidden.save() }
