@@ -188,8 +188,15 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
 
 /** The pictures in design/img. */
 class FakeThumbnails : Thumbnails {
-    override suspend fun poster(v: Video, widthPx: Int): Bitmap? = DesignFiles.img(Samples.picture(v.id))
-    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = poster(v, widthPx)
+    /** Other pictures than usual, by film, and by film and moment. */
+    val posters = mutableMapOf<Long, String>()
+    val frames = mutableMapOf<Pair<Long, Long>, String>()
+
+    override suspend fun poster(v: Video, widthPx: Int): Bitmap? =
+        DesignFiles.img(posters[v.id] ?: Samples.picture(v.id))
+
+    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? =
+        frames[v.id to atMs]?.let(DesignFiles::img) ?: poster(v, widthPx)
 }
 
 class FakePlayerSession : PlayerSession {
@@ -212,6 +219,7 @@ class FakeSpokenLines(var lines: List<SpokenLine> = emptyList()) : SpokenLineInd
 
 class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
     override val state = MutableStateFlow<VoiceState>(VoiceState.Idle)
+    override val loudness = MutableStateFlow(1f)
     override fun start() {
         state.value = VoiceState.Listening()
     }
