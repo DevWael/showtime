@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The start screen is always night. -->
+    <color name="start">#100D0E</color>
     <color name="window">#FFFFFF</color>
 </resources>

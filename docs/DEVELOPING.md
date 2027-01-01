@@ -13,14 +13,14 @@ Needs JDK 21 and an Android SDK (`ANDROID_HOME`). Gradle fetches the rest.
 python3 tools/extract_icons.py                 # after the design gets a new icon (needs fonttools)
 ```
 
-CI runs on every push and keeps the APK (`drive-in-debug-apk`) and the test pictures (`reports`). Each CI machine signs with a debug key of its own, so an APK from another run only installs after the old one is removed.
+CI runs on every push and keeps the APK (`showtime-debug-apk`) and the test pictures (`reports`). Each CI machine signs with a debug key of its own, so an APK from another run only installs after the old one is removed.
 
 ## Add a screen
 
 1. Work in your own folder. Its `…Module.kt` is the only file the app calls: `NavHost` calls its screens, `AppGraph` reads its parts. Replace the stubs in it and keep the names.
-2. The module gets the `AppGraph`: stores, settings, queue, volume, navigator and the other packages' parts. Build your parts `by lazy`, because the others may not exist yet when yours is made. `onAppStart`, `onForeground`, `onBackground` and `Overlay` are there to override.
+2. The module gets the `AppGraph`: stores, settings, queue, volume, navigator and the other packages' parts. Build your parts `by lazy`, because the others may not exist yet when yours is made. `onAppStart`, `onForeground`, `onBackground`, `readyForHome` and `Overlay` are there to override.
 3. A page beside the menu is 1152 × 720 (908 × 600 on the small canvas); the menu and the dusk are already there. Without the menu you have the whole screen.
-4. Sizes are the numbers in `design/html`, as `dp` and `sp`. Use `DriveIn.colors`, `type()`, `heading()` and `DriveInType`. Ask `DriveIn.compact` for the small canvas.
+4. Sizes are the numbers in `design/html`, as `dp` and `sp`. Use `Showtime.colors`, `type()`, `heading()` and `ShowtimeType`. Ask `Showtime.compact` for the small canvas.
 5. Right-hand drive turns the layout direction round, so use start and end. Keep `LeftToRight { }` around what does not turn: rows of film cards, seek bars, skip buttons, tabs.
 6. Words go in `res/values/strings_<folder>.xml`.
 7. Move about with `graph.navigator`: `go`, `back`, `replace`, `goTo`. The player lies over its page, which stays alive below.
@@ -39,6 +39,7 @@ New database table or column: raise the version, add a migration, commit the new
 | Settings | `ChoiceRow`, `SwitchRow`, `StepperRow`, `ValueRow`, `LevelSlider`, `LevelRow`, `AmountBar` |
 | Frames | `PageHeader`, `PanelFrame`, `SignFrame`, `MenuShell` |
 | Full-screen messages | `BillboardMessage` with one of `BoardArts`, `WelcomeBillboard`, `PageBillboard` |
+| The name | `Wordmark`, `BrandFooter` (for the foot of Settings, Storage), `StartScreen` |
 | Drawings | `Icon(R.drawable.ic_…)`, `VolumeKind.icon`, `CarFromAbove` |
 | Movement | `Motion` (every number of the guide), `LocalReducedMotion` and `Motion.Reduced`, `FilmBounds` |
 

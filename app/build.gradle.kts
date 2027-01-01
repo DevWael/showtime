@@ -7,13 +7,13 @@ plugins {
 }
 
 android {
-    namespace = "app.drivein"
+    namespace = "app.showtime"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "app.drivein"
+        applicationId = "app.showtime"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
@@ -47,8 +47,8 @@ android {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("roborazzi.test.record", "true")
                 // Where the screenshot harness finds the design and leaves its pictures.
-                it.systemProperty("drivein.design", rootProject.file("design").path)
-                it.systemProperty("drivein.screens", layout.buildDirectory.dir("screens").get().asFile.path)
+                it.systemProperty("showtime.design", rootProject.file("design").path)
+                it.systemProperty("showtime.screens", layout.buildDirectory.dir("screens").get().asFile.path)
                 it.inputs.dir(rootProject.file("design"))
                 it.outputs.dir(layout.buildDirectory.dir("screens"))
                 it.testLogging.showStandardStreams = false
@@ -81,6 +81,7 @@ dependencies {
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.documentfile)

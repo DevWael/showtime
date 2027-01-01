@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Drive-In"
+rootProject.name = "Showtime"
 include(":app")

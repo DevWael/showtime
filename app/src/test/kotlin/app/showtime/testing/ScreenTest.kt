@@ -1,0 +1,150 @@
+package app.showtime.testing
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import app.showtime.core.nav.LocalAppGraph
+import app.showtime.core.ui.DesignCanvas
+import app.showtime.core.ui.ShowtimeTheme
+import app.showtime.core.ui.LocalFilmBounds
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.math.abs
+
+/**
+ * Draws a screen at its exact size and lays it next to its picture in the design. Extend this class and call
+ * [screenTest]. Pictures land in app/build/screens, pairs in app/build/screens/compare.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, qualifiers = "w1280dp-h720dp-land-mdpi")
+abstract class ScreenTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    val context: Context get() = ApplicationProvider.getApplicationContext()
+    val graph by lazy { FakeAppGraph(context) }
+
+    /**
+     * @param name the picture's file name in design/screens. Any other name just gives a picture, with no pair.
+     * @param mostDifferent fail when more than this percentage of pixels is clearly different. Set it a little above
+     *   what you get once the screen looks right, so later changes cannot spoil it unseen.
+     * @param before taps and waits before the picture is taken.
+     */
+    fun screenTest(
+        name: String,
+        compact: Boolean = false,
+        day: Boolean = false,
+        rightHand: Boolean = false,
+        reducedMotion: Boolean = false,
+        mostDifferent: Double? = null,
+        before: () -> Unit = {},
+        content: @Composable () -> Unit,
+    ) {
+        val width = if (compact) 1024 else 1280
+        val height = if (compact) 600 else 720
+        RuntimeEnvironment.setQualifiers("w${width}dp-h${height}dp-land-mdpi")
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f, 1f),
+                LocalAppGraph provides graph,
+                LocalFilmBounds provides graph.filmBounds,
+            ) {
+                ShowtimeTheme(day, rightHand, reducedMotion) {
+                    Box(Modifier.size(width.dp, height.dp).testTag("screen")) { DesignCanvas(content = content) }
+                }
+            }
+        }
+        before()
+        compose.waitForIdle()
+
+        val file = File(screens, "$name.png").apply { parentFile?.mkdirs() }
+        compose.onNodeWithTag("screen").captureRoboImage(file.path)
+        val built = BitmapFactory.decodeFile(file.path)
+        assertEquals("size of $name", "$width x $height", "${built.width} x ${built.height}")
+
+        val drawn = File(DesignFiles.dir, "screens/$name.png").takeIf { it.exists() }
+            ?.let { BitmapFactory.decodeFile(it.path) } ?: return
+        val off = differentPercent(drawn, built)
+        val line = "%-14s %5.2f%% of pixels clearly different".format(name, off)
+        println(line)
+        File(screens, "compare").mkdirs()
+        File(screens, "compare/$name.txt").writeText(line + "\n")
+        sideBySide(drawn, built).save(File(screens, "compare/$name.png"))
+        if (mostDifferent != null) {
+            assert(off <= mostDifferent) { "$line, more than $mostDifferent%. See compare/$name.png" }
+        }
+    }
+
+    companion object {
+        private val screens = File(System.getProperty("showtime.screens") ?: "build/screens")
+
+        /** Left the design, right the build, and below it where they differ. */
+        private fun sideBySide(drawn: Bitmap, built: Bitmap): Bitmap {
+            val w = built.width
+            val h = built.height
+            val pair = Bitmap.createBitmap(w * 2 + 8, h * 2 + 8, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(pair)
+            canvas.drawColor(Color.MAGENTA)
+            canvas.drawBitmap(drawn, 0f, 0f, null)
+            canvas.drawBitmap(built, w + 8f, 0f, null)
+            val a = drawn.pixels()
+            val b = built.pixels()
+            val marks = IntArray(w * h) { i ->
+                val d = distance(a.getOrElse(i) { 0 }, b[i])
+                Color.rgb(d, d, d)
+            }
+            canvas.drawBitmap(Bitmap.createBitmap(marks, w, h, Bitmap.Config.ARGB_8888), w + 8f, h + 8f, null)
+            canvas.drawBitmap(drawn, 0f, h + 8f, null)
+            canvas.drawBitmap(built, 0f, h + 8f, Paint().apply { alpha = 128 })
+            return pair
+        }
+
+        private fun differentPercent(drawn: Bitmap, built: Bitmap): Double {
+            val a = drawn.pixels()
+            val b = built.pixels()
+            if (a.size != b.size) return 100.0
+            return a.indices.count { distance(a[it], b[it]) > 48 } * 100.0 / a.size
+        }
+
+        private fun distance(a: Int, b: Int) = maxOf(
+            abs(Color.red(a) - Color.red(b)),
+            abs(Color.green(a) - Color.green(b)),
+            abs(Color.blue(a) - Color.blue(b)),
+        )
+
+        private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+        private fun Bitmap.save(file: File) = file.outputStream().use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+}
+
+/** A picture from design/img as a [Painter]. */
+fun sample(name: String): Painter = BitmapPainter(sampleBitmap(name))
+fun sampleBitmap(name: String): ImageBitmap = DesignFiles.img(name).asImageBitmap()
