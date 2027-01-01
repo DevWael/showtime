@@ -36,9 +36,16 @@ app/libs/libvlc.aar                                       # the usual place, ign
 ./gradlew assembleDebug -Pshowtime.vlc=/path/libvlc.aar   # or any other
 ```
 
-- With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` expects the single `app-debug.apk`, so run it without VLC.
-- Never use `org.videolan.android:libvlc-all` from Maven in an app: it has GPL code in it. Its version 3.7.8 is good enough to compile against, and the build refuses to put it in an APK. It knows only that one file, so other versions are up to you.
+- With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` looks inside all three when the file is in its usual place.
+- Make the file with `tools/build_vlc.sh WORK_DIR` (about 45 minutes and 25 GB; the head of the script says what it needs), then copy `WORK_DIR/out/libvlc.aar`.
+- Never use `org.videolan.android:libvlc-all` from Maven: it has GPL code in it (libdvdread, libdvdnav, libdvdcss, x264). The build refuses the one it knows, 3.7.8.
 - VLC does not run in the tests. They use `FakeVlc`. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
+
+Licence: libVLC is LGPL 2.1 or later. Version: libVLC for Android 3.7.8. Source: https://code.videolan.org/videolan/libvlcjni at commit `0c32e70a`, with VLC at `84177b22`; the script fetches exactly those. VideoLAN's own LGPL switch still lets in some GPL files. `tools/vlc` takes those out, and `tools/vlc/proof.py` stops the build when a GPL source file, or a library nobody looked up, is linked in. What we owe for it:
+
+- The text in `app/src/vlc/assets/licenses/VLC.txt` goes into every APK with VLC. `tools/vlc/licences.sh` writes it.
+- `libvlc.so`, `libvlcjni.so` and `libc++_shared.so` stay files of their own, so anyone can put in another build.
+- Where an APK with VLC is offered, offer the source next to it: a link to the two commits and to `tools/vlc`, or better an archive of it.
 
 ## Setting up a machine
 

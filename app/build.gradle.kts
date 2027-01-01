@@ -32,6 +32,8 @@ android {
     sourceSets["main"].kotlin.directories += if (withVlc) "src/vlc/kotlin" else "src/noVlc/kotlin"
 
     if (withVlc) {
+        // The licence of VLC and of the libraries inside it.
+        sourceSets["main"].assets.directories += "src/vlc/assets"
         // VLC is large, so each kind of processor gets an APK of its own.
         splits {
             abi {
