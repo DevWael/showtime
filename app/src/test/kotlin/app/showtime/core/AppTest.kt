@@ -84,6 +84,20 @@ class RootTest {
     }
 
     @Test
+    fun theBrightnessPickedIsTheWindowsBrightness() {
+        val graph = FakeAppGraph(compose.activity)
+        compose.setContent { ShowtimeRoot(graph) }
+        fun now() = compose.runOnIdle { compose.activity.window.attributes.screenBrightness }
+        assertEquals("the unit's own", -1f, now(), 0f)
+        graph.settings.settings.value = AppSettings(brightness = 62)
+        assertEquals(0.62f, now(), 0.001f)
+        graph.settings.settings.value = AppSettings(brightness = 0)
+        assertTrue("never black", now() > 0f)
+        graph.settings.settings.value = AppSettings()
+        assertEquals(-1f, now(), 0f)
+    }
+
+    @Test
     fun theStartPictureGoesOnceTheSettingsAreThere() {
         val graph = FakeAppGraph(compose.activity)
         graph.settings.loaded.value = false

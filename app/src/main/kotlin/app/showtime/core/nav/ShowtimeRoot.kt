@@ -26,6 +26,7 @@ import app.showtime.core.model.DriverSide
 import app.showtime.core.ui.DesignCanvas
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.ShowtimeTheme
+import app.showtime.core.ui.KeepBrightness
 import app.showtime.core.ui.LocalFilmBounds
 import app.showtime.core.ui.Motion
 import app.showtime.core.ui.StartScreen
@@ -40,6 +41,7 @@ fun ShowtimeRoot(graph: AppGraph) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val loaded by graph.settings.loaded.collectAsStateWithLifecycle()
     val reduced by rememberReducedMotion()
+    KeepBrightness(settings.brightness)
     ShowtimeTheme(
         day = settings.isDay(isSystemInDarkTheme()),
         rightHand = settings.driverSide == DriverSide.RIGHT,

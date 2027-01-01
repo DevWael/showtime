@@ -16,7 +16,8 @@ interface VideoStore {
     suspend fun find(id: Long): Video?
 
     /**
-     * Stores what a scan found on a drive. Place reached and watched marks stay. With [removeMissing], films which are
+     * Stores what a scan found on a drive. Place reached, watched marks and subtitle
+     * languages stay. With [removeMissing], films which are
      * no longer in [rows] go; leave it off while a scan is still running.
      */
     suspend fun upsert(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean)

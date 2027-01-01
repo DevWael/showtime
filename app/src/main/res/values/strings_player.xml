@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Words used only by the player folder. Shared ones are in strings.xml. -->
+<!-- Words used only by the player folder. Each name starts with player_. Shared ones are in strings.xml. -->
 <resources />

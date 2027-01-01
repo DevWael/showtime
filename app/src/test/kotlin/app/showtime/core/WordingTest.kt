@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -87,5 +88,17 @@ class WordingTest {
         assertEquals(listOf(7, 7), listOf(shrunk.first, shrunk.last))
         assertEquals(listOf(7), shrunk.of((1..7).toList()))
         assertEquals(0, Page(0, 6, 0).first)
+    }
+}
+
+/** Android puts all strings files together, so a name used in two of them breaks the build. */
+class StringsFilesTest {
+    private val folders = listOf("library", "player", "queue", "search", "settings", "voice")
+
+    @Test
+    fun namesStartWithTheirFolder() = folders.forEach { folder ->
+        val text = File("src/main/res/values/strings_$folder.xml").readText()
+        val names = Regex("<(?:string|plurals|string-array)[^>]*\\bname=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }
+        assertEquals("in strings_$folder.xml", emptyList<String>(), names.filterNot { it.startsWith("${folder}_") }.toList())
     }
 }

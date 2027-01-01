@@ -139,7 +139,9 @@ class DatabaseTest {
     fun aNewScanKeepsWhatTheViewerDid() = runBlocking {
         val a = id("a")
         store.savePosition(a, 20_000)
-        store.upsert("usb", listOf(row("a.mp4").copy(uri = "content://new"), row("e.mp4")), removeMissing = true)
+        // The scan does not know the languages.
+        val again = row("a.mp4").copy(uri = "content://new", subtitleLanguages = emptyList())
+        store.upsert("usb", listOf(again, row("e.mp4")), removeMissing = true)
         val after = store.find(a)!!
         assertEquals(20_000, after.positionMs)
         assertEquals("content://new", after.uri)

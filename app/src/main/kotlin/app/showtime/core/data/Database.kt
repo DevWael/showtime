@@ -75,7 +75,10 @@ data class VideoRow(
     val lastPlayedAt: Long? = null,
 )
 
-/** What a new scan may change. The viewer's own marks are left alone. */
+/**
+ * What a new scan may change. The viewer's own marks are left alone, and so are the subtitle languages: those come
+ * from reading the film and its subtitle files ([VideoDao.setSubtitleLanguages]), which a scan does not do.
+ */
 data class ScannedRow(
     val id: Long,
     val uri: String,
@@ -88,7 +91,6 @@ data class ScannedRow(
     val addedAt: Long,
     val modifiedAt: Long,
     val fromCamera: Boolean,
-    val subtitleLanguages: List<String>,
 )
 
 /** A video together with what its drive says about it. */
@@ -277,7 +279,7 @@ interface VideoDao {
                 updateScanned(
                     ScannedRow(
                         id, row.uri, row.title, row.folder, row.durationMs, row.width, row.height, row.sizeBytes,
-                        row.addedAt, row.modifiedAt, row.fromCamera, row.subtitleLanguages,
+                        row.addedAt, row.modifiedAt, row.fromCamera,
                     ),
                 )
             }
