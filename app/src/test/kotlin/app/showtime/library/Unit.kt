@@ -267,7 +267,7 @@ class FakeHeads : FileHeads {
 }
 
 /** The files of the drives as an app on Android 10 sees them. They are real, in folders of the test. */
-class FakeFiles : FileWalk() {
+class FakeFiles : FileWalk(limitMs = 1_000) {
     /** By drive. Any other one is where the system says, and there is nothing there. */
     val roots = java.util.concurrent.ConcurrentHashMap<String, File>()
 
@@ -418,7 +418,7 @@ class TestUnit(private val patience: Patience = quick) {
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150, goneMs = 100, listAgainMs = 100)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150, goneMs = 100, listAgainMs = 100, walkAgainMs = 400)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)

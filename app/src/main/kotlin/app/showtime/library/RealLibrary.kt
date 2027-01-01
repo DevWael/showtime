@@ -91,6 +91,8 @@ data class Patience(
     val goneMs: Long = 1_000,
     /** For Android to look again at a file it got wrong. */
     val listAgainMs: Long = 5_000,
+    /** A walk that could not read everything is tried once more after this. */
+    val walkAgainMs: Long = 30_000,
 )
 
 /**
@@ -113,7 +115,7 @@ class RealLibrary(
     /** Films a scan did not find, or that Android does not let us see. They keep their row. */
     private val hidden: HiddenFilms,
     private val onLeaving: (String) -> Unit = {},
-    private val fileWalker: FileWalk = FileWalk(),
+    private val fileWalker: FileWalk = FileWalk(patience.readFilmMs),
 ) : LibraryRepository {
     private val resolver: ContentResolver = context.contentResolver
     private val index = SystemIndex(resolver)
@@ -149,9 +151,15 @@ class RealLibrary(
     private val closed = ConcurrentHashMap.newKeySet<String>()
     private val readBefore = ConcurrentHashMap.newKeySet<String>()
 
-    /** What the last walk through a drive found, films or not. [since]: for this stay of the drive. [known]: the films from before. */
-    private class Look(val since: Long, val walk: Walk, val videos: List<FoundVideo>, val known: Set<String>) {
+    /** What the last walk through a drive found, films or not. [since]: for this stay of the drive. [known]: the films from before.
+     * [again]: when to walk once more, as not everything could be read. */
+    private class Look(val since: Long, val walk: Walk, val videos: List<FoundVideo>, known: Set<String>, val again: Long) {
         val paths = videos.mapTo(HashSet()) { it.path }
+        private val anyCase = paths.mapTo(HashSet()) { it.lowercase() }
+        val known = known.mapTo(HashSet()) { it.lowercase() }
+
+        /** Under this name, or with other capitals. */
+        fun has(path: String) = path.lowercase() in anyCase
     }
 
     // Android 10 only.
@@ -163,7 +171,7 @@ class RealLibrary(
     /** Whether the app can list a drive's files itself. */
     private val listable = ConcurrentHashMap<String, Boolean>()
 
-    /** By drive and path: deleted after the last walk began, which can still have them. */
+    /** By drive and path, in small letters: deleted after the last walk began, which can still have them. */
     private val erased = ConcurrentHashMap.newKeySet<String>()
 
     /** Android was told to ask whether these may be deleted. */
@@ -224,6 +232,7 @@ class RealLibrary(
 
     /** On a background thread, at the first sign that a drive goes. */
     private fun left(volumeId: String) {
+        fileWalker.stop(volumeId)
         files.close(volumeId)
         reading?.takeIf { it.first == volumeId }?.second?.cancel()
         seen -= volumeId
@@ -308,6 +317,8 @@ class RealLibrary(
         // A look at drives that were read before changes nothing on screen.
         val count = Count(quietly = !aloud && list.all { it.id in readBefore } && scan.value !is ScanState.Reading)
         aloud = false
+        // What the indexes know is there at once, whatever a slow drive does to the walks.
+        if (walksItself(allowed)) for (d in list) during(d) { Outcome.FINE.also { showIndex(d) } }
         // First what can be read at once, then wait for Android to get to the drives it shows nothing of yet.
         suspend fun unlisted(of: List<Drive>, wait: Boolean) = of.filter { d ->
             during(d) { listDrive(d, allowed, folders[d.id], count, wait) } == Outcome.NOTHING_LISTED
@@ -388,6 +399,7 @@ class RealLibrary(
         val listing = if (allowed == VideoAccess.NONE) null else index.videos(d.id)
         val listed = listing?.videos?.filterNot { isErased(d, root, it) }
         val known = known(d.id)
+        if (root != null) rename(listed.orEmpty(), known, emptySet())
         val systemRead = d.id == BUILT_IN || drives.systemHasRead(d.id) || index.knowsAnyFile(d.id)
         if (folder == null && root == null) {
             // Films that came from a folder say nothing about the index. Their folder was taken back.
@@ -462,11 +474,14 @@ class RealLibrary(
         val elsewhere = outside.filterNot { it.fromFile }
         when {
             folderSpeaks -> gone += if (root == null) inFolder else inFolder.filter { isGone(d, root, it.path) }
-            walk != null && walk.complete && (root?.isDirectory ?: walker.isThere(folder!!)) &&
+            // Its own folder was read to the end, whatever the others did.
+            root != null && walk != null && !walk.complete ->
+                gone += inFolder.filter { it.path.substringBeforeLast('/', "") in walk.read && fileWalker.isThere(d.id, File(root, it.path)) == false }
+            walk != null && walk.complete && (root != null || walker.isThere(folder!!)) &&
                 isStillEmpty(d, root?.path ?: folder!!.tree.toString()) -> away += inFolder
         }
         // On a drive that has just gone no file is there.
-        if (root != null && folderSpeaks && !fileWalker.hasAnything(root)) return
+        if (root != null && gone.isNotEmpty() && !fileWalker.hasAnything(d.id, root)) return
         // Films of a folder we may no longer look into. The index need not know them.
         val (cutOff, indexed) = elsewhere.partition { it.fromFolder || it.uri.startsWith(FILE) }
         if (indexSpeaks || folderSpeaks || indexIsEmpty) away += cutOff
@@ -538,52 +553,102 @@ class RealLibrary(
 
     // ---- Android 10: the app's own walk
 
-    /** The folder a drive begins with, when the app can look into it. */
-    private fun rootToRead(d: Drive, allowed: VideoAccess): File? {
-        if (Build.VERSION.SDK_INT != 29 || allowed != VideoAccess.ALL) return null
-        val root = fileWalker.root(d)?.takeIf { fileWalker.list(it) != null }
+    private fun walksItself(allowed: VideoAccess) = Build.VERSION.SDK_INT == 29 && allowed == VideoAccess.ALL
+
+    /** Only adds. What is gone, and what the index leaves out, comes with [listDrive]. */
+    private suspend fun showIndex(d: Drive) {
+        val known = known(d.id)
+        // Of those the file itself would have to be asked.
+        val listed = index.videos(d.id)?.videos.orEmpty().filter { erasedKey(d.id, it.path) !in erased }
+        rename(listed, known, emptySet())
+        save(d.id, merge(d, listed.filter { isFilm(d.id, it, known) == true }, known))
+    }
+
+    /** The folder a drive begins with, when the app can look into it. Also when it does not answer: then the walk fails. */
+    private suspend fun rootToRead(d: Drive, allowed: VideoAccess): File? {
+        if (!walksItself(allowed)) return null
+        val root = fileWalker.root(d)
+        if (root != null && lastLook(d) != null) return root
+        val can = if (root == null) false else fileWalker.canList(d.id, root)
         // Once it could, a failure is the drive's and not the unit's way.
-        if (root != null) listable[d.id] = true else listable.putIfAbsent(d.id, false)
-        return root
+        if (can == true) listable[d.id] = true else if (can == false) listable.putIfAbsent(d.id, false)
+        return root.takeIf { can != false }
+    }
+
+    /** The last walk, while it still holds. A drive can look empty while it comes in. */
+    private fun lastLook(d: Drive): Look? =
+        looks[d.id]?.takeIf { it.since == d.since && d.id !in due && it.walk.files > 0 && now() < it.again }
+
+    /**
+     * Drives take no notice of capitals. A film [found] whose name only differs in those from one we know is that film: it
+     * keeps its row, with the place reached. Not when the old name is there as well ([present]).
+     */
+    private suspend fun rename(found: List<FoundVideo>, known: MutableMap<String, VideoView>, present: Set<String>) {
+        val new = found.filter { it.path !in known }
+        if (new.isEmpty()) return
+        val names = found.mapTo(HashSet()) { it.path }
+        val before = known.values.filter { it.path !in names && it.path !in present }.associateBy { it.path.lowercase() }
+        for (v in new) {
+            val film = before[v.path.lowercase()]?.takeIf { it.path in known } ?: continue
+            val fileName = v.path.substringAfterLast('/')
+            database.videos().rename(film.id, v.path, fileName)
+            known -= film.path
+            known[v.path] = film.copy(path = v.path, fileName = fileName)
+        }
     }
 
     /** What is on the drive: from a walk, or from the last one when nothing calls for a new one. */
     private suspend fun look(
         d: Drive, root: File, known: Map<String, VideoView>, listed: Set<String>, onVideos: suspend (List<FoundVideo>) -> Unit,
     ): Walk {
-        val last = looks[d.id]?.takeIf { it.since == d.since && d.id !in due }
+        val last = lastLook(d)
         // A film that came after the walk and left the index again, with its file still there.
         val missed = last != null && known.values.any {
-            it.path !in last.known && it.path !in last.paths && it.path !in listed && !hidden.isHidden(d.id, it.path) &&
-                File(root, it.path).isThere() == true
+            it.path.lowercase() !in last.known && !last.has(it.path) && it.path !in listed && !hidden.isHidden(d.id, it.path) &&
+                fileWalker.isThere(d.id, File(root, it.path)) == true
         }
         if (last != null && !missed) {
             // One that leaves the index has often been deleted.
-            onVideos(last.videos.filter { it.path in listed || known[it.path]?.uri == it.uri || File(root, it.path).isThere() != false })
+            onVideos(
+                last.videos.filter {
+                    it.path in listed || known[it.path]?.uri == it.uri || fileWalker.isThere(d.id, File(root, it.path)) != false
+                },
+            )
+            if (last.again != NEVER) lookAgainIn(last.again - now())
             return last.walk
         }
+        // Once more, and not for ever: a broken folder stays broken. Until someone asks.
+        val failed = looks[d.id]?.takeIf { it.since == d.since && d.id !in due && !it.walk.complete }
         looks -= d.id
         due -= d.id
         erased.removeIf { it.startsWith("${d.id}/") }
         val videos = ArrayList<FoundVideo>()
-        val walk = fileWalker.walk(root) {
+        val walk = fileWalker.walk(d.id, root) {
             videos += it
             onVideos(it)
         }
         currentCoroutineContext().ensureActive()
-        looks[d.id] = Look(d.since, walk, videos, known.keys)
+        val again = when {
+            walk.complete -> NEVER
+            failed == null -> now() + patience.walkAgainMs
+            now() >= failed.again -> NEVER
+            else -> failed.again
+        }
+        looks[d.id] = Look(d.since, walk, videos, known.keys, again)
+        if (again != NEVER) lookAgainIn(again - now())
         return walk
     }
 
-    private fun isErased(d: Drive, root: File?, v: FoundVideo) =
-        root != null && "${d.id}/${v.path}" in erased && File(root, v.path).isThere() != true
+    private fun erasedKey(volumeId: String, path: String) = "$volumeId/${path.lowercase()}"
+    private suspend fun isErased(d: Drive, root: File?, v: FoundVideo) =
+        root != null && erasedKey(d.id, v.path) in erased && fileWalker.isThere(d.id, File(root, v.path)) != true
 
     /** A complete walk did not find this film. A folder can be listed in part, without an error, so the file is asked too. */
-    private fun isGone(d: Drive, root: File, path: String): Boolean = when (File(root, path).isThere()) {
+    private suspend fun isGone(d: Drive, root: File, path: String): Boolean = when (fileWalker.isThere(d.id, File(root, path))) {
         false -> true
         null -> false
-        // Found, and no film any more. Or left out on purpose.
-        true -> looks[d.id]?.paths?.contains(path) == true || fileWalker.passesBy(root, path)
+        // Found, and no film any more, or now with other capitals: the same file. Or left out on purpose.
+        true -> looks[d.id]?.has(path) == true || fileWalker.passesBy(d.id, root, path)
     }
 
     /**
@@ -591,7 +656,7 @@ class RealLibrary(
      * [wholeDrive]: it goes through all of it, not only a folder.
      */
     private suspend fun readFolder(
-        d: Drive, root: File?, wholeDrive: Boolean, known: Map<String, VideoView>, paths: MutableSet<String>, listed: Set<String>,
+        d: Drive, root: File?, wholeDrive: Boolean, known: MutableMap<String, VideoView>, paths: MutableSet<String>, listed: Set<String>,
         isFilm: (FoundVideo) -> Boolean, count: Count, walk: suspend (suspend (List<FoundVideo>) -> Unit) -> Walk,
     ): Walk {
         count.show(d.id, null, paths.size)
@@ -603,7 +668,13 @@ class RealLibrary(
             batch.clear()
             count.show(d.id, null, paths.size)
         }
-        val result = walk { videos ->
+        val anyCase = if (root == null) emptyMap() else listed.associateBy { it.lowercase() }
+        val result = walk { all ->
+            val videos = if (root == null) all else {
+                // The index can have it with other capitals. One film is enough, unless both are really there.
+                val names = all.mapTo(HashSet()) { it.path }
+                all.filter { v -> anyCase[v.path.lowercase()].let { it == null || it == v.path || it in names } }.also { rename(it, known, paths) }
+            }
             batch += videos.filter { it.path !in paths && it.path !in listed && isFilm(it) }
             // The first ones at once, so there is something to look at.
             if (batch.size >= 40 || paths.size < 12) write()
@@ -612,12 +683,13 @@ class RealLibrary(
         // Only who has seen the whole drive can say what is on it.
         val whole = result.complete && wholeDrive
         if (whole) seen[d.id] = result.files else seen -= d.id
-        if (whole || paths.isNotEmpty()) closed -= d.id else closed += d.id
+        // A drive the app reads itself is no closed one, also when a part of it cannot be read.
+        if (whole || paths.isNotEmpty() || root != null) closed -= d.id else closed += d.id
         return result
     }
 
-    private suspend fun known(volumeId: String): Map<String, VideoView> =
-        database.videos().observe(volumeId).first().associateBy { it.path }
+    private suspend fun known(volumeId: String): MutableMap<String, VideoView> =
+        database.videos().observe(volumeId).first().associateByTo(LinkedHashMap()) { it.path }
 
     private class Merged(val changed: List<VideoRow>, val paths: Set<String>)
 
@@ -842,7 +914,7 @@ class RealLibrary(
         }
         when (result) {
             DeleteResult.Deleted -> {
-                erased += "${film.volumeId}/${film.path}"
+                erased += erasedKey(film.volumeId, film.path)
                 store.remove(id)
                 hidden.seen(film.volumeId, listOf(film.path))
                 letGo(film)
@@ -940,12 +1012,12 @@ class RealLibrary(
         val folder = usableFolders()[film.volumeId]?.takeIf { it.holds(film.path) }
         val wasRead = when {
             folder != null -> walker.hasAnything(folder)
-            film.fromFile -> fileWalker.root(drive)?.let(fileWalker::hasAnything) == true
+            film.fromFile -> fileWalker.root(drive)?.let { fileWalker.hasAnything(drive.id, it) } == true
             access.value == VideoAccess.ALL && !film.fromFolder -> !listed.isNullOrEmpty() && !systemIsReading(drive)
             else -> false
         }
         if (!wasRead || !drives.isInNow(film.volumeId)) return DeleteResult.Failed
-        erased += "${film.volumeId}/${film.path}"
+        erased += erasedKey(film.volumeId, film.path)
         hidden.hide(film.volumeId, listOf(film.path))
         return DeleteResult.NotThere
     }
@@ -1038,13 +1110,14 @@ class RealLibrary(
 
     private companion object {
         const val ASKED = "folder_asked"
+        const val NEVER = Long.MAX_VALUE
     }
 }
 
 private const val FILE = "file:"
 
 /** Null when it cannot be told, as on a drive with read errors. */
-private fun File.isThere(): Boolean? = try {
+internal fun File.isThere(): Boolean? = try {
     Files.readAttributes(toPath(), BasicFileAttributes::class.java)
     true
 } catch (_: NoSuchFileException) {

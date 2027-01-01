@@ -258,6 +258,10 @@ interface VideoDao {
     )
     suspend fun markWatched(id: Long, watched: Boolean, at: Long)
 
+    /** The same file under another name. No other film may have it. */
+    @Query("UPDATE videos SET path = :path, fileName = :fileName WHERE id = :id")
+    suspend fun rename(id: Long, path: String, fileName: String)
+
     @Query("UPDATE videos SET subtitleLanguages = :languages WHERE id = :id")
     suspend fun setSubtitleLanguages(id: Long, languages: List<String>)
 

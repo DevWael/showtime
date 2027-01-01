@@ -8,8 +8,15 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -18,6 +25,8 @@ import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /** A video file as a scan finds it. Zero for what the system does not know yet. */
 data class FoundVideo(
@@ -147,9 +156,10 @@ fun pickedFolder(tree: Uri): PickedFolder? {
 
 /**
  * What was seen on the way through a folder. [complete] is false when a part of it could not be read. [nothing] is true
- * when the folder itself was empty, which is also what a drive shows that is being pulled out.
+ * when the folder itself was empty, which is also what a drive shows that is being pulled out. [read]: the folders that
+ * were read to the end, where that is known.
  */
-data class Walk(val files: Int, val complete: Boolean, val nothing: Boolean)
+data class Walk(val files: Int, val complete: Boolean, val nothing: Boolean, val read: Set<String> = emptySet())
 
 /** A file or folder on the way. [path] is from the root of the drive, and [size] -1 when it is not known. */
 private class Child(
@@ -164,7 +174,7 @@ private class Child(
  * @param hasAnything whether the first folder still has something in it.
  */
 private suspend fun walkThrough(
-    first: String, children: suspend (String) -> List<Child>?, uriOf: (Child) -> String, hasAnything: () -> Boolean,
+    first: String, children: suspend (String) -> List<Child>?, uriOf: (Child) -> String, hasAnything: suspend () -> Boolean,
     onVideos: suspend (List<FoundVideo>) -> Unit,
 ): Walk {
     val waiting = ArrayDeque(listOf(first))
@@ -209,51 +219,120 @@ private const val NO_MEDIA = ".nomedia"
  * Goes through a whole drive by its files. Only Android 10 lets us, with requestLegacyExternalStorage, and only there is
  * it needed: its index drops every film that Android cannot open itself (avi, wmv, rm), and nobody is told.
  */
-open class FileWalk {
+open class FileWalk(private val limitMs: Long = 10_000) {
     // Apart, so that a test can play a drive that will not.
     open fun root(d: Drive): File? = d.storage.root()
     open fun list(folder: File): Array<String>? = folder.list()
     open fun delete(file: File): Boolean = file.delete()
 
-    suspend fun walk(root: File, onVideos: suspend (List<FoundVideo>) -> Unit): Walk {
+    private val threads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = ConcurrentHashMap<Job, String>()
+
+    /** The look at a drive that was given up, and may still hang. */
+    private val stuck = ConcurrentHashMap<String, Job>()
+
+    /**
+     * Every look at the files of a drive goes through here. A dying drive can hold it for ever, so it has a thread of its own,
+     * and is given up when nothing moves for [limitMs]. Null then, and at once as long as it hangs: one is enough.
+     * [look] calls `step` between two files. It throws when nobody waits any more.
+     */
+    private suspend fun <T : Any> ask(volumeId: String, look: (step: () -> Unit) -> T?): T? {
+        if (stuck[volumeId]?.isCompleted == false) return null
+        val steps = AtomicInteger()
+        val work = threads.async {
+            try {
+                look {
+                    ensureActive()
+                    steps.incrementAndGet()
+                }
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+        running[work] = volumeId
+        try {
+            while (true) {
+                val before = steps.get()
+                if (withTimeoutOrNull(limitMs) { work.join() } != null) return work.await()
+                if (steps.get() == before) {
+                    stuck[volumeId] = work
+                    return null
+                }
+            }
+        } catch (_: CancellationException) {
+            // The one who asked, or only this look, by [stop]?
+            currentCoroutineContext().ensureActive()
+            return null
+        } finally {
+            running -= work
+            work.cancel()
+        }
+    }
+
+    /** The drive goes: no more looks at it than the one under way. */
+    fun stop(volumeId: String) {
+        running.forEach { (work, drive) -> if (drive == volumeId) work.cancel() }
+        stuck -= volumeId
+    }
+
+    private class Listed(val children: List<Child>, val clear: Boolean)
+
+    suspend fun walk(volumeId: String, root: File, onVideos: suspend (List<FoundVideo>) -> Unit): Walk {
         var unclear = false
+        val read = HashSet<String>()
         val walk = walkThrough(
             "",
             children = { folder ->
                 // An error is null here. No folder stays open.
-                list(if (folder.isEmpty()) root else File(root, folder))?.mapNotNull { name ->
-                    currentCoroutineContext().ensureActive()
-                    val path = if (folder.isEmpty()) name else "$folder/$name"
-                    // Every look at a file takes time on a slow drive.
-                    if (isOutOfSight(path)) return@mapNotNull Child(path, path, name)
-                    try {
-                        val file = Files.readAttributes(File(root, path).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-                        // A link leads to a place that is looked at anyway, or round in circles.
-                        if (file.isSymbolicLink) null
-                        else Child(path, path, name, file.isDirectory, null, file.size(), file.lastModifiedTime().toMillis() / 1000 * 1000)
-                    } catch (_: NoSuchFileException) {
-                        null
-                    } catch (_: IOException) {
-                        unclear = true
-                        null
-                    } catch (_: InvalidPathException) {
-                        null
-                    }
-                }
+                val listed = ask(volumeId) { step -> childrenOf(root, folder, step) }
+                if (listed?.clear == true) read += folder else unclear = true
+                listed?.children
             },
             uriOf = { Uri.fromFile(File(root, it.path)).toString() },
-            hasAnything = { hasAnything(root) },
+            hasAnything = { hasAnything(volumeId, root) },
             onVideos = onVideos,
         )
-        return if (unclear) walk.copy(complete = false) else walk
+        return walk.copy(complete = walk.complete && !unclear, read = read)
     }
 
-    fun hasAnything(root: File) = !list(root).isNullOrEmpty()
+    private fun childrenOf(root: File, folder: String, step: () -> Unit): Listed? {
+        val names = list(if (folder.isEmpty()) root else File(root, folder)) ?: return null
+        var clear = true
+        val children = names.mapNotNull { name ->
+            step()
+            val path = if (folder.isEmpty()) name else "$folder/$name"
+            // Every look at a file takes time on a slow drive.
+            if (isOutOfSight(path)) return@mapNotNull Child(path, path, name)
+            try {
+                val file = Files.readAttributes(File(root, path).toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+                // A link leads to a place that is looked at anyway, or round in circles.
+                if (file.isSymbolicLink) null
+                else Child(path, path, name, file.isDirectory, null, file.size(), file.lastModifiedTime().toMillis() / 1000 * 1000)
+            } catch (_: NoSuchFileException) {
+                null
+            } catch (_: IOException) {
+                clear = false
+                null
+            } catch (_: InvalidPathException) {
+                null
+            }
+        }
+        return Listed(children, clear)
+    }
+
+    /** Null when it does not answer. */
+    suspend fun canList(volumeId: String, root: File): Boolean? = ask(volumeId) { list(root) != null }
+    suspend fun hasAnything(volumeId: String, root: File): Boolean = ask(volumeId) { !list(root).isNullOrEmpty() } == true
+
+    /** Null when it cannot be told. */
+    suspend fun isThere(volumeId: String, file: File): Boolean? = ask(volumeId) { file.isThere() }
 
     /** Whether the walk leaves this file out though it is there. */
-    fun passesBy(root: File, path: String): Boolean = isOutOfSight(path) || File(root, path).length() == 0L ||
-        generateSequence(path.substringBeforeLast('/', "")) { if (it.isEmpty()) null else it.substringBeforeLast('/', "") }
-            .any { File(File(root, it), NO_MEDIA).exists() }
+    suspend fun passesBy(volumeId: String, root: File, path: String): Boolean = isOutOfSight(path) || ask(volumeId) {
+        File(root, path).length() == 0L ||
+            generateSequence(path.substringBeforeLast('/', "")) { if (it.isEmpty()) null else it.substringBeforeLast('/', "") }
+                .any { File(File(root, it), NO_MEDIA).exists() }
+    } == true
 }
 
 /** Goes through a picked folder, for units whose index leaves the drive out. */

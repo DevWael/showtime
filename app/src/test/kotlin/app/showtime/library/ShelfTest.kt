@@ -55,6 +55,9 @@ class ShelfTest {
         assertEquals(listOf("tablet", "a"), tabs(many, "a").map { it.id })
         val three = listOf(drive("u"), drive("s", kind = VolumeKind.SD), tablet, drive("b", false, 30))
         assertEquals(listOf("u", "s", "tablet"), tabs(three, null).map { it.id })
+        // There is room for a fourth, and the page does not jump to another drive.
+        assertEquals(listOf("u", "s", "tablet", "b"), tabs(three, "b").map { it.id })
+        assertEquals(listOf("u", "s", "tablet", "v"), tabs(three + drive("v"), "b").map { it.id })
     }
 
     @Test

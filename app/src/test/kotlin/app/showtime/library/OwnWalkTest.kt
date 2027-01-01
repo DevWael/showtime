@@ -307,9 +307,13 @@ class OwnWalkTest {
         unit.own.leftOut += "b.avi"
         c.delete()
         lookLater(2)
-        assertEquals("a folder that cannot be read", all, unit.shown(ID))
+        assertEquals("a folder that cannot be read, and one that can", all - "c.avi", unit.shown(ID))
 
         unit.own.refused.clear()
+        put("c.avi")
+        lookLater()
+        assertEquals(all, unit.shown(ID))
+        c.delete()
         // A name this long is an error, as from a drive that cannot be read there.
         unit.own.added += "x".repeat(300) + ".avi"
         lookLater(2)
@@ -353,6 +357,135 @@ class OwnWalkTest {
         assertEquals("nor when its folder is gone as well", setOf("A/a.avi", "b.avi", "i.mp4"), unit.shown(ID) - "other.mp4")
         assertTrue("and no folder is asked for", library.scan.value == ScanState.Done && library.folderRequest(ID) == null)
         away.renameTo(stick)
+        library.onBackground()
+    }
+
+    // ---- Names
+
+    @Test
+    fun otherCapitalsAreTheSameFilm() = runBlocking {
+        put("Films/film.avi")
+        put("Films/disc.vob", bytes = 70_000)
+        unit.heads.starts["/Films/disc.vob"] = pack
+        put("i.mp4", listed = true)
+        start()
+        val before = listOf("Films/film.avi", "Films/disc.vob", "i.mp4").map { unit.find(it)!!.id }
+        before.forEach { unit.store.savePosition(it, 7_000) }
+        // On a computer. A drive in a car still finds the file by its old name.
+        fun renamed(from: String, to: String) {
+            File(stick, from).renameTo(File(stick, to))
+            java.nio.file.Files.createSymbolicLink(File(stick, from).toPath(), File(stick, to).toPath())
+        }
+        renamed("Films/film.avi", "Films/Film.avi")
+        renamed("Films/disc.vob", "Films/DISC.vob")
+        // And Android's index still has the old one of this.
+        renamed("i.mp4", "I.mp4")
+        lookLater()
+        assertEquals(setOf("Films/Film.avi", "Films/DISC.vob", "i.mp4"), unit.paths(ID))
+        unit.media.rows.clear()
+        list("I.mp4")
+        lookLater()
+        val now = listOf("Films/Film.avi", "Films/DISC.vob", "I.mp4")
+        assertEquals(now.toSet(), unit.paths(ID))
+        assertEquals(before, now.map { unit.find(it)!!.id })
+        assertEquals(List(3) { 7_000L }, now.map { unit.find(it)!!.positionMs })
+        assertEquals("Film.avi", unit.find("Films/Film.avi")!!.fileName)
+    }
+
+    @Test
+    fun aSecondCardFromBeforeGoes() = runBlocking {
+        put("Film.avi")
+        put("film.avi")
+        start()
+        assertEquals("really two", 2, unit.shown(ID).size)
+        File(stick, "film.avi").delete()
+        java.nio.file.Files.createSymbolicLink(File(stick, "film.avi").toPath(), File(stick, "Film.avi").toPath())
+        lookLater()
+        assertEquals(setOf("Film.avi"), unit.shown(ID))
+    }
+
+    // ---- Drives that do not answer
+
+    @Test
+    fun aDriveThatHangsHoldsUpNobody() = runBlocking {
+        put("A/a.avi", tablet)
+        put("t.mp4", tablet, listed = true)
+        put("s.mp4", listed = true)
+        put("B/b.avi")
+        val goOn = CountDownLatch(1)
+        unit.own.onList = { if (it == "${tablet.path}/A") goOn.await() }
+        unit.media.volumes += ID
+        unit.own.roots[ID] = stick
+        unit.own.roots[BUILT_IN] = tablet
+        unit.put(USB)
+        library.start()
+        unit.await("it hangs") { "${tablet.path}/A" in unit.own.listed }
+        assertEquals("what the index has is there", setOf("t.mp4", "s.mp4"), unit.shown())
+        unit.await("the other drive") { "B/b.avi" in unit.shown(ID) }
+        // Nobody waits for it again, and no second look starts beside it.
+        val from = System.nanoTime()
+        repeat(3) { unit.scan() }
+        assertTrue((System.nanoTime() - from) / 1_000_000 < 900)
+        assertEquals(1, unit.own.listed.count { it.startsWith(tablet.path + "/") })
+        goOn.countDown()
+        Thread.sleep(50)
+        unit.scan()
+        assertEquals(setOf("A/a.avi", "t.mp4"), unit.shown(BUILT_IN))
+    }
+
+    @Test
+    fun aWalkCanBeStoppedFromOutside() = runBlocking {
+        put("A/a.avi")
+        val goOn = CountDownLatch(1)
+        unit.own.onList = { if (it.endsWith("/A")) goOn.await() }
+        var result: Walk? = null
+        unit.scope.launch { result = unit.own.walk(ID, stick) {} }
+        unit.await("the walk") { unit.own.listed.any { it.endsWith("/A") } }
+        val from = System.nanoTime()
+        unit.own.stop(ID)
+        unit.await("its end") { result != null }
+        assertTrue("sooner than it gives up by itself", (System.nanoTime() - from) / 1_000_000 < 700)
+        assertFalse(result!!.complete)
+        goOn.countDown()
+    }
+
+    @Test
+    fun aPartThatCannotBeReadIsNoClosedDrive() = runBlocking {
+        put("A/a.avi")
+        put("notes.txt")
+        unit.own.refused += "/A"
+        start()
+        assertEquals(emptySet<String>(), unit.shown(ID))
+        assertTrue("look again is of use", library.canSee(ID))
+        assertNull(library.filesSeen(ID))
+    }
+
+    @Test
+    fun whatCouldNotBeReadIsTriedOnceMore() = runBlocking {
+        put("A/a.avi")
+        put("b.avi")
+        unit.own.refused += "/A"
+        start()
+        unit.own.refused.clear()
+        unit.await("by itself") { "A/a.avi" in unit.shown(ID) }
+        unit.own.refused += "/A"
+        inFront()
+        Thread.sleep(700)
+        repeat(3) { indexChanges() }
+        assertEquals("and not for ever", 1, walked().size)
+        library.onBackground()
+    }
+
+    @Test
+    fun aDriveThatLookedEmptyIsLookedAtAgain() = runBlocking {
+        start()
+        inFront()
+        put("a.avi")
+        indexChanges()
+        unit.await("the film") { "a.avi" in unit.shown(ID) }
+        unit.own.listed.clear()
+        repeat(3) { indexChanges() }
+        assertEquals("not even its first folder is listed each time", emptyList<String>(), unit.own.listed.filter { it == stick.path })
         library.onBackground()
     }
 

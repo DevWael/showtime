@@ -284,10 +284,11 @@ class PlayerLogicTest {
         var works = false
         val frames = Frames(backgroundScope, 10, 0) { ms -> asked += ms; if (works && ms == 1L) picture else null }
         frames.want(listOf(1, 2))
-        advanceTimeBy(29_000)
+        // FilmPictures says no to this film for a minute after it did not answer.
+        advanceTimeBy(60_000)
         assertEquals("left alone for a while", listOf(1L, 2), asked)
         works = true
-        advanceTimeBy(2_000)
+        advanceTimeBy(6_000)
         assertNotNull("without another wish", frames[1])
         advanceTimeBy(600_000)
         assertEquals(1, asked.count { it == 1L } - 1)

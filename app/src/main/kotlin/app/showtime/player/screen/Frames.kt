@@ -100,7 +100,9 @@ class Frames(
          * only throws its picture away: the reading goes on to its end.
          */
         const val SLOWEST_MS = 12_000L
-        const val AGAIN_MS = 30_000L
+
+        /** FilmPictures leaves a film that did not answer alone for a minute. Asked before that, it says no at once. */
+        const val AGAIN_MS = 65_000L
         const val TRIES = 3
     }
 }
