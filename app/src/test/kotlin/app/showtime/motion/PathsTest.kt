@@ -1,5 +1,6 @@
 package app.showtime.motion
 
+import android.Manifest
 import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
@@ -103,11 +104,11 @@ class PathsTest {
 
     /** What Android does after the tap on a button of its question. */
     @Suppress("DEPRECATION")
-    private fun answer(vararg granted: String) {
+    private fun answer(vararg granted: String, to: List<String> = videoPermissions().toList()) {
         val asked = shadowOf(compose.activity).lastRequestedPermission
         // Android clears this with its answer. While it is set, another question is refused.
         ReflectionHelpers.setField(Activity::class.java, compose.activity, "mHasCurrentPermissionsRequest", false)
-        assertEquals(videoPermissions().toList(), asked.requestedPermissions.toList())
+        assertEquals(to, asked.requestedPermissions.toList())
         shadowOf(compose.activity.application).grantPermissions(*granted)
         compose.runOnUiThread {
             compose.activity.onRequestPermissionsResult(
@@ -181,6 +182,17 @@ class PathsTest {
         }
         var before: Any? = null
         fun androidSays(yes: Boolean) {
+            if (Build.VERSION.SDK_INT < 30) {
+                // Android 10 is asked for the permission to write, not for this one film.
+                val write = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                compose.waitUntil(5_000) {
+                    shadowOf(compose.activity).lastRequestedPermission.let { it != null && it !== before && write in it.requestedPermissions }
+                }
+                before = shadowOf(compose.activity).lastRequestedPermission
+                // A person answers: after this "no" Android lets us explain.
+                shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(write, true)
+                return answer(*(if (yes) arrayOf(write) else emptyArray()), to = listOf(write))
+            }
             // The library asks from another thread.
             compose.waitUntil(5_000) { shadowOf(compose.activity).lastIntentSenderRequest.let { it != null && it !== before } }
             val asked = shadowOf(compose.activity).lastIntentSenderRequest
@@ -200,7 +212,7 @@ class PathsTest {
         back()
 
         openDelete()
-        // Up to 10 it lets us delete after the yes. From 11 on it has done so itself by then.
+        // Android 10 lets us delete after the yes. From 11 on it has done so itself by then.
         if (Build.VERSION.SDK_INT < 30) unit.media.allowDelete = true else unit.media.rows.removeIf { it.name == "Sintel.mp4" }
         androidSays(yes = true)
         comesTo(Destination.Home, Destination.Library())
