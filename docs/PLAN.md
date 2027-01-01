@@ -75,6 +75,20 @@ interface SpokenLineIndex { suspend fun index(v: Video); suspend fun find(q: Str
 interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>; fun start(); fun cancel() }
 ```
 
+### Where two packages meet
+
+| What | Who does it |
+|---|---|
+| Drives coming and going | 2 calls `database.volumes().setMounted(ids)`. Films, queue and search turn grey from that |
+| First picture | 2 sets `readyForHome` once Home has something to show |
+| Starting a film | Anyone: `navigator.go(Destination.Player(id))`. Up next starts a film of its list by taking it off (`takeNext`, `remove`) and then going there |
+| The film ends | 3 takes the next one with `queue.takeNext()`, and follows `playOneAfterAnother` and `repeat`. 4 shows those two in `UpNextPanel` |
+| Picture, sound and subtitle settings | 3 makes them work in the film; 4 shows the same settings on the settings pages. Both only read and write `AppSettings` |
+| Brightness | `ShowtimeRoot` sets the window to `AppSettings.brightness` everywhere, so the slider always does something. Show `brightness ?: unitBrightness(context)`. "Dim at night" and "Dim when paused" darken the film, and are 3's |
+| Languages of a film's subtitles | 4 finds them while indexing and calls `videos.setSubtitleLanguages`. A scan only fills them in for a new film and leaves them alone after that |
+| Eject | 4 calls `player.releaseVolume(id)` first, then `ejector` |
+| Taps | Whoever brings new controls or a panel under the finger calls `graph.tapGuard.viewChanged()`. The navigator does it for pages |
+
 ### What the unit may not support
 `SeatAudio` (default `supported = false`), `Ejector` (`canUnmount = false`: stop playback, close files, open system storage settings), `VoiceInput.available`, `VoiceEffects`. A screen asks first and leaves the control out when the answer is no. The space closes up; nothing is greyed.
 
@@ -83,7 +97,7 @@ interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>;
 - `DesignCanvas` overrides the density. A panel of 1200×660 pixels or more is drawn on a 1280×720 canvas; a smaller one on 1024×600. Any spare room goes to width or height. So `dp` and `sp` in code are the numbers in `design/html`.
 - `LocalCompact` is true on the small canvas. `HomeSmall` and `PlayerSmall` are drawn; every other screen must reflow there with text at least 24sp and targets at least 76dp.
 - Right-hand drive is `LayoutDirection.Rtl` around the layout, with text kept left to right, and film pictures never mirrored. Seek bars, time and arrows that mean time stay as `HomeRight` and `PlayerRight` show.
-- All text lives in `strings.xml`.
+- Text lives in `strings_<folder>.xml`, one per feature folder, with names that start with the folder. Words used by several folders are in `strings.xml`.
 
 ## Motion
 
@@ -94,14 +108,14 @@ Curves, durations and the 350 ms second-tap guard sit in `core/ui/Motion.kt`. `L
 - Unit tests on the JVM for anything with logic.
 - Screenshot tests with Robolectric and Roborazzi, no emulator needed. The film pictures in `design/img` are test assets only and never reach the APK.
 - Each screen test is named after its picture in `design/screens`, and the build lays the two next to each other for review.
-- CI on every push: build, lint, unit tests, debug APK. Emulator runs on API 29, 33 and the newest in package 5.
+- `tools/check.sh` on the work machine before every push that is to be reviewed: debug APK, lint, all tests. Its summary goes in the pull request. Nothing runs on GitHub. What needs an emulator or a real unit (API 29, 33 and the newest) is listed in `TESTING.md` by package 5.
 
 ## Tasks
 
-1. **Foundation** — Gradle project and wrapper; CI; licence and font; theme, type, icons; `DesignCanvas`; shared components (buttons, menu, cards, progress bars, sliders, switches, page arrows, rows, billboard); navigation shell and stubs; database, settings, queue; interfaces and fakes; screenshot harness.
+1. **Foundation** — Gradle project and wrapper; `tools/check.sh`; licence and font; theme, type, icons; `DesignCanvas`; shared components (buttons, menu, cards, progress bars, sliders, switches, page arrows, rows, billboard); navigation shell and stubs; database, settings, queue; interfaces and fakes; screenshot harness.
 2. **Library** — drives and mount events; permission by version; MediaStore and folder-picker scanning; thumbnails; Home in all states; Library with sort, pages and missing drive; Folder; Film and Added; Delete by version; Welcome, Permission, Reading, EmptyDrive.
 3. **Player** — ExoPlayer session; bars and hiding; seek bar with chapters; chapter reading (mp4, mkv); drag with frames, cancel, Jumped with one-second steps; panels for Chapters, Picture, Subtitles, Sound, Audio track; volume drag and mute; resume; Ended, QueueEnd, CantPlay, CantPlayKind, Unplugged.
 4. **Up next, Search, Settings** — Up next page and panel with undo; text and spoken-line search; subtitle indexing; Listening and NotHeard; every settings page; Storage and Ejected.
-5. **Motion and checks** — every row of the guide, reduced motion, full screenshot pass, emulator runs, `TESTING.md`, pre-release.
+5. **Motion and checks** — every row of the guide, reduced motion, full screenshot pass, `TESTING.md` with what still needs an emulator or a real unit, pre-release.
 
-Order: 1 alone, then 2, 3 and 4 together, then 5. Each is a pull request, reviewed by someone who did not write it, merged when the review is settled and CI is green.
+Order: 1 alone, then 2, 3 and 4 together, then 5. Each is a pull request, reviewed by someone who did not write it, merged when the review is settled and `tools/check.sh` passes.
