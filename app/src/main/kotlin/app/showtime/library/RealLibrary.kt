@@ -26,6 +26,7 @@ import app.showtime.core.data.VideoView
 import app.showtime.core.data.VolumeRow
 import app.showtime.core.device.DriveFiles
 import app.showtime.core.device.readInTime
+import app.showtime.core.device.volumeOf
 import app.showtime.core.model.DeleteResult
 import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
@@ -1031,6 +1032,17 @@ class RealLibrary(
     }
 
     private fun deleteDocument(uri: Uri): DeleteResult? {
+        // The address is a place. A folder that took the name of the film would go with everything in it.
+        val kind = try {
+            resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else return null }
+        } catch (_: SecurityException) {
+            return DeleteResult.Failed
+        } catch (_: RuntimeException) {
+            // Also how Android says that nothing is there.
+            return null
+        }
+        if (kind == null || kind == DocumentsContract.Document.MIME_TYPE_DIR) return DeleteResult.Failed
         val done = try {
             DocumentsContract.deleteDocument(resolver, uri)
         } catch (_: FileNotFoundException) {
@@ -1047,6 +1059,8 @@ class RealLibrary(
         null -> DeleteResult.Failed
         false -> null
         true -> when {
+            // A folder with the name of the film.
+            !file.isFile -> DeleteResult.Failed
             !mayWrite() -> DeleteResult.NeedsPermission
             fileWalker.delete(file) || deleteAsVideo(volumeId, file) -> DeleteResult.Deleted
             else -> DeleteResult.Failed
@@ -1128,13 +1142,18 @@ class RealLibrary(
     private fun placeOf(uri: Uri): Place? = try {
         val columns = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.Video.Media.DATA)
         resolver.query(uri, columns, null, null, null)?.use {
-            if (!it.moveToFirst()) null else pathOnDrive(it.getString(0), it.getString(1), it.getString(2))?.let { path -> Place(path, it.getString(2)) }
+            if (!it.moveToFirst()) return null
+            val (folder, name, full) = List(3) { i -> it.getString(i) }
+            // A name without its folder can be that of another file.
+            val path = if (folder != null && name != null) pathOnDrive(folder, name, null) else pathOnDrive(null, null, full)
+            path?.let { Place(path, full) }
         }
     } catch (_: RuntimeException) {
         null
     }
 
-    private fun Place.isOf(film: VideoView) = path.equals(film.path, ignoreCase = true)
+    private fun Place.isOf(film: VideoView) = path.equals(film.path, ignoreCase = true) &&
+        (full?.let { volumeOf(Uri.fromFile(File(it))) } ?: film.volumeId) == film.volumeId
 
     /** Only while the row is still that of this file, which Android looks at in the same step. */
     private fun deleteRow(uri: Uri, full: String?): Boolean =

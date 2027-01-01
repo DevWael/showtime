@@ -268,13 +268,24 @@ class MissingTest {
     }
 
     @Test
+    fun aFolderWithTheNameOfTheFilmStays() = runBlocking {
+        withFolder("a.mp4", "b.mp4")
+        val a = unit.find("a.mp4")!!.id
+        unit.documents.files -= "$USB:a.mp4"
+        unit.documents.files += listOf("$USB:a.mp4/", "$USB:a.mp4/photo.jpg")
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertTrue(unit.documents.files.containsAll(listOf("$USB:a.mp4/", "$USB:a.mp4/photo.jpg")))
+        assertEquals(DeleteResult.Deleted, library.delete(unit.find("b.mp4")!!.id))
+    }
+
+    @Test
     fun withoutAWordOnWhereTheFileIsNothingIsDeleted() = runBlocking {
         unit.video(BUILT_IN, "a.mp4")
         library.start()
         unit.await("the film") { unit.shown(BUILT_IN).size == 1 }
         val a = unit.find("a.mp4")!!.id
         unit.allowDelete()
-        unit.media.rows.replaceAll { FakeMediaProvider.Row(BUILT_IN, "/", "a.mp4", mapOf("relative_path" to null, "_display_name" to null), number = it.id) }
+        unit.media.rows.replaceAll { FakeMediaProvider.Row(BUILT_IN, "/", "a.mp4", mapOf("relative_path" to null), number = it.id) }
         assertEquals(DeleteResult.Failed, library.delete(a))
         assertEquals("and nobody is asked", 0, unit.media.deletes + unit.media.asked)
         assertEquals(setOf("a.mp4"), unit.paths(BUILT_IN))

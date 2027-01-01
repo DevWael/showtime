@@ -650,6 +650,20 @@ class OwnWalkTest {
     }
 
     @Test
+    fun aFolderWithTheNameOfTheFilmStays() = runBlocking {
+        val film = put("a.avi")
+        put("c.avi")
+        start()
+        unit.allowDelete()
+        val a = unit.find("a.avi")!!.id
+        film.delete()
+        film.mkdir()
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertTrue(film.isDirectory)
+        assertEquals(emptyList<String>(), unit.media.inserted)
+    }
+
+    @Test
     fun aFilmAndroidListsAsSomethingIsDeletedToo() = runBlocking {
         val divx = put("Films/b.divx")
         val row = FakeMediaProvider.Row(ID, "Films/", "b.divx", mapOf("_data" to divx.path), seen = true)

@@ -203,9 +203,11 @@ class FakeDocumentsProvider : ContentProvider() {
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
         val parent = DocumentsContract.getDocumentId(uri)
         if (uri.lastPathSegment != "children") {
-            // The folder itself.
-            val there = parent.substringBefore(':') !in gone && (parent.endsWith(":") || "$parent/" in files)
-            return MatrixCursor(columns).apply { if (there) addRow(columns!!.map { parent }) }
+            // The folder or file itself.
+            val folder = parent.endsWith(":") || "$parent/" in files
+            val there = parent.substringBefore(':') !in gone && (folder || parent in files)
+            val kind = if (folder) DocumentsContract.Document.MIME_TYPE_DIR else "application/octet-stream"
+            return MatrixCursor(columns).apply { if (there) addRow(columns!!.map { if (it == "mime_type") kind else parent }) }
         }
         asked += parent
         onAsk(parent)
