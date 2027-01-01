@@ -263,6 +263,21 @@ class VlcPlayerTest {
         assertFalse(player.isPlaying)
     }
 
+    @Test
+    fun `the beginning that VLC draws before it jumps is not shown`() {
+        open(atMs = 12_000)
+        film.say(VlcEvent.Length(60_000), VlcEvent.Seekable(true), VlcEvent.Playing, VlcEvent.Pictures(1))
+        run(500)
+        draws()
+        run()
+        assertFalse("picture" in said)
+        film.say(VlcEvent.Buffering(0f), VlcEvent.Buffering(100f), VlcEvent.Time(12_000))
+        run(500)
+        draws()
+        run()
+        assertTrue("picture" in said)
+    }
+
     // ---- Jumping and the end
 
     @Test

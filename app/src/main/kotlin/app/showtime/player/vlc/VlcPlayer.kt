@@ -743,7 +743,8 @@ class VlcPlayer(
 
     override fun screenDrew() {
         val o = current ?: return
-        if (o.pictures > 0 && !o.drawn) {
+        // Opened at a place, VLC may first draw the very beginning. What it draws once it has filled up is the right one.
+        if (o.pictures > 0 && !o.drawn && (o.full || !moves)) {
             drew(o)
             invalidateState()
         }
