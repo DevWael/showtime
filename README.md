@@ -16,7 +16,7 @@ Showtime is a video player for Android head units in cars. It plays your own fil
 ## What it does
 
 - **Pick up where you left off.** Home opens with the film you were watching and the time left.
-- **Find films on any drive.** Plug in a USB drive or SD card and its videos appear. Pull it out and the app says so, and remembers your place.
+- **Find your films.** Plug in a USB drive or SD card that the unit can read, and its videos appear. Pull it out and the app says so, and remembers your place.
 - **Jump to the right moment.** Move by chapter, skip back 10 or ahead 30 seconds, or drag along the bar and see the picture as you go.
 - **Line up what comes next.** Add films to Up next, change the order, and undo a mistake.
 - **Search what people say.** Find a film by its name, or by a line from its subtitles.
