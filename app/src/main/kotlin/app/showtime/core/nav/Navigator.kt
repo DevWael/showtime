@@ -38,6 +38,7 @@ class StackNavigator(private val onChange: () -> Unit = {}) : Navigator {
         when {
             old.last().destination == d -> return
             d == Destination.Home -> set(old.take(1))
+            leavesLanguage(old, d) -> set(old.dropLast(2) + old[old.size - 2].copy(destination = d))
             // Another settings page, another search or another film takes the place of the one before.
             sameKind(old.last().destination, d) -> set(old.dropLast(1) + old.last().copy(destination = d))
             else -> set(old + entry(d))
@@ -74,7 +75,11 @@ class StackNavigator(private val onChange: () -> Unit = {}) : Navigator {
             val s = Json.decodeFromString(Saved.serializer(), saved)
             if (s.entries.isNotEmpty() && s.entries.first().destination == Destination.Home) {
                 nextId = s.nextId
-                entries.value = s.entries
+                // A film carries on from where it got to since, not from where it was once opened.
+                entries.value = s.entries.map { entry ->
+                    val film = entry.destination as? Destination.Player
+                    if (film == null) entry else entry.copy(destination = film.copy(startMs = null))
+                }
             }
         } catch (_: SerializationException) {
             // Written by another version of the app. Start at Home.
@@ -88,6 +93,12 @@ class StackNavigator(private val onChange: () -> Unit = {}) : Navigator {
         entries.value = list
         onChange()
     }
+
+    /** Language lies over Sound. Going on to another settings page closes it, and that page takes the place of Sound. */
+    private fun leavesLanguage(old: List<StackEntry>, d: Destination) =
+        d is Destination.Settings &&
+            old.last().destination == Destination.Settings(SettingsPage.SOUND_LANGUAGE) &&
+            old[old.size - 2].destination is Destination.Settings
 
     private fun sameKind(a: Destination, b: Destination) =
         (a is Destination.Settings && b is Destination.Settings && b.page != SettingsPage.SOUND_LANGUAGE) ||
