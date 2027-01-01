@@ -24,7 +24,8 @@ fun isForeign(head: ByteArray): Boolean = when {
     head.startsWith(PACK) -> head.size > 4 && head[4].toInt() and 0xF0 == 0x20
     // A bare picture stream, such as .m2v, without anything around it.
     head.startsWith(byteArrayOf(0, 0, 1)) || head.startsWith(byteArrayOf(0, 0, 0, 1)) -> true
-    head.startsWith("RIFF".toByteArray()) -> String(head.copyOfRange(8, minOf(12, head.size)), Charsets.ISO_8859_1) != "AVI "
+    // What is inside comes after the size. A file that ends before that is broken.
+    head.startsWith("RIFF".toByteArray()) -> head.size >= 12 && String(head, 8, 4, Charsets.ISO_8859_1) != "AVI "
     // Media3 takes any ordinary ts, and only gives up on one when it cannot find the tracks that were promised.
     else -> head.hasPackets(0, PACKET) || head.hasPackets(4, LONG_PACKET)
 }

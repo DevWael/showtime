@@ -23,10 +23,7 @@ private val VLC_TOO = setOf("wmv", "asf", "rm", "rmvb", "ogv", "ogm", "m2v")
 
 /** [head] is the start of the file. What it is called does not matter. */
 fun firstEngine(head: ByteArray, vlcThere: Boolean): Engine =
-    if (vlcThere && looksForeign(head) && !isOrdinaryTs(head)) Engine.VLC else Engine.MEDIA3
-
-/** [isForeign] takes for granted that there is enough to look at. */
-private fun looksForeign(head: ByteArray) = head.size >= 12 && isForeign(head)
+    if (vlcThere && isForeign(head) && !isOrdinaryTs(head)) Engine.VLC else Engine.MEDIA3
 
 /** To [isForeign] this is foreign as well, because it is only asked after Media3 has failed on it. */
 private fun isOrdinaryTs(head: ByteArray) = (0 until 5).all { head.getOrNull(it * 188) == 0x47.toByte() }
@@ -43,7 +40,7 @@ sealed interface Verdict {
  * and round. Lives as long as the film is open, also when the app leaves the front and comes back.
  */
 class EngineTurn(head: ByteArray, private val vlcThere: Boolean) {
-    private val foreign = looksForeign(head)
+    private val foreign = isForeign(head)
     var engine = firstEngine(head, vlcThere)
         private set
 
