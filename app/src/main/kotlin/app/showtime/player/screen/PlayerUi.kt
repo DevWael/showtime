@@ -57,6 +57,8 @@ class PlayerUi(
     /** Call when the film starts, stops or changes, and after every touch. */
     fun watch() {
         leaveJob?.cancel()
+        // Not known yet, or closed already: that is not a paused one.
+        if (control.film.value.video == null) return
         if (!playing) bars.show()
         if (mustStay()) return
         leaveJob = scope.launch {
@@ -154,6 +156,7 @@ class PlayerUi(
 
     /** Another film: everything that was about the old one goes, and the controls say what plays. */
     fun newFilm() {
+        if (control.film.value.video == null) return
         badgeJob?.cancel()
         seek.cancel()
         seek.settle()

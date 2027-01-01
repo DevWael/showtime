@@ -18,10 +18,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -51,7 +53,9 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
+import app.showtime.core.nav.Destination
 import app.showtime.core.nav.LocalAppGraph
+import app.showtime.core.nav.StackEntry
 import app.showtime.core.ui.FilmFlight
 import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.LocalReducedMotion
@@ -65,6 +69,7 @@ import app.showtime.player.panel.BesidePanel
 import app.showtime.player.panel.PanelBeside
 import app.showtime.player.panel.smallFilmBox
 import kotlin.math.abs
+import kotlinx.coroutines.flow.StateFlow
 
 /** What lies on top of what. While the controls leave, the film is above them, so a tap already counts for the film. */
 private object Layer {
@@ -91,11 +96,14 @@ fun rememberPlayerUi(control: FilmControl): PlayerUi {
 @Composable
 fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control), surface: FilmSurface = RealFilmSurface) {
     val graph = LocalAppGraph.current
-    val film by control.film.collectAsStateWithLifecycle()
+    val stack by graph.navigator.stack.collectAsStateWithLifecycle()
+    // The session forgets the film the moment it closes, and the player still needs it until it has gone.
+    val closed = { control.film.value.video == null && graph.navigator.stack.value.last().destination !is Destination.Player }
+    val film by control.film.keptWhileLeaving(stack.last(), closed)
     val player by control.player.collectAsStateWithLifecycle()
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
-    val position = control.positionMs.collectAsStateWithLifecycle()
-    val lines by control.lines.collectAsStateWithLifecycle()
+    val position = control.positionMs.keptWhileLeaving(stack.last(), closed)
+    val lines by control.lines.keptWhileLeaving(stack.last(), closed)
     val compact = Showtime.compact
     val rightHand = Showtime.rightHand
     val reduced = LocalReducedMotion.current
@@ -170,7 +178,7 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
                         surface, player, settings.colours, film.visible, full, small, { beside.value },
                         dim = Dimming.of(
                             // While searching for the right moment the picture has to be clear.
-                            paused = !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
+                            paused = film.video != null && !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
                             night = !Showtime.colors.isDay, settings.dimAtNight,
                         ),
                         preview = drag?.let { big[it.atMs / BIG_STEP_MS * BIG_STEP_MS] },
@@ -216,6 +224,11 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
         }
     }
 }
+
+/** What this says, and once the film is [closed] what it said last. Begins anew with another page on [top]. */
+@Composable
+private fun <T> StateFlow<T>.keptWhileLeaving(top: StackEntry, closed: () -> Boolean): State<T> =
+    produceState(value, this, top) { collect { if (!closed()) value = it } }
 
 private const val BIG_STEP_MS = 1_000L
 

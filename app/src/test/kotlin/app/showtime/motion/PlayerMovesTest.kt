@@ -406,9 +406,11 @@ class PlayerMovesTest : ScreenTest() {
         does { ui.seek.grab(0.8f) }
         pass(32)
         val dragging = shot()
+        val bar = compose.onNodeWithContentDescription("Position in the film").fetchSemanticsNode().boundsInRoot
+        val began = (bar.left + bar.width * 338 / 730).toInt() to (bar.bottom - 7).toInt()
         // The hint at the top, the badge in the middle, and the mark where it began.
         fun Bitmap.all3() = listOf(
-            360 to 42, 300 to 161,
+            360 to 42, 300 to 161, began,
         ).map { (x, y) -> light(x, y) }
         does { ui.seek.move(0.8f, away = true); ui.release() }
         pass(half)

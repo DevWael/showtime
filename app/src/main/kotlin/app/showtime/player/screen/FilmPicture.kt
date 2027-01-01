@@ -46,7 +46,6 @@ typealias FilmSurface = @Composable (player: Player?, colours: PictureColours, m
 /** The view the film is drawn on, to take a picture of it as it closes. */
 class FilmShot {
     internal var view: TextureView? = null
-    internal var vivid = false
 
     /** The film that has been on it. A view that never showed this one has nothing to give. */
     var of: Long? = null
@@ -54,16 +53,15 @@ class FilmShot {
     /** How much light is taken from the film at this moment. */
     internal var dark: () -> Float = { 0f }
 
+    /**
+     * Also just after the player has let go of the view: that keeps its last picture until it goes itself. The view's own
+     * colours are in it, on every Android from 10 on.
+     */
     fun take(film: Long?): ImageBitmap? {
         val from = view?.takeIf { film != null && film == of && it.isAvailable && it.width > 0 && it.height > 0 } ?: return null
         // More than this is not worth the wait on a slow unit.
         val by = minOf(1f, 1280f / from.width)
-        val shot = runCatching { from.getBitmap((from.width * by).toInt(), (from.height * by).toInt().coerceAtLeast(1)) }.getOrNull() ?: return null
-        if (!vivid) return shot.asImageBitmap()
-        // The colours are the view's own and not in its picture.
-        val coloured = Bitmap.createBitmap(shot.width, shot.height, Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(coloured).drawBitmap(shot, 0f, 0f, VIVID)
-        return coloured.asImageBitmap()
+        return runCatching { from.getBitmap((from.width * by).toInt(), (from.height * by).toInt().coerceAtLeast(1)) }.getOrNull()?.asImageBitmap()
     }
 }
 
@@ -75,7 +73,6 @@ val LocalFilmShot = staticCompositionLocalOf { FilmShot() }
  */
 val RealFilmSurface: FilmSurface = { player, colours, modifier ->
     val shot = LocalFilmShot.current
-    SideEffect { shot.vivid = colours == PictureColours.VIVID }
     AndroidView(
         factory = { context -> TextureView(context).also { shot.view = it } },
         modifier,
@@ -142,10 +139,14 @@ fun FilmPicture(
     atOnce: Boolean = false,
 ) {
     val reduced = LocalReducedMotion.current
+    // The first film may come paused, and is dark from the start then.
+    val known = remember { booleanArrayOf(false) }
+    val comes = !known[0] && film != null
+    SideEffect { if (film != null) known[0] = true }
     val dark by animateFloatAsState(
         dim,
         when {
-            previewing -> Motion.pauseDim.copy(ms = 0).spec()
+            previewing || comes -> Motion.pauseDim.copy(ms = 0).spec()
             reduced -> Motion.Reduced.dim.spec()
             else -> Motion.pauseDim.spec()
         },
