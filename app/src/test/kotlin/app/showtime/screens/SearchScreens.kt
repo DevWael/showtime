@@ -70,6 +70,12 @@ class SearchScreens : ScreenTest() {
         assertFits("Say it", "4 lines in your films", "You are Franck.")
     }
 
+    @Test fun searchSmallRight() {
+        franck()
+        screenTest("Search-small-right", compact = true, rightHand = true, before = { sees("4 lines in your films") }) { Page("franck") }
+        assertAtPicture("Look at you. You’re an adventurer, Franck.")
+    }
+
     @Test fun film() {
         sintel()
         screenTest("SearchFilm", mostDifferent = 3.0, before = { sees("1 film") }) { Page("sintel") }

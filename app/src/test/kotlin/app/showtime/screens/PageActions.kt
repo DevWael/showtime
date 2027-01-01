@@ -257,6 +257,14 @@ class SettingsActions : PageActions() {
         assertEquals(listOf(Samples.usb.id), graph.ejector.unmounted)
     }
 
+    /** The button stays, for whoever comes back without having done it. */
+    @Test fun aDoubleTapOpensTheUnitsPageOnce() {
+        graph.ejector = FakeEjector(canUnmount = false)
+        page(SettingsPage.STORAGE)
+        tapFast("Eject the USB drive")
+        assertEquals(1, graph.ejector.openedSettings)
+    }
+
     @Test fun openingTheUnitsPageIsNotSafeYet() {
         graph.ejector = FakeEjector(canUnmount = false)
         page(SettingsPage.STORAGE)
@@ -335,20 +343,19 @@ class QueueActions : PageActions() {
 
     /** It would carry on where it is, and its place in the list would be gone for nothing. */
     @Test fun theFilmThatIsPlayingStartsAgain() {
-        for (time in 1..2) {
-            graph.queue.entries.value = listOf(QueueEntry(1, Samples.spring))
-            if (time == 1) {
-                graph.navigator.go(Destination.Player(Samples.spring.id))
-                show { graph.modules.queue.UpNextPanel(Modifier) }
-            }
+        graph.navigator.go(Destination.Player(Samples.spring.id))
+        graph.queue = FakeQueue(List(2) { QueueEntry(it + 1L, Samples.spring) })
+        show { graph.modules.queue.UpNextPanel(Modifier) }
+        val visits = mutableListOf(graph.navigator.stack.value.last().id)
+        for (left in listOf(1, 0)) {
+            compose.onAllNodesWithContentDescription("Play Spring")[0].performClick()
             compose.waitForIdle()
-            val visit = graph.navigator.stack.value.last().id
-            tapOn("Play Spring")
             assertEquals(Destination.Player(Samples.spring.id, 0), here)
-            assertTrue("news for the player, also the second time", graph.navigator.stack.value.last().id != visit)
-            assertEquals(2, graph.navigator.stack.value.size)
-            assertEquals(emptyList<String>(), waiting)
+            assertEquals("one is used for each time", left, waiting.size)
+            assertEquals("Back does not go through them", 2, graph.navigator.stack.value.size)
+            visits += graph.navigator.stack.value.last().id
         }
+        assertEquals("a new number each time, the second too", 3, visits.toSet().size)
     }
 
     @Test fun anotherFilmCarriesOn() {
@@ -520,6 +527,48 @@ class SearchActions : PageActions() {
         compose.onNodeWithText("dragon 2 at 0").assertIsDisplayed()
     }
 
+    /** While films are being read, answers keep coming. Those that change nothing here do not eat a tap. */
+    @Test fun turningPagesWhileFilmsAreRead() {
+        fun lines(film: Long, count: Int) = List(count) { SpokenLine(film, it * 60_000L, "dragon $film at $it") }
+        var now = 1_000_000L
+        graph.tapClock = { now }
+        graph.spokenLines = FakeSpokenLines(lines(1, 12))
+        page("dragon")
+        sees("12 lines in your films")
+        tapOn("Page down")
+        now += 300
+        graph.spokenLines.lines = lines(1, 12) + lines(2, 3)
+        graph.spokenLines.changes.value++
+        sees("15 lines in your films")
+        now += 300
+        tapOn("Page down")
+        compose.onNodeWithText("dragon 1 at 6").assertIsDisplayed()
+        now += 150
+        tapOn("Page down")
+        compose.onNodeWithText("dragon 1 at 9").assertIsDisplayed()
+    }
+
+    /** But when the rows here move, a tap right after the one before does not meet another line. */
+    @Test fun newLinesAboveGuardTheSecondTap() {
+        var now = 1_000_000L
+        graph.tapClock = { now }
+        graph.spokenLines = FakeSpokenLines(listOf(SpokenLine(2, 0, "dragon two")))
+        page("dragon")
+        sees("1 line in your films")
+        val spot = compose.onNodeWithText("dragon two").fetchSemanticsNode().boundsInRoot.center
+        compose.onNodeWithTag("all").performTouchInput { click(spot) }
+        val before = graph.navigator.stack.value
+        // Long after the page itself changed.
+        now += 500
+        graph.spokenLines.lines = listOf(SpokenLine(1, 0, "dragon one"), SpokenLine(2, 0, "dragon two"))
+        graph.spokenLines.changes.value++
+        sees("2 lines in your films")
+        now += 100
+        compose.onNodeWithTag("all").performTouchInput { click(spot) }
+        compose.waitForIdle()
+        assertEquals(before, graph.navigator.stack.value)
+    }
+
     @Test fun aDoubleTapOnAWordFromBeforeOpensNothing() {
         page()
         var now = 1_000_000L
@@ -660,5 +709,27 @@ class VoiceActions : PageActions() {
         graph.voice.state.value = VoiceState.Heard("dragon lands")
         compose.waitUntil(5_000) { here == Destination.Search("dragon lands") }
         assertEquals("dragon lands", graph.recentSearches.recent.value.first())
+    }
+
+    /** Cancel comes partly where Try again was. */
+    @Test fun aDoubleTapOnTryAgainDoesNotCancel() {
+        allow()
+        graph.navigator.go(Destination.Listening)
+        page()
+        compose.waitForIdle()
+        val cancel = compose.onNodeWithText("Cancel").fetchSemanticsNode().boundsInRoot
+        graph.voice.state.value = VoiceState.NothingHeard
+        compose.waitForIdle()
+        val both = cancel.intersect(compose.onNodeWithText("Try again").fetchSemanticsNode().boundsInRoot)
+        assertTrue("they overlap: $both", both.width > 0 && both.height > 0)
+        var now = 1_000_000L
+        graph.tapClock = { now }
+        repeat(2) {
+            compose.onNodeWithTag("all").performTouchInput { click(both.center) }
+            compose.waitForIdle()
+            now += 150
+        }
+        assertEquals(VoiceState.Listening(), graph.voice.state.value)
+        assertEquals(Destination.Listening, here)
     }
 }

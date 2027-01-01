@@ -22,12 +22,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
@@ -142,6 +144,17 @@ abstract class ScreenTest {
                 assertTrue("$text is drawn at ${size}sp", size >= 23.9f)
             }
         }
+    }
+
+    /** A text of more lines stands flush with the picture next to it: left, and right when the driver is there. */
+    fun assertAtPicture(text: String) {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { layout -> layout(results) }
+        val lines = results.single()
+        assertTrue("$text has one line", lines.lineCount > 1)
+        val right = lines.layoutInput.layoutDirection == LayoutDirection.Rtl
+        assertEquals(text, right, (0 until lines.lineCount).any { lines.getLineLeft(it) > 0.5f })
     }
 
     companion object {

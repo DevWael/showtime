@@ -149,8 +149,8 @@ internal fun SearchPage(graph: AppGraph, d: Destination.Search) {
             onDone = { remember(); focus.clearFocus() },
         )
         val shown = answer
-        // What stands under the finger changes: with the words, and when the lines of another film were read.
-        LaunchedEffect(shown, Query.of(typed) == null) { graph.tapGuard.viewChanged() }
+        // Another kind of page comes under the finger. What is found looks after itself.
+        LaunchedEffect(Query.of(typed) == null, shown?.nothing, shown?.closest?.id) { graph.tapGuard.viewChanged() }
         when {
             Query.of(typed) == null -> Start(graph, field::setTextAndPlaceCursorAtEnd, ::open, ::play)
             // The first answer is a moment away. An empty page is calmer than a flash of something else.
@@ -338,7 +338,15 @@ private fun Found(graph: AppGraph, answer: Answer, open: (Video) -> Unit, play: 
     var first by remember(answer.typed) { mutableStateOf<Any?>(null) }
     val page = Page(first?.let { key -> all.indexOfFirst { it.key == key } }?.takeIf { it >= 0 }?.div(size) ?: index, size, all.size)
     LaunchedEffect(page.current) { index = page.current }
+    // Other rows come under the finger when more is found, but not when the page is turned: that is a tap on an arrow,
+    // and the arrows stay where they are.
+    val turned = remember { booleanArrayOf(false) }
+    LaunchedEffect(page.of(all).map { it.key }) {
+        if (!turned[0]) graph.tapGuard.viewChanged()
+        turned[0] = false
+    }
     fun turn(to: Page) {
+        turned[0] = true
         index = to.index
         first = if (to.index == 0) null else all.getOrNull(to.index * size)?.key
     }

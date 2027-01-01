@@ -43,7 +43,12 @@ class SettingsPageScreens : ScreenTest() {
 
     @Test fun picture() = night("SetPicture", SettingsPage.PICTURE, 7.5)
     @Test fun pictureDay() = day("SetPicture-day", SettingsPage.PICTURE)
-    @Test fun pictureRight() = right("SetPicture-right", SettingsPage.PICTURE)
+    @Test fun pictureRight() {
+        right("SetPicture-right", SettingsPage.PICTURE)
+        assertAtPicture("Whole\nfilm")
+        assertAtPicture("Fill\nscreen")
+    }
+
     @Test fun pictureSmall() = small("SetPicture-small", SettingsPage.PICTURE)
 
     @Test fun sound() = night("SetSound", SettingsPage.SOUND, 6.0)
