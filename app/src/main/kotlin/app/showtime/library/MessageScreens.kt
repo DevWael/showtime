@@ -170,6 +170,8 @@ private suspend fun AppGraph.afterReading(d: Destination.Reading, skipped: Boole
     val first = !settings.settings.value.welcomed
     if (films.isNotEmpty() && first) settings.update { it.copy(welcomed = true) }
     val id = d.volumeId
+    // A film may have been opened while the list was read.
+    if (here != d) return
     navigator.replace(
         when {
             films.isNotEmpty() && (first || id == null) -> Destination.Home
