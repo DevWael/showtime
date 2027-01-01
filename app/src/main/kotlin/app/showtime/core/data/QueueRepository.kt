@@ -11,23 +11,33 @@ import kotlinx.coroutines.flow.stateIn
 data class TakenOff(val entryId: Long, val videoId: Long, val index: Int)
 
 /** The new entry and its place, counted from 0. "Plays third" is index 2. */
-data class AddedToQueue(val entryId: Long, val index: Int)
+data class AddedToQueue(val entryId: Long, val index: Int) {
+    /** The film was removed in the meantime, so nothing was added. */
+    val gone: Boolean get() = this == GONE
+
+    companion object {
+        val GONE = AddedToQueue(0, -1)
+    }
+}
 
 /** Up next. It outlives the app. A film may be in it twice. */
 interface QueueRepository {
     val entries: StateFlow<List<QueueEntry>>
 
+    /** [AddedToQueue.GONE] when the film is no longer there. */
     suspend fun add(videoId: Long): AddedToQueue
     suspend fun addAt(videoId: Long, index: Int): AddedToQueue
 
     /** Undo an add with this too. Null when it was not there. */
     suspend fun remove(entryId: Long): TakenOff?
 
-    /** Undo for [remove]: the same entry, in its old place. */
-    suspend fun putBack(taken: TakenOff)
+    /** Undo for [remove]: the same entry, in its old place. False when the film itself is gone by now. */
+    suspend fun putBack(taken: TakenOff): Boolean
 
     /** [toIndex] is the place it should have afterwards. */
     suspend fun move(entryId: Long, toIndex: Int)
+
+    /** Films that are no longer there are left out. */
     suspend fun replaceAll(videoIds: List<Long>)
     suspend fun clear()
 
@@ -46,8 +56,9 @@ class RoomQueueRepository(private val dao: QueueDao, scope: CoroutineScope) : Qu
     override suspend fun add(videoId: Long) = addAt(videoId, Int.MAX_VALUE)
 
     override suspend fun addAt(videoId: Long, index: Int): AddedToQueue {
-        var added = AddedToQueue(0, 0)
+        var added = AddedToQueue.GONE
         dao.edit { rows ->
+            if (!dao.hasVideo(videoId)) return@edit
             val at = index.coerceIn(0, rows.size)
             val id = dao.insert(QueueRow(videoId = videoId, position = at))
             rows.add(at, QueueRow(id, videoId, at))
@@ -65,11 +76,16 @@ class RoomQueueRepository(private val dao: QueueDao, scope: CoroutineScope) : Qu
         return taken
     }
 
-    override suspend fun putBack(taken: TakenOff) = dao.edit { rows ->
-        if (rows.none { it.entryId == taken.entryId }) {
-            val at = taken.index.coerceIn(0, rows.size)
-            rows.add(at, QueueRow(taken.entryId, taken.videoId, at))
+    override suspend fun putBack(taken: TakenOff): Boolean {
+        var there = false
+        dao.edit { rows ->
+            there = dao.hasVideo(taken.videoId)
+            if (there && rows.none { it.entryId == taken.entryId }) {
+                val at = taken.index.coerceIn(0, rows.size)
+                rows.add(at, QueueRow(taken.entryId, taken.videoId, at))
+            }
         }
+        return there
     }
 
     override suspend fun move(entryId: Long, toIndex: Int) = dao.edit { rows ->
@@ -82,7 +98,7 @@ class RoomQueueRepository(private val dao: QueueDao, scope: CoroutineScope) : Qu
 
     override suspend fun replaceAll(videoIds: List<Long>) = dao.edit { rows ->
         rows.clear()
-        videoIds.forEachIndexed { i, id -> rows.add(QueueRow(dao.insert(QueueRow(videoId = id, position = i)), id, i)) }
+        videoIds.filter { dao.hasVideo(it) }.forEachIndexed { i, id -> rows.add(QueueRow(dao.insert(QueueRow(videoId = id, position = i)), id, i)) }
     }
 
     override suspend fun clear() = dao.clear()

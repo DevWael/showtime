@@ -62,10 +62,10 @@ class SystemVolumeControl(context: Context) : VolumeControl {
     }
 
     override fun set(level: Int) {
-        asked = level.coerceIn(0, 100)
         attempt {
             if (level > 0 && audio.isStreamMute(STREAM)) audio.adjustStreamVolume(STREAM, AudioManager.ADJUST_UNMUTE, 0)
             audio.setStreamVolume(STREAM, steps.stepOf(level), 0)
+            asked = level.coerceIn(0, 100)
         }
     }
 
@@ -75,8 +75,15 @@ class SystemVolumeControl(context: Context) : VolumeControl {
 
     override fun refresh() {
         muted.value = audio.isStreamMute(STREAM)
-        // A muted stream reads as 0. Keep the level it goes back to.
-        if (!muted.value) level.value = readLevel()
+        if (!muted.value) {
+            level.value = readLevel()
+            // Someone turned the knob: what was asked for here no longer counts, least of all a 0 at the next mute.
+            if (level.value != asked) asked = null
+        } else if (asked == 0) {
+            // Android mutes a stream that is set to 0.
+            level.value = 0
+        }
+        // Any other muted stream reads as 0 too. Keep the level it goes back to.
     }
 
     private fun readLevel() = steps.shown(audio.getStreamVolume(STREAM), asked)
