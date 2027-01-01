@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +70,7 @@ import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.ShowtimeType
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.type
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -187,6 +189,7 @@ private fun Open(graph: AppGraph, open: Boolean, heard: String) {
             R.drawable.ic_close,
             ButtonLook.SECONDARY,
             height = if (compact) 96.dp else 112.dp,
+            textStyle = type(36, 45, 700),
         )
     }
 }
@@ -209,8 +212,7 @@ private fun Message(
 ) {
     val compact = Showtime.compact
     Microphone(icon, if (bars) 0f else null, lit = false)
-    // The picture has 40 under the circle, which is 20 shorter than its bars.
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(if (compact) 28.dp else 40.dp))
     Words(
         stringResource(title), heading(if (compact) 60 else 72), Modifier.fillMaxWidth().semantics { heading() }, maxLines = 1,
         align = TextAlign.Center, fitDownTo = 44.sp,
@@ -219,10 +221,12 @@ private fun Message(
     Words(stringResource(text), ShowtimeType.boardText.copy(lineHeight = 42.sp), color = Showtime.colors.dim, align = TextAlign.Center)
     Spacer(Modifier.height(if (compact) 36.dp else 48.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        ActionButton(stringResource(action), onAction, Modifier.width(340.dp), actionIcon, height = if (compact) 96.dp else 112.dp)
+        val height = if (compact) 96.dp else 112.dp
+        val style = type(34, 42, 700)
+        ActionButton(stringResource(action), onAction, Modifier.widthIn(min = 320.dp), actionIcon, height = height, textStyle = style)
         ActionButton(
-            stringResource(R.string.voice_type), onType, Modifier.width(320.dp), R.drawable.ic_search, ButtonLook.SECONDARY,
-            height = if (compact) 96.dp else 112.dp,
+            stringResource(R.string.voice_type), onType, Modifier.widthIn(min = 320.dp), R.drawable.ic_search, ButtonLook.SECONDARY,
+            height = height, textStyle = style,
         )
     }
 }
@@ -236,7 +240,7 @@ private const val FLAT = 20f
 @Composable
 private fun Microphone(@DrawableRes icon: Int, level: Float?, lit: Boolean = true) = LeftToRight {
     val c = Showtime.colors
-    Box(Modifier.size(720.dp, 190.dp), Alignment.Center) {
+    Box(Modifier.size(720.dp, if (lit) 190.dp else 150.dp), Alignment.Center) {
         if (level != null) {
             val still = LocalReducedMotion.current
             val loud by animateFloatAsState(level, tween(120, easing = LinearEasing), label = "loudness")
@@ -245,7 +249,9 @@ private fun Microphone(@DrawableRes icon: Int, level: Float?, lit: Boolean = tru
                 0f, 2f, infiniteRepeatable(tween(Motion.voiceBar.ms * 2, easing = LinearEasing), RepeatMode.Restart), label = "wave",
             )
             Canvas(Modifier.fillMaxSize()) {
-                val s = size.width / 720f
+                // Drawn 720 by 200, and shown 190 high.
+                val s = size.width / 720f * 0.95f
+                val x0 = size.width * 0.025f
                 (left.mapIndexed { i, h -> 7f + i * 39f to h } + right.mapIndexed { i, h -> 459f + i * 39f to h })
                     .forEachIndexed { i, (x, h) ->
                         val breath = if (wave == null) 1f else {
@@ -257,7 +263,7 @@ private fun Microphone(@DrawableRes icon: Int, level: Float?, lit: Boolean = tru
                         val share = if (still || !lit) 1f else (0.25f + 0.75f * loud) * breath
                         val high = (full * share).coerceAtLeast(FLAT) * s
                         drawRoundRect(
-                            if (lit) c.ink else c.dim, Offset(x * s, size.height / 2 - high / 2), Size(20f * s, high), CornerRadius(10f * s),
+                            if (lit) c.ink else c.dim, Offset(x0 + x * s, size.height / 2 - high / 2), Size(20f * s, high), CornerRadius(10f * s),
                         )
                     }
             }

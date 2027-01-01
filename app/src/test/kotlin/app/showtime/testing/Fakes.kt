@@ -232,7 +232,7 @@ class FakeSpokenLines(var lines: List<SpokenLine> = emptyList()) : SpokenLineInd
     override suspend fun find(q: String) = lines.filter { it.text.contains(q, ignoreCase = true) }
 }
 
-class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
+open class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
     override val state = MutableStateFlow<VoiceState>(VoiceState.Idle)
     override val loudness = MutableStateFlow(1f)
     override fun start() {
