@@ -111,7 +111,7 @@ Media3 comes first. VLC (`player/vlc`) is for files whose first bytes show a kin
 - `FilmSession` keeps the place, the wish to play and the picked tracks, and hands them to the other engine when the first one gives up. Only when both have failed does it say why.
 - VLC draws no text at all (`--text-renderer=none`). With its text renderer on, it reads every font of the unit before the very first picture. That took over 8 seconds on the emulator, and the film was given up.
 - The tests use a VLC that pretends. The real one has played on an emulator with Android 10, not yet on a head unit.
-- Android 10's own index leaves out wmv, asf, avi and rm films, as its scanner cannot read them. Finding them is the library's work, not the player's.
+- VLC reads from a file the app opens through `DriveFiles`, and makes a copy of its descriptor. When the drive goes, `/dev/null` is put over both (`RealCopies`), as Android closes an app that still has a file open there. VLC takes that for the end of the film; `VlcPlayer` knows better.
 - Opened paused, VLC decodes nothing until it jumps. So the player jumps once to where it already is, and the film shows its picture.
 - VLC may empty its view as it closes. The last picture of the film, which flies back into the card, is taken before that (`LastPicture`).
 
