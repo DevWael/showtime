@@ -11,18 +11,18 @@ Showtime is a video player for Android head units in cars. It plays your own fil
 
 ![Design of the Home page: a film to resume, with four more below it](design/screens/Main.png)
 
-> **Not ready to use yet.** The foundation is built: the look, the menu, the database and the tests. The pages themselves are still being made, so the app does not find or play films today. It has not run on a real head unit. The pictures on this page are the design, not photos of the finished app.
+> **Ready to test, not ready to rely on.** The pages are built, and the app finds and plays films. So far only automated tests on a computer have tried it. It has never run on a real head unit. [Testing Showtime](docs/TESTING.md) says how to install a test version and what to try. The pictures on this page are the design, not photos of the app.
 
-## What it is being built to do
+## What it does
 
 - **Pick up where you left off.** Home opens with the film you were watching and the time left.
-- **Find films on any drive.** Plug in a USB drive or SD card and its videos appear. Pull it out and the app says so, and remembers your place.
+- **Find your films.** Plug in a USB drive or SD card that the unit can read, and its videos appear. Pull it out and the app says so, and remembers your place.
 - **Jump to the right moment.** Move by chapter, skip back 10 or ahead 30 seconds, or drag along the bar and see the picture as you go.
 - **Line up what comes next.** Add films to Up next, change the order, and undo a mistake.
 - **Search what people say.** Find a film by its name, or by a line from its subtitles.
 - **Suit the car.** Night and day colours, left- and right-hand drive, and large touch targets.
 
-Some things depend on the head unit, such as voice search or choosing which seats hear the sound. Where the unit does not support one, its button is left out.
+Some things depend on the head unit, such as voice search or ejecting a drive. Where the unit does not support one, its button is left out.
 
 | Player | Library |
 |---|---|
@@ -72,4 +72,5 @@ The app is written in Kotlin with Jetpack Compose, Media3 ExoPlayer, Room and Da
 | [`docs/DESIGN-NOTES.md`](docs/DESIGN-NOTES.md) | Changes to the drawn design. These win over the pictures. |
 | [`docs/PLAN.md`](docs/PLAN.md) | How the work is split, and how the parts fit together |
 | [`docs/DEVELOPING.md`](docs/DEVELOPING.md) | How to set up, add a screen and test it |
+| [`docs/TESTING.md`](docs/TESTING.md) | How to install a test version, what to try on a head unit, and what to send back |
 | [`tools/`](tools) | The check and the design helper scripts |
