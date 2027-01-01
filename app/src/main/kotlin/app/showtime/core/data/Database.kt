@@ -350,12 +350,13 @@ interface SubtitleDao {
         saveIndex(index)
     }
 
-    /** [match] is an FTS expression; build it with [ftsQuery]. */
+    /** Films that can play first. [match] is an FTS expression; build it with [ftsQuery]. */
     @Query(
         "SELECT l.* FROM subtitle_lines l JOIN subtitle_words w ON w.docid = l.rowid " +
-            "WHERE subtitle_words MATCH :match ORDER BY l.videoId, l.startMs LIMIT :limit",
+            "JOIN videos_with_volume v ON v.id = l.videoId WHERE subtitle_words MATCH :match " +
+            "ORDER BY v.mounted DESC, l.videoId, l.startMs, l.rowid LIMIT :limit OFFSET :offset",
     )
-    suspend fun find(match: String, limit: Int = 200): List<SubtitleLineRow>
+    suspend fun find(match: String, limit: Int = 200, offset: Int = 0): List<SubtitleLineRow>
 }
 
 /** Turns what someone typed into a safe FTS expression: every word must be there, the last may be unfinished. */

@@ -73,12 +73,3 @@ The app is written in Kotlin with Jetpack Compose, Media3 ExoPlayer, Room and Da
 | [`docs/PLAN.md`](docs/PLAN.md) | How the work is split, and how the parts fit together |
 | [`docs/DEVELOPING.md`](docs/DEVELOPING.md) | How to set up, add a screen and test it |
 | [`tools/`](tools) | The check and the design helper scripts |
-
-## Credits
-
-The film pictures in `design/` are for reference and tests only. They are not in the app. They come from Wikimedia Commons:
-
-- Cosmos Laundromat, Sintel, Spring, Coffee Run, Caminandes 3 and Tears of Steel, by Blender Foundation / Blender Studio (CC BY / CC BY-SA)
-- "Italy and Switzerland by Drone" (CC BY 3.0)
-
-The app uses the [Archivo](app/src/main/assets/licenses/Archivo-OFL.txt) typeface and [Material Symbols](app/src/main/assets/licenses/Material-Symbols-LICENSE.txt) icons under their own licences. No licence has been chosen for Showtime's own code.

@@ -1,3 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the search folder. Each name starts with search_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <string name="search_say_it">Say it</string>
+    <string name="search_placeholder">A title, or a line someone says</string>
+    <string name="search_hint">Search titles and spoken lines</string>
+    <string name="search_clear">Clear search</string>
+
+    <string name="search_looked_for">You looked for</string>
+    <string name="search_clear_list">Clear list</string>
+    <string name="search_newest_usb">Newest on your USB drive</string>
+    <string name="search_newest_sd">Newest on your SD card</string>
+    <string name="search_newest_tablet">Newest on this tablet</string>
+
+    <plurals name="search_lines">
+        <item quantity="one">%1$d line in your films</item>
+        <item quantity="other">%1$d lines in your films</item>
+    </plurals>
+    <string name="search_many_lines">Many lines in your films</string>
+
+    <string name="search_nothing">Nothing called “%1$s”</string>
+    <string name="search_closest">The closest film you have is this one.</string>
+    <string name="search_try_another">Try another word, or a line someone says.</string>
+    <string name="search_browse">Browse the library</string>
+
+    <!-- Screen reader -->
+    <string name="search_play_from">Play %1$s from %2$s. %3$s</string>
+</resources>

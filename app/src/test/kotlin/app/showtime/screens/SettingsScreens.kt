@@ -45,10 +45,10 @@ import org.junit.Test
 
 /** Rows, tiles, sliders and the panel, in the places the pictures have them. The real pages are packages 3 and 4's. */
 class SettingsScreens : ScreenTest() {
-    @Test fun settings() = screenTest("Settings", mostDifferent = 3.0) { InTheCar() }
-    @Test fun settingsDay() = screenTest("SettingsDay", day = true, mostDifferent = 3.0) { InTheCar() }
-    @Test fun settingsRight() = screenTest("Settings-right", rightHand = true) { InTheCar() }
-    @Test fun settingsSmall() = screenTest("Settings-small", compact = true) { InTheCar() }.also {
+    @Test fun settings() = screenTest("SettingsParts", mostDifferent = 3.0, like = "Settings") { InTheCar() }
+    @Test fun settingsDay() = screenTest("SettingsPartsDay", day = true, mostDifferent = 3.0, like = "SettingsDay") { InTheCar() }
+    @Test fun settingsRight() = screenTest("SettingsParts-right", rightHand = true) { InTheCar() }
+    @Test fun settingsSmall() = screenTest("SettingsParts-small", compact = true) { InTheCar() }.also {
         assertFits("When the car starts", "Start playing", "Stay paused", "Day and night", "Auto", "Day", "Night")
     }
 

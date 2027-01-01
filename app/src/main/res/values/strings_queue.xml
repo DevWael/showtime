@@ -1,3 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the queue folder. Each name starts with queue_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <string name="queue_play_all">Play all</string>
+    <string name="queue_use_sd">Use SD card</string>
+    <string name="queue_plug_in_usb">Plug in the USB drive to play these</string>
+    <string name="queue_put_in_sd">Put in the SD card to play these</string>
+    <string name="queue_plug_in_any">Plug in their drive to play these</string>
+
+    <string name="queue_empty_title">Nothing\nin Up next</string>
+    <string name="queue_empty_text">Tap a film’s title, then Add to Up next.</string>
+    <string name="queue_find">Find a film</string>
+    <string name="queue_nothing_waiting">Nothing waiting</string>
+    <string name="queue_stops_at_end">This film stops when it ends.</string>
+
+    <string name="queue_undo">Undo</string>
+    <string name="queue_removed">%1$s removed</string>
+
+    <string name="queue_one_after_another">Play one after another</string>
+    <string name="queue_repeat">Repeat</string>
+    <string name="queue_repeat_off">Off</string>
+    <string name="queue_repeat_all">All films</string>
+    <string name="queue_repeat_one">This film</string>
+
+    <!-- Screen reader -->
+    <string name="queue_take_off">Take %1$s off the list</string>
+    <string name="queue_up">Move %1$s up</string>
+    <string name="queue_down">Move %1$s down</string>
+    <string name="queue_is_first">%1$s is first</string>
+    <string name="queue_is_last">%1$s is last</string>
+    <string name="queue_undo_film">Put %1$s back</string>
+</resources>

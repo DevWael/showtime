@@ -23,13 +23,19 @@ import app.showtime.core.model.Page
  * Up, "1 to 6 / of 21" on two lines, down. Give it the height of the list beside it. With one page only, leave it out.
  */
 @Composable
-fun PageColumn(page: Page, onTurn: (Page) -> Unit, modifier: Modifier = Modifier, buttonHeight: Dp = 177.dp) {
-    val all = stringResource(R.string.page_count, page.first, page.last, page.total)
+fun PageColumn(
+    page: Page,
+    onTurn: (Page) -> Unit,
+    modifier: Modifier = Modifier,
+    buttonHeight: Dp = 177.dp,
+    counted: Counted = Counted(page.first, page.last, page.total),
+) {
+    val all = stringResource(R.string.page_count, counted.first, counted.last, counted.total)
     Column(modifier.width(80.dp), Arrangement.SpaceBetween, Alignment.CenterHorizontally) {
         Turn(true, page.hasPrevious, 80.dp, buttonHeight) { onTurn(page.previous()) }
         Words(
-            stringResource(R.string.page_first_line, page.first, page.last) + "\n" +
-                stringResource(R.string.page_second_line, page.total),
+            stringResource(R.string.page_first_line, counted.first, counted.last) + "\n" +
+                stringResource(R.string.page_second_line, counted.total),
             ShowtimeType.count,
             Modifier.semantics {
                 contentDescription = all
@@ -41,13 +47,21 @@ fun PageColumn(page: Page, onTurn: (Page) -> Unit, modifier: Modifier = Modifier
     }
 }
 
+/** What "1 to 3 of 7" says, where not every place on a page is a film. */
+data class Counted(val first: Int, val last: Int, val total: Int)
+
 /** The same under a list in a panel: up, "2 to 6 of 7", down. */
 @Composable
-fun PageRow(page: Page, onTurn: (Page) -> Unit, modifier: Modifier = Modifier) =
+fun PageRow(
+    page: Page,
+    onTurn: (Page) -> Unit,
+    modifier: Modifier = Modifier,
+    counted: Counted = Counted(page.first, page.last, page.total),
+) =
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Turn(true, page.hasPrevious, 128.dp, 80.dp) { onTurn(page.previous()) }
         Words(
-            stringResource(R.string.page_count, page.first, page.last, page.total),
+            stringResource(R.string.page_count, counted.first, counted.last, counted.total),
             type(28, 35, 650, tabular = true),
             Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             maxLines = 1,
