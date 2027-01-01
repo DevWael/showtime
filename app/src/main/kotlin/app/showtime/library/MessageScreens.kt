@@ -310,7 +310,7 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
         scope.launch {
             val result = graph.library.delete(d.id)
             when {
-                result == DeleteResult.Deleted -> leave()
+                result == DeleteResult.Deleted || result == DeleteResult.NotThere -> leave()
                 // Still busy: the answer is to come. Asked a second time after a "yes": Android could not do it.
                 result is DeleteResult.NeedsConsent && !agreed -> consent.launch(IntentSenderRequest.Builder(result.request).build())
                 else -> {
@@ -323,6 +323,7 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
     }
     onConsent[0] = { yes ->
         if (yes) delete(agreed = true) else {
+            graph.library.keep(d.id)
             busy = false
             if (graph.here == d) graph.navigator.back()
         }

@@ -188,9 +188,10 @@ class PicturesTest {
     private val letGo = java.util.concurrent.CountDownLatch(1)
     @After fun letThemGo() = letGo.countDown()
 
+    private val hanging = AtomicInteger()
     private fun hanging(limitMs: Long, hangs: (String) -> Boolean) = FilmPictures(
         PictureFiles(File(folder.root, "p"), 1L shl 20), files,
-        { uri, hold -> if (hangs(uri)) letGo.await(); readers.open(uri, hold) },
+        { uri, hold -> if (hangs(uri)) { hanging.incrementAndGet(); letGo.await() }; readers.open(uri, hold) },
         scope, { "${it.id} $stamp" }, memoryBytes = 1 shl 22, idleMs = 200, limitMs = limitMs,
     )
 
@@ -199,12 +200,21 @@ class PicturesTest {
         val bad = List(4) { film.copy(id = 50L + it, uri = "hangs") }
         val p = hanging(300) { it == "hangs" }
         val waiting = bad.map { async { p.poster(it, 256) } }
-        val good = kotlinx.coroutines.withTimeoutOrNull(3_000) { p.poster(film, 256) }
+        // Both places are taken before the good one asks.
+        while (hanging.get() < 2) kotlinx.coroutines.delay(5)
+        val start = System.nanoTime()
+        fun took() = (System.nanoTime() - start) / 1_000_000
+        // By the clock: a wait for a hanging film does not listen to a time limit from outside.
+        kotlinx.coroutines.delay(1)
+        val good = p.poster(film, 256)
+        assertTrue("${took()} ms", took() < 3_000)
         assertNotNull("a good one behind four bad ones", good)
         waiting.awaitAll().forEach { assertNull(it) }
 
-        assertNull(kotlinx.coroutines.withTimeoutOrNull(3_000) { p.frame(bad[0], 5_000, 320) ?: 0 }.takeIf { it != 0 })
-        assertNotNull("dragging goes on", kotlinx.coroutines.withTimeoutOrNull(3_000) { p.frame(film, 5_000, 320) })
+        val drag = took()
+        assertNull(p.frame(bad[0], 5_000, 320))
+        assertNotNull("dragging goes on", p.frame(film, 5_000, 320))
+        assertTrue("${took() - drag} ms", took() - drag < 3_000)
         val from = System.nanoTime()
         assertNull(p.frame(bad[0], 6_000, 320))
         assertTrue("it is not waited for twice", System.nanoTime() - from < 250_000_000)

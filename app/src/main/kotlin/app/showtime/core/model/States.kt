@@ -24,6 +24,9 @@ sealed interface DeleteResult {
     /** Android asks the viewer first. Launch [request], then call delete again. */
     data class NeedsConsent(val request: IntentSender) : DeleteResult
     data object Failed : DeleteResult
+
+    /** It was not there any more, so nothing was erased. It is out of the library. */
+    data object NotThere : DeleteResult
 }
 
 data class PlayerState(

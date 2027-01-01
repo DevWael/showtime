@@ -97,16 +97,19 @@ class ScanTest {
         Thread.sleep(300)
         unit.scan()
         assertEquals("Android is still reading", 2, unit.paths(ID).size)
+        assertEquals(2, unit.shown(ID).size)
         unit.media.scanning = null
         unit.scan()
-        assertEquals(setOf("b.mp4"), unit.paths(ID))
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
 
-        // All gone at once: more likely an index that starts afresh.
+        // All gone at once: more likely an index that starts afresh, whatever Android says about it.
         unit.media.rows.clear()
         unit.scan()
-        assertEquals(setOf("b.mp4"), unit.paths(ID))
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
         unit.tell(Intent.ACTION_MEDIA_SCANNER_FINISHED, USB)
-        unit.await("gone for real") { unit.paths(ID).isEmpty() }
+        unit.scan()
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
+        assertEquals("and no row goes", 2, unit.paths(ID).size)
     }
 
     @Test
@@ -255,7 +258,7 @@ class ScanTest {
         unit.await("out") { unit.store.find(sintel.id)?.available == false }
         unit.documents.files -= "$USB:Spring.mp4"
         unit.plugIn(USB)
-        unit.await("one film less") { unit.paths(ID) == setOf("Films/Sintel_4K.webm") }
+        unit.await("one film less") { unit.shown(ID) == setOf("Films/Sintel_4K.webm") }
         unit.scan()
         assertEquals(ScanState.Done, library.scan.value)
 
@@ -287,6 +290,10 @@ class ScanTest {
         unit.documents.broken += "$USB:A"
         unit.scan()
         assertEquals(2, unit.paths(ID).size)
+        assertEquals("not shown for now", setOf("b.mp4"), unit.shown(ID))
+        unit.documents.broken.clear()
+        unit.scan()
+        assertEquals(2, unit.shown(ID).size)
     }
 
     @Test
@@ -300,7 +307,13 @@ class ScanTest {
         library.useFolder(ID, TestUnit.tree("$USB:A"))
         unit.documents.files -= "$USB:A/a.mp4"
         unit.documents.files += "$USB:A/notes.txt"
-        unit.await("the one that is gone") { unit.scan(); unit.paths(ID) == setOf("b.mp4") }
+        unit.scan()
+        // b is outside the folder that is open now. It was not missed, only put out of sight.
+        assertEquals(emptySet<String>(), unit.shown(ID))
+        assertEquals(setOf("A/a.mp4", "b.mp4"), unit.paths(ID))
+        library.useFolder(ID, TestUnit.tree("$USB:"))
+        unit.scan()
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
     }
 
     @Test
@@ -425,6 +438,7 @@ class ScanTest {
         unit.later += 60_000
         unit.scan()
         assertEquals(3, unit.paths(ID).size)
+        assertEquals("none is out of sight either", 3, unit.shown(ID).size)
         // And still nobody does.
         lookOften()
         assertEquals(setOf("A/a.mp4", "B/b.mp4", "c.mp4"), unit.paths(ID))
@@ -436,49 +450,6 @@ class ScanTest {
         lookOften()
         assertEquals(3, unit.paths(ID).size)
         assertEquals(9_000, unit.store.find(a.id)!!.positionMs)
-    }
-
-    @Test
-    fun aFilmIsGoneFromAFolderOnlyAtTheSecondLookSomeTimeLater() = runBlocking {
-        unit.close()
-        val unit = TestUnit(TestUnit.quick.copy(sureMs = 10_000))
-        try {
-            shadowPicker(unit)
-            unit.put(USB)
-            unit.documents.files += listOf("$USB:a.mp4", "$USB:b.mp4")
-            unit.library.start()
-            unit.await("the question") { unit.library.scan.value is ScanState.NeedsFolder }
-            unit.library.useFolder(ID, TestUnit.tree("$USB:"))
-            unit.await("both") { unit.paths(ID).size == 2 }
-            unit.scan()
-            unit.documents.files -= "$USB:a.mp4"
-            unit.scan()
-            unit.scan()
-            assertEquals("looked twice, but at once", 2, unit.paths(ID).size)
-            unit.later += 5_000
-            unit.scan()
-            assertEquals(2, unit.paths(ID).size)
-            // It was only a hiccup.
-            unit.documents.files += "$USB:a.mp4"
-            unit.scan()
-            unit.documents.files -= "$USB:a.mp4"
-            unit.later += 6_000
-            unit.scan()
-            assertEquals("counted from the last time it was there", 2, unit.paths(ID).size)
-            unit.later += 11_000
-            unit.scan()
-            assertEquals(setOf("b.mp4"), unit.paths(ID))
-        } finally {
-            unit.close()
-        }
-    }
-
-    @Test
-    fun aSecondLookComesByItself() = runBlocking {
-        withFolder("a.mp4", "b.mp4")
-        unit.documents.files -= "$USB:a.mp4"
-        unit.scan()
-        unit.await("gone without being asked again") { unit.paths(ID) == setOf("b.mp4") }
     }
 
     @Test
@@ -508,10 +479,10 @@ class ScanTest {
         unit.documents.files -= "$USB:A/a.mp4"
         unit.video(ID, "A/a.mp4")
         lookOften()
-        assertEquals(setOf("A/a.mp4", "A/b.mp4", "c.mp4"), unit.paths(ID) - "onlyIndex.mp4")
+        assertEquals(setOf("A/a.mp4", "A/b.mp4", "c.mp4"), unit.shown(ID) - "onlyIndex.mp4")
         unit.media.rows.removeIf { it.name == "a.mp4" }
         lookOften()
-        assertEquals(setOf("A/b.mp4", "c.mp4"), unit.paths(ID) - "onlyIndex.mp4")
+        assertEquals(setOf("A/b.mp4", "c.mp4"), unit.shown(ID) - "onlyIndex.mp4")
     }
 
     @Test
@@ -530,10 +501,10 @@ class ScanTest {
             unit.media.rows -= a
             unit.later += 25_000
             unit.scan()
-            assertEquals("Android may still be at it", 2, unit.paths(ID).size)
+            assertEquals("Android may still be at it", 2, unit.shown(ID).size)
             unit.later += 6_000
             unit.scan()
-            assertEquals(setOf("b.mp4"), unit.paths(ID))
+            assertEquals(setOf("b.mp4"), unit.shown(ID))
         } finally {
             unit.close()
         }
@@ -679,8 +650,9 @@ class ScanTest {
         unit.await("only the chosen one") { seen() == setOf("b.mp4") && count() == 1 }
         assertEquals("its row stays", setOf("a.mp4", "b.mp4"), unit.paths(BUILT_IN))
 
+        unit.scan()
         // The app starts afresh: not for one moment are they all there.
-        val next = RealLibrary(unit.app, unit.scope, unit.db, unit.store, unit.files, unit.readers, TestUnit.quick)
+        val next = RealLibrary(unit.app, unit.scope, unit.db, unit.store, unit.files, unit.readers, TestUnit.quick, hidden = HiddenFilms(unit.marks))
         assertEquals(setOf("b.mp4"), seen(next))
 
         unit.media.rows += a
@@ -738,10 +710,15 @@ class ScanTest {
         val (a, b) = listOf("a.mp4", "b.mp4").map { unit.find(it)!!.id }
         // Someone else erased it.
         unit.documents.files -= "$USB:a.mp4"
-        assertEquals(DeleteResult.Deleted, library.delete(a))
+        assertEquals("gone, and not by us", DeleteResult.NotThere, library.delete(a))
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
+        // The look after a delete has to be over.
+        unit.scan()
+        Thread.sleep(200)
         // The stick is out, and no broadcast has come yet.
         unit.vanish(USB)
         assertEquals(DeleteResult.Failed, library.delete(b))
-        assertEquals(setOf("b.mp4"), unit.paths(ID))
+        assertEquals(setOf("b.mp4"), unit.shown(ID))
+        assertEquals(2, unit.paths(ID).size)
     }
 }

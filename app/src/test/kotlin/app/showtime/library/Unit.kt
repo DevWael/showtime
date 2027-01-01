@@ -142,6 +142,11 @@ class FakeDocumentsProvider : ContentProvider() {
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
         val parent = DocumentsContract.getDocumentId(uri)
+        if (uri.lastPathSegment != "children") {
+            // The folder itself.
+            val there = parent.substringBefore(':') !in gone && (parent.endsWith(":") || "$parent/" in files)
+            return MatrixCursor(columns).apply { if (there) addRow(columns!!.map { parent }) }
+        }
         asked += parent
         onAsk(parent)
         if (parent in refused) throw SecurityException("No permission for $parent")
@@ -218,7 +223,7 @@ class FakeHeads : FileHeads {
 }
 
 /** A car unit with its own storage, sockets for drives, and the real library on top. */
-class TestUnit(patience: Patience = quick) {
+class TestUnit(private val patience: Patience = quick) {
     val app: Application = ApplicationProvider.getApplicationContext()
     val media: FakeMediaProvider = Robolectric.buildContentProvider(FakeMediaProvider::class.java).create("media").get()
     val documents: FakeDocumentsProvider =
@@ -228,21 +233,37 @@ class TestUnit(patience: Patience = quick) {
     val files = OpenFiles()
     val db = Room.inMemoryDatabaseBuilder(app, ShowtimeDatabase::class.java).build()
     val store = RoomVideoStore(db.videos())
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val storage = shadowOf(app.getSystemService(StorageManager::class.java))
     private val drives = LinkedHashMap<String, StorageVolume>()
 
     /** Added to the clock the library goes by, so a test need not sit out its waiting times. */
     @Volatile var later = 0L
 
+    /** The clock on the wall, for the marks of films that are missing. */
+    @Volatile var today = 1_800_000_000_000L
+    val marks = File(app.filesDir, "library/hidden.json")
+
     init {
         put("primary", primary = true)
         allow()
     }
 
-    val library = RealLibrary(
+    private fun newLibrary() = RealLibrary(
         app, scope, db, store, files, readers, patience, heads, now = { System.nanoTime() / 1_000_000 + later },
+        hidden = HiddenFilms(marks) { today },
     )
+
+    var library = newLibrary()
+
+    /** The system ends the app, and later someone opens it again. */
+    fun restart() = runBlocking {
+        scope.coroutineContext.job.cancelAndJoin()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        library = newLibrary()
+        library.start()
+        await("the first scan after a start") { library.scan.value == ScanState.Done }
+    }
 
     fun allow() = shadowOf(app).grantPermissions(*videoPermissions().take(1).toTypedArray())
     fun deny() = shadowOf(app).denyPermissions(*videoPermissions())
@@ -287,6 +308,10 @@ class TestUnit(patience: Patience = quick) {
     ).also { media.rows += it }
 
     suspend fun paths(volume: String) = db.videos().observe(volume).first().map { it.path }.toSet()
+
+    /** What the pages show. */
+    suspend fun shown(volume: String? = null) =
+        library.videos(volume).first().map { if (it.folder == null) it.fileName else "${it.folder}/${it.fileName}" }.toSet()
     suspend fun find(path: String) = db.videos().observe(null).first().find { it.path == path }
 
     fun await(what: String, seconds: Int = 8, condition: suspend () -> Boolean) {
@@ -309,7 +334,7 @@ class TestUnit(patience: Patience = quick) {
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, sureMs = 150)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)

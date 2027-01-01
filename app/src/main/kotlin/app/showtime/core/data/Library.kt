@@ -27,6 +27,9 @@ interface LibraryRepository {
 
     // The rest has answers for a fake that does not care.
 
+    /** The viewer said no to what [delete] had Android ask. */
+    fun keep(id: Long) = Unit
+
     val access: StateFlow<VideoAccess> get() = FullAccess
 
     /** Looks again at what Android allows. Call it after asking the viewer. */

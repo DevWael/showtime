@@ -226,6 +226,11 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
         return deleteResult
     }
 
+    val kept = mutableListOf<Long>()
+    override fun keep(id: Long) {
+        kept += id
+    }
+
     override val access = MutableStateFlow(VideoAccess.ALL)
 
     /** What Android will say at the next look. Null: as before. */

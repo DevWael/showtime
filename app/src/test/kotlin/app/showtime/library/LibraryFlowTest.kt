@@ -383,8 +383,17 @@ class LibraryFlowTest {
         answer = { ActivityResult(Activity.RESULT_CANCELED, null) }
         tap("Delete video")
         assertEquals(1, asked.size)
+        assertEquals("the yes is not kept for another time", listOf(2L), graph.library.kept)
         assertEquals(Destination.Film(2), here)
         assertTrue(stillThere)
+    }
+
+    @Test
+    fun aFilmThatWasGoneAlreadyClosesItsPagesToo() {
+        toDelete()
+        graph.library.deleteResult = DeleteResult.NotThere
+        tap("Delete video")
+        assertEquals(listOf(Destination.Home, Destination.Library(Samples.USB)), way)
     }
 
     @Test

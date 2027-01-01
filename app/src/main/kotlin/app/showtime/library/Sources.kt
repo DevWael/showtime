@@ -179,7 +179,19 @@ class FolderWalk(private val resolver: ContentResolver) {
             }
             if (videos.isNotEmpty()) onVideos(videos)
         }
+        // Pulled out on the way, every folder after that was empty. Then the first one is now as well.
+        if (complete && nothing == false && !hasAnything(folder)) complete = false
         return Walk(files, complete, nothing == true)
+    }
+
+    fun hasAnything(folder: PickedFolder) = !children(folder.tree, DocumentsContract.getTreeDocumentId(folder.tree)).isNullOrEmpty()
+
+    /** The folder itself, whatever is in it. */
+    fun isThere(folder: PickedFolder): Boolean = try {
+        val self = DocumentsContract.buildDocumentUriUsingTree(folder.tree, DocumentsContract.getTreeDocumentId(folder.tree))
+        resolver.query(self, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } == true
+    } catch (_: RuntimeException) {
+        false
     }
 
     private class Child(val id: String, val name: String, val mime: String?, val size: Long, val modified: Long) {
