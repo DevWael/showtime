@@ -1,8 +1,8 @@
 package app.showtime.core.device
 
 import android.content.ContentResolver
-import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
@@ -57,7 +57,8 @@ class DriveFiles(private val clockNs: () -> Long = System::nanoTime) {
 
     /**
      * Opens with [make] and remembers the file. Close what you get, not the file itself. [make] hands whatever it opens
-     * on the way to `hold` at once, so that it can be shut while the rest still takes its time.
+     * on the way to `hold` at once, so that it can be shut while the rest still takes its time. What was held is closed
+     * here and nowhere else: of two threads that close one file, the second can hit another file with the same number.
      *
      * With [volumeId] null the file is shut when any drive goes: an error is better than being killed.
      */
@@ -184,9 +185,9 @@ internal fun Closeable.closeQuietly() {
     }
 }
 
-/** Opens the file behind an address. */
-fun DriveFiles.openUri(resolver: ContentResolver, uri: Uri, volumeId: String? = volumeOf(uri)): DriveFiles.Held<AssetFileDescriptor> =
-    open(volumeId) { resolver.openAssetFileDescriptor(uri, "r") ?: throw FileNotFoundException("Nothing at $uri") }
+/** Opens the file behind an address. Read it through its `fileDescriptor`, never with a stream that closes the file too. */
+fun DriveFiles.openUri(resolver: ContentResolver, uri: Uri, volumeId: String? = volumeOf(uri)): DriveFiles.Held<ParcelFileDescriptor> =
+    open(volumeId) { resolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException("Nothing at $uri") }
 
 /** What is in a folder, or nothing when it cannot be read. Listing it holds the drive too. */
 fun DriveFiles.filesIn(folder: File): List<File> = try {

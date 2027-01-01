@@ -10,6 +10,7 @@ import app.showtime.core.device.filesIn
 import app.showtime.core.device.openUri
 import app.showtime.player.film.OpenFiles
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,7 @@ class SubtitleFiles(
         quietly(null) {
             val data = files.counting {
                 files.onDrives.openUri(context.contentResolver, Uri.parse(file.uri)).whole { open ->
-                    open.createInputStream().use { it.readNBytesUpTo(SubtitleText.MAX_BYTES + 1) { isActive } }
+                    FileInputStream(open.fileDescriptor).use { it.readNBytesUpTo(SubtitleText.MAX_BYTES + 1) { isActive } }
                 }
             }
             if (data.size > SubtitleText.MAX_BYTES) null else SubtitleText.parse(file.name, data)

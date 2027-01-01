@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import androidx.core.net.toUri
-import app.showtime.core.device.closeQuietly
 import java.io.Closeable
 import java.io.FileInputStream
 import java.io.IOException
@@ -24,7 +23,10 @@ interface FilmReader : Closeable {
 
 /** Opens a film, or throws when it cannot be read. */
 fun interface FilmReaders {
-    /** @param hold gets the file before anything is read from it, so that it can be shut while that hangs. */
+    /**
+     * @param hold gets the file before anything is read from it, so that it can be shut while that hangs. Who holds it
+     * also closes it.
+     */
     fun open(uri: String, hold: (Closeable) -> Unit): FilmReader
 }
 
@@ -39,13 +41,12 @@ class SystemFilmReaders(private val resolver: ContentResolver) : FilmReaders {
         return try {
             SystemFilmReader(file)
         } catch (e: RuntimeException) {
-            file.closeQuietly()
             throw IOException("Cannot be read", e)
         }
     }
 }
 
-private class SystemFilmReader(private val file: ParcelFileDescriptor) : FilmReader {
+private class SystemFilmReader(file: ParcelFileDescriptor) : FilmReader {
     private val film = MediaMetadataRetriever()
 
     init {
@@ -75,13 +76,7 @@ private class SystemFilmReader(private val file: ParcelFileDescriptor) : FilmRea
         }
     }
 
-    override fun close() {
-        try {
-            film.release()
-        } finally {
-            file.close()
-        }
-    }
+    override fun close() = film.release()
 }
 
 /** Reads how a file starts, for the ones whose name does not say what they are. */

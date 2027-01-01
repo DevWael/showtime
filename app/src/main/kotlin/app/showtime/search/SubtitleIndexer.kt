@@ -58,7 +58,7 @@ internal class DeviceSubtitles(private val context: Context, private val onDrive
 
     override fun readFile(file: SubtitleFile, goOn: () -> Unit): ByteArray =
         onDrives.openUri(context.contentResolver, file.uri).whole { open ->
-            val input = open.createInputStream()
+            val input = FileInputStream(open.fileDescriptor)
             val out = java.io.ByteArrayOutputStream()
             val piece = ByteArray(16 * 1024)
             while (out.size() < BIGGEST_FILE) {

@@ -56,6 +56,8 @@ On the cloud machines `gh pr` does not work; use `gh api`.
 
 Screens reach other parts, and their own, through `graph` (`graph.library`, `graph.thumbnails`, `graph.player`), not through their module. Then a screen test gets the fakes.
 
+Open files on drives through `graph.driveFiles` (`openUri`, `filesIn`, `open`), and never by yourself: Android kills the app when one is still open while its drive is taken out. The register shuts them all at the first sign.
+
 New database table or column: raise the version, add a migration, commit the new file in `app/schemas`. New setting: one field with a default in `AppSettings`.
 
 ## Shared parts (`core/ui`)
