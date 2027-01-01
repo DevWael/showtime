@@ -76,6 +76,24 @@ class WordingTest {
     }
 
     @Test
+    fun spaceOnSmallDrives() {
+        val gb = 1_000_000_000L
+        val mb = 1_000_000L
+        assertEquals("3 videos, 1.2 of 8.0 GB used", words.space(3, 1_234 * mb, 8 * gb))
+        assertEquals("3 videos, 0.1 of 2.0 GB used", words.space(3, 400_000, 2 * gb))
+        assertEquals("3 videos, 9.9 of 9.9 GB used", words.space(3, 9_900 * mb, 9_900 * mb))
+        assertEquals("3 videos, 3 of 10 GB used", words.space(3, 2_600 * mb, 10 * gb))
+        assertEquals("3 videos, 90 of 512 MB used", words.space(3, 90 * mb, 512 * mb))
+        assertEquals("1 video, 1 of 64 MB used", words.space(1, 5, 64 * mb))
+        assertEquals("0 videos, 0.9 of 1.0 GB used", words.space(0, 900 * mb, 999_900_000))
+        assertEquals("the unit does not say", "3 videos", words.space(3, 0, 0))
+    }
+
+    @Test
+    @Config(qualifiers = "de")
+    fun spaceHasThePointOfTheLanguage() = assertEquals("3 videos, 1,2 of 8,0 GB used", words.space(3, 1_234_000_000, 8_000_000_000))
+
+    @Test
     fun pages() {
         val first = Page(0, 6, 21)
         assertEquals(listOf(1, 6, 4), listOf(first.first, first.last, first.count))

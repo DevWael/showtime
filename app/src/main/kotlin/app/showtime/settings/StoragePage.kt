@@ -119,9 +119,10 @@ private fun Drive(graph: AppGraph, volume: Volume, state: EjectState?, ejecting:
                 else -> {
                     val space = words.space(volume.videoCount, volume.usedBytes, volume.totalBytes)
                     Words(space, type(if (compact) 24 else 28, 36, tabular = true), color = c.dim, maxLines = 1)
-                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
-                    val used = if (volume.totalBytes > 0) volume.usedBytes.toFloat() / volume.totalBytes else 0f
-                    AmountBar(used, space, Modifier.widthIn(max = 428.dp).fillMaxWidth())
+                    if (volume.totalBytes > 0) {
+                        Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+                        AmountBar(volume.usedBytes.toFloat() / volume.totalBytes, space, Modifier.widthIn(max = 428.dp).fillMaxWidth())
+                    }
                 }
             }
         }
