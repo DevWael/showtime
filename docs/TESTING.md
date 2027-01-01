@@ -191,7 +191,7 @@ The drive has only copies on it, so you can do this safely.
 |---|---|---|
 | 59 ★ | If you ejected the drive, take it out and plug it in again. Go to **Home**, and wait until the large film has colour. Tap **Resume**. While it plays, pull the drive out. | The sign **The USB drive came out**. It names the film and the time where it will carry on. The app does not close. |
 | 60 ★ | Plug the drive in again. Touch nothing for a minute. | The film carries on by itself, from the same place. If the unit opens a window of its own for the drive, go back to Showtime. Then the film may wait, paused. Tell us. |
-| 61 | Go to the **Library**, and tap **USB drive** at the top if it is not lit. Pull the drive out, and look. Then plug it in again. | The pictures turn grey, and it says **Plug in the USB drive**. With the drive back in, they get their colours back. If it jumps to **This tablet** instead, that is a fault we know. Tap the grey **USB drive** at the top to see the rest. |
+| 61 | Go to the **Library**, and tap **USB drive** at the top if it is not lit. Pull the drive out, and look. Then plug it in again. | The pictures turn grey, and it says **Plug in the USB drive**. With the drive back in, they get their colours back. |
 
 ### Leaving the app and turning the car off
 
@@ -286,7 +286,6 @@ You find the make, model and Android version in the unit's own settings, under "
 
 - Drives: in and out at Home, in the Library, during the search for videos and while a film plays. Drives that hang, and that Android does not close the app. Telling USB from SD. Drive sizes on Android 10.
 - Units that do not list USB drives: the question for a folder comes once for each drive, and not again after a restart.
-- Library: with a USB drive whose tab was never tapped, pulling it out jumps to This tablet instead of showing Plug in the USB drive.
 - Which file endings Android lists on each version, and hides on others.
 - Real decoders, the errors they give, and the limits they report. Smooth playback, and pictures while dragging on a slow drive. Broken and half-copied films.
 - Sound focus: navigation prompts should turn the film down, and a phone call should stop it. Whether it plays on after the call. How Clearer voices and Soften loud scenes sound.

@@ -73,9 +73,13 @@ internal fun LibraryScreen(graph: AppGraph, module: LibraryModule, d: Destinatio
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var picked by rememberSaveable { mutableStateOf(d.volumeId) }
-    val chosen = picked ?: settings.libraryVolumeId
+    // Opened without a tap on its tab, the page stays with its drive all the same, also when that goes out.
+    var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    val chosen = picked ?: shown ?: settings.libraryVolumeId
     val tabs = tabs(volumes, chosen)
     val volume = openingVolume(tabs, chosen) ?: return
+    // Not with an empty one: when films turn up on another drive, those are what to show.
+    LaunchedEffect(volume.id, volume.videoCount > 0) { if (volume.videoCount > 0) shown = volume.id }
     LaunchedEffect(picked) {
         val id = picked
         if (id != null && id != settings.libraryVolumeId) graph.settings.update { it.copy(libraryVolumeId = id) }

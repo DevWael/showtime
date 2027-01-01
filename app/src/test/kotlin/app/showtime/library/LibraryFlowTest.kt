@@ -200,6 +200,35 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun theLibraryStaysWithTheDriveItShows() {
+        start(at = Destination.Library())
+        compose.onNodeWithContentDescription("USB drive, 42 videos").assertIsSelected()
+        graph.videos.films.value = Samples.films.map { it.copy(available = false) }
+        graph.library.volumes.value = outVolumes
+        settle()
+        compose.onNodeWithText("Plug in the USB drive").assertExists()
+        compose.onNodeWithContentDescription("USB drive, not plugged in").assertIsSelected()
+        graph.library.volumes.value = Samples.volumes
+        settle()
+        compose.onNodeWithContentDescription("USB drive, 42 videos").assertIsSelected()
+        // Nobody chose it, so next time the library opens as it always did.
+        assertNull(graph.settings.settings.value.libraryVolumeId)
+        graph.library.volumes.value = outVolumes
+        goBack()
+        on(Destination.Library())
+        compose.onNodeWithContentDescription("SD card, 118 videos").assertIsSelected()
+    }
+
+    @Test
+    fun anEmptyDriveMakesWayForFilms() {
+        start(at = Destination.Library(), volumes = Samples.volumes.map { it.copy(videoCount = 0) })
+        compose.onNodeWithContentDescription("USB drive, 0 videos").assertIsSelected()
+        graph.library.volumes.value = listOf(Samples.usb.copy(videoCount = 0), Samples.sd, Samples.tablet)
+        settle()
+        compose.onNodeWithContentDescription("SD card, 118 videos").assertIsSelected()
+    }
+
+    @Test
     fun theSortPanelClosesInEveryWay() {
         start(at = Destination.Library())
         val close = listOf<() -> Unit>(
