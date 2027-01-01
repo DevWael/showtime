@@ -1,5 +1,7 @@
 # Build brief
 
+Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
+
 ## Fixed
 - Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, DataStore. Single activity. `minSdk 29`, target the newest stable SDK.
 - Landscape only. Sizes in `design/` are dp at 1280×720. Everything scales to 1024×600 (`HomeSmall`, `PlayerSmall`). Touch targets at least 76dp, text at least 24sp.
