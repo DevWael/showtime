@@ -70,6 +70,7 @@
     <string name="library_length">Length</string>
     <string name="library_length_unknown">Not known</string>
     <string name="library_subtitles">Subtitles</string>
+    <string name="library_subtitles_unknown">Language not known</string>
     <string name="library_stored_on">Stored on</string>
     <string name="library_file">File</string>
     <string name="library_add">Add to Up next</string>

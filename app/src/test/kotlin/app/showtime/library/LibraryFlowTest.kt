@@ -398,6 +398,20 @@ class LibraryFlowTest {
         compose.onNodeWithText("English, Italian").assertExists()
     }
 
+    @Test
+    fun subtitlesWithoutALanguageAreStillSubtitles() {
+        start(at = Destination.Film(6))
+        fun says(words: String, vararg languages: String) {
+            graph.videos.films.value = Samples.films.map { it.copy(subtitleLanguages = languages.toList()) }
+            settle()
+            compose.onNodeWithText("Subtitles").assertExists()
+            compose.onNodeWithText(words).assertExists()
+        }
+        for (none in listOf("und", "mis", "zxx", "", " ", "UND")) says("Language not known", none)
+        says("Language not known", "und", "zxx")
+        says("English, Italian", "und", "en", "it", "zxx")
+    }
+
     // ---- Delete
 
     private fun toDelete() {
