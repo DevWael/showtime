@@ -47,6 +47,7 @@ import app.showtime.core.ui.PickedTick
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.leaving
 import app.showtime.core.ui.type
 import kotlinx.coroutines.launch
 
@@ -59,7 +60,7 @@ internal fun SortPanel(graph: AppGraph, module: LibraryModule) {
     val open = module.sortOpen
     BackHandler(open) { module.closeSort() }
     AnimatedVisibility(open, enter = fadeIn(Motion.page.spec()), exit = fadeOut(Motion.page.spec())) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().leaving(!open)) {
             Box(
                 Modifier.fillMaxSize().background(Color(0xFF080607).copy(alpha = .9f))
                     .pointerInput(module) { detectTapGestures { module.closeSort() } },

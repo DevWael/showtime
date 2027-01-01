@@ -64,10 +64,13 @@ object Motion {
         val film = Move(380, after = 50)
         val controls = Move(220, after = 160, curve = Arrive)
         val subtitle = Move(120, after = 260, curve = Even)
-        val backdrop = Move(160, curve = Even)
+
+        /** The black behind the film. Its delays, here and below, are in Motion.source.html. */
+        val backdrop = Move(160, after = 40, curve = Even)
     }
 
     object FilmToHome {
+        val backdrop = Move(160, after = 120, curve = Even)
         val controls = Move(150, curve = Leave)
         val subtitle = Move(80, curve = Even)
         val film = Move(380)

@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -86,9 +88,12 @@ fun PageHeader(
     end()
 }
 
-/** The dark sign around the big picture at Home. Its picture is 12 in from the edge, with corners of 6. */
+/** The dark sign around the big picture at Home. Its picture is 12 in from the edge, with corners of 6. [seen] is how much of the sign is there. */
 @Composable
-fun SignFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Box(
-    modifier.background(LocalColors.current.frame, RoundedCornerShape(16.dp)).padding(12.dp),
-    propagateMinConstraints = true,
-) { content() }
+fun SignFrame(modifier: Modifier = Modifier, seen: () -> Float = { 1f }, content: @Composable () -> Unit) {
+    val dark = LocalColors.current.frame
+    Box(
+        modifier.drawBehind { drawRoundRect(dark, cornerRadius = CornerRadius(16.dp.toPx()), alpha = seen()) }.padding(12.dp),
+        propagateMinConstraints = true,
+    ) { content() }
+}

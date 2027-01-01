@@ -2,7 +2,6 @@ package app.showtime.settings
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +33,7 @@ import app.showtime.core.model.Video
 import app.showtime.core.nav.AppGraph
 import app.showtime.core.nav.Destination
 import app.showtime.core.nav.SettingsPage
+import app.showtime.core.ui.Fading
 import app.showtime.core.ui.Icon
 import app.showtime.core.ui.Motion
 import app.showtime.core.ui.Showtime
@@ -86,7 +86,7 @@ internal fun SettingsFrame(graph: AppGraph, page: SettingsPage) {
                 }
             }
         }
-        Crossfade(page, Modifier.weight(1f).fillMaxHeight(), Motion.page.spec(), label = "settings page") { shown ->
+        Fading(page, Modifier.weight(1f).fillMaxHeight()) { shown ->
             when (shown) {
                 SettingsPage.CAR -> CarPage(settings, ::set)
                 SettingsPage.PICTURE -> PicturePage(graph, settings, ::set)

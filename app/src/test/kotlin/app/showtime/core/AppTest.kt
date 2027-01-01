@@ -56,6 +56,7 @@ import app.showtime.core.ui.keepShortFades
 import app.showtime.core.ui.rememberPoster
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeSettings
+import app.showtime.testing.FreshCompose
 import app.showtime.testing.Samples
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +76,8 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ShowtimeApp::class, sdk = [29, 33, 36], qualifiers = "w1280dp-h720dp-land-mdpi")
 class StartTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val fresh = FreshCompose()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun startsGoesAboutAndComesBack() {
