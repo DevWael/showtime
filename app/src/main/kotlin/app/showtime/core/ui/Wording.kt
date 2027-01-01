@@ -92,15 +92,33 @@ class Wording(private val res: Resources) {
     fun filmsAndTime(count: Int, ms: Long): String =
         "${res.getQuantityString(R.plurals.films, count, count)}, ${about(ms)}"
 
-    /** "42 videos, 38 of 64 GB used". Drives are sold in billions of bytes, so that is what counts here. */
-    fun space(videos: Int, usedBytes: Long, totalBytes: Long): String = res.getString(
-        R.string.videos_and_space,
-        res.getQuantityString(R.plurals.videos, videos, videos),
-        gigabytes(usedBytes),
-        gigabytes(totalBytes),
-    )
+    /**
+     * "42 videos, 38 of 64 GB used". Drives are sold in billions of bytes, so that is what counts here. Small ones are
+     * "1.2 of 4.0 GB" and "90 of 512 MB", and there the least that is used is 0.1 and 1. Only "42 videos" when the unit
+     * does not say how large the drive is.
+     */
+    fun space(videos: Int, usedBytes: Long, totalBytes: Long): String {
+        val count = res.getQuantityString(R.plurals.videos, videos, videos)
+        if (totalBytes <= 0) return count
+        val megabytes = totalBytes < GB - MB / 2
+        val least = if (megabytes) MB else GB / 10
+        val used = if (usedBytes in 1..<least && totalBytes < 10 * GB) least else usedBytes
+        fun number(bytes: Long): String {
+            val locale = res.configuration.locales[0]
+            return when {
+                megabytes -> String.format(locale, "%d", (bytes + MB / 2) / MB)
+                totalBytes < 10 * GB -> String.format(locale, "%.1f", bytes.toDouble() / GB)
+                else -> String.format(locale, "%d", (bytes + GB / 2) / GB)
+            }
+        }
+        val words = if (megabytes) R.string.videos_and_space_mb else R.string.videos_and_space
+        return res.getString(words, count, number(used), number(totalBytes))
+    }
 
-    private fun gigabytes(bytes: Long) = (bytes + 500_000_000) / 1_000_000_000
+    private companion object {
+        const val MB = 1_000_000L
+        const val GB = 1_000_000_000L
+    }
 }
 
 @Composable

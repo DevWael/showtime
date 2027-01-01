@@ -2,6 +2,7 @@ package app.showtime.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -19,9 +20,17 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.graphics.toPixelMap
+import kotlin.math.abs
+import androidx.compose.ui.platform.testTag
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.unit.dp
 import app.showtime.R
 import app.showtime.core.model.Page
+import app.showtime.core.model.VolumeKind
 import app.showtime.core.ui.ActionButton
 import app.showtime.core.ui.AmountBar
 import app.showtime.core.ui.BrandFooter
@@ -183,6 +192,35 @@ class GalleryScreens : ScreenTest() {
             }
             FilmPicture(sample("t-spring"), Modifier.size(112.dp, 76.dp), radius = 16.dp) {
                 PlayMark(Modifier.align(Alignment.BottomStart).padding(6.dp), size = 40.dp)
+            }
+        }
+    }
+
+    @Test fun aCardThatIsOutDoesNotLookLikeUsb() {
+        screenTest("Gallery-marks") { Marks() }
+        fun mark(tag: String) = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+        fun different(a: String, b: String): Int {
+            val (one, two) = mark(a) to mark(b)
+            return (0 until one.width * one.height).count { abs(one[it % one.width, it / one.width].red - two[it % one.width, it / one.width].red) > 0.2f }
+        }
+        assertEquals("USB is the usual one", 0, different("plain", "usb"))
+        assertTrue("the mark", different("usb", "sd") > 200)
+        assertTrue("on a card", different("usb card", "sd card") > 200)
+    }
+
+    @Composable
+    private fun Marks() = Sheet {
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            PlayMark()
+            PlayMark(Modifier.testTag("plain"), available = false)
+            PlayMark(Modifier.testTag("usb"), available = false, kind = VolumeKind.USB)
+            PlayMark(Modifier.testTag("sd"), available = false, kind = VolumeKind.SD)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            for (kind in listOf(VolumeKind.USB, VolumeKind.SD)) {
+                Box(Modifier.testTag(if (kind == VolumeKind.SD) "sd card" else "usb card")) {
+                    FilmCard("Spring", "Out", sample("t-spring"), {}, {}, "Spring", available = false, kind = kind)
+                }
             }
         }
     }

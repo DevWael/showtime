@@ -61,8 +61,8 @@ Every start boots Android in full, and `wait` lets it settle. What you installed
 
 | What | Time |
 |---|---|
-| Start, until Android is up | 2 to 3 minutes |
-| Until it has settled | about 6 minutes |
+| Start, until Android is up | 2 to 4 minutes |
+| Until it has settled | 6 to 8 minutes |
 | Install the app | 6 seconds |
 | Open the app, not running yet | 12 to 18 seconds |
 | Open it again after Back, after Home | 3.5 seconds, 1.2 seconds |
@@ -72,6 +72,7 @@ Every start boots Android in full, and `wait` lets it settle. What you installed
 - "Isn't responding" is switched off, also for Showtime. The emulator cannot tell you that the app is too slow.
 - Movement is not smooth, and there is no sound, camera, sensor or network. Judge those on a real device.
 - Do not build while it boots. It uses one core, and about 4.5 GB of memory.
+- Now and then the picture of a film stands still while the film runs on, in any app. The log says `dequeueBuffer failed, error = -110`. Home and back cures it. `uiautomator` sets it off more often, so leave it alone while a film plays.
 - No snapshots. They only load again with picture memory (`-GLDMA` and the like) switched off, and then every film is four grey pictures side by side, in any app.
 
 ## Add a screen

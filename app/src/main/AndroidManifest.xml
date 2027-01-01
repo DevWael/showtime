@@ -40,7 +40,8 @@
     </queries>
 
     <!-- requestLegacyExternalStorage: only Android 10 listens to it, and without it subtitle files next to a film
-         cannot be read there, and films not deleted. See search/SubtitleFiles and library/RealLibrary. -->
+         cannot be read there, films that Android's index drops not found, and films not deleted. See
+         search/SubtitleFiles, library/Sources and library/RealLibrary. -->
     <application
         android:name=".ShowtimeApp"
         android:allowBackup="false"
