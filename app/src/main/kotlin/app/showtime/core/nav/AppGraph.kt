@@ -14,6 +14,7 @@ import app.showtime.core.data.SettingsRepository
 import app.showtime.core.data.SpokenLineIndex
 import app.showtime.core.data.Thumbnails
 import app.showtime.core.data.VideoStore
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.device.Ejector
 import app.showtime.core.device.NoSeatAudio
 import app.showtime.core.device.PlayerSession
@@ -51,6 +52,9 @@ interface AppGraph {
 
     /** For the library (drives, folder grants) and search (subtitle lines). Others use the stores above. */
     val database: ShowtimeDatabase
+
+    /** The files the app has open on drives. Whoever opens one does it through this. */
+    val driveFiles: DriveFiles
 
     val volume: VolumeControl
     val seatAudio: SeatAudio
@@ -94,10 +98,11 @@ class RealAppGraph(override val context: Context) : AppGraph {
     override val settings: SettingsRepository by lazy {
         DataStoreSettingsRepository(File(context.filesDir, "settings.json"), files)
     }
-    override val videos: VideoStore by lazy { RoomVideoStore(database.videos()) }
-    override val queue: QueueRepository by lazy { RoomQueueRepository(database.queue(), scope) }
+    override val videos: VideoStore by lazy { RoomVideoStore(database.videos(), modules.library.hidden.all, driveFiles.going) }
+    override val queue: QueueRepository by lazy { RoomQueueRepository(database.queue(), scope, modules.library.hidden.all, driveFiles.going) }
     override val recentSearches: RecentSearches by lazy { RoomRecentSearches(database.recentSearches()) }
 
+    override val driveFiles = DriveFiles()
     override val volume: VolumeControl by lazy { SystemVolumeControl(context) }
     override val seatAudio: SeatAudio = NoSeatAudio
     override val ejector: Ejector by lazy { SettingsEjector(context) }

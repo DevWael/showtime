@@ -8,7 +8,12 @@ enum class MenuItem { HOME, LIBRARY, UP_NEXT, SEARCH, SETTINGS }
 enum class SettingsPage { CAR, PICTURE, SOUND, SOUND_LANGUAGE, SUBTITLES, STORAGE }
 
 /** Why a film will not play. */
-enum class CantPlayReason { DAMAGED, TOO_LARGE, UNKNOWN_KIND }
+enum class CantPlayReason {
+    DAMAGED, TOO_LARGE, UNKNOWN_KIND,
+
+    /** The file is no longer on its drive. */
+    GONE,
+}
 
 /** Everywhere the app can be. [menu] is the lit place in the main menu; null means a full screen without it. */
 @Serializable

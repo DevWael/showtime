@@ -56,9 +56,11 @@ import app.showtime.core.ui.keepShortFades
 import app.showtime.core.ui.rememberPoster
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeSettings
+import app.showtime.testing.FreshCompose
 import app.showtime.testing.Samples
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,12 +76,19 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ShowtimeApp::class, sdk = [29, 33, 36], qualifiers = "w1280dp-h720dp-land-mdpi")
 class StartTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 0) val fresh = FreshCompose()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
     fun startsGoesAboutAndComesBack() {
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        // A first start: nothing is allowed yet and there are no films, so the app opens with its welcome.
         val graph = (compose.activity.application as ShowtimeApp).graph
+        compose.waitUntil(20_000) { graph.navigator.stack.value.last().destination == Destination.Welcome }
+        runBlocking { graph.settings.update { it.copy(welcomed = true) } }
+        compose.runOnUiThread { graph.navigator.back() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        // The start picture takes every touch until it has faded.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Showtime")).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()
         assertEquals(Destination.Settings(), graph.navigator.stack.value.last().destination)

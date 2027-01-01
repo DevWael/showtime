@@ -1,8 +1,12 @@
 package app.showtime.testing
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
 import app.showtime.core.data.ShowtimeDatabase
@@ -16,8 +20,10 @@ import app.showtime.core.data.Thumbnails
 import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.nextPlayable
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.device.Ejector
 import app.showtime.core.device.LevelBefore
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.device.SeatAudio
 import app.showtime.core.device.VoiceEffects
@@ -25,6 +31,7 @@ import app.showtime.core.device.VoiceInput
 import app.showtime.core.device.VolumeControl
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DeleteResult
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.PlayerState
 import app.showtime.core.model.QueueEntry
 import app.showtime.core.model.ScanState
@@ -32,6 +39,7 @@ import app.showtime.core.model.Seats
 import app.showtime.core.model.SpokenLine
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
+import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.VoiceState
 import app.showtime.core.model.Volume
 import app.showtime.core.nav.AppGraph
@@ -39,13 +47,15 @@ import app.showtime.core.nav.FeatureModule
 import app.showtime.core.nav.Modules
 import app.showtime.core.nav.StackNavigator
 import app.showtime.core.ui.FilmBounds
+import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.TapGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 
 class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
@@ -54,16 +64,21 @@ class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
     override suspend fun update(f: (AppSettings) -> AppSettings) = settings.update(f)
 }
 
-class FakeVideoStore(start: List<Video> = Samples.films) : VideoStore {
+class FakeVideoStore(
+    start: List<Video> = Samples.films,
+    /** Drives on their way out, as the real one takes them from `DriveFiles`. */
+    private val going: kotlinx.coroutines.flow.StateFlow<Set<String>> = NothingGoing,
+) : VideoStore {
     val films = MutableStateFlow(start)
     val choices = mutableMapOf<Long, TrackChoice>()
     val upserts = mutableListOf<Pair<String, List<VideoRow>>>()
 
     override fun observe(volumeId: String?): Flow<List<Video>> =
-        films.map { list -> list.filter { volumeId == null || it.volumeId == volumeId } }
+        combine(films, going) { list, out -> list.filter { volumeId == null || it.volumeId == volumeId }.map { it.without(out) } }
 
-    override fun observeOne(id: Long) = films.map { list -> list.find { it.id == id } }
-    override suspend fun find(id: Long) = films.value.find { it.id == id }
+    override fun observeOne(id: Long) = combine(films, going) { list, out -> list.find { it.id == id }?.without(out) }
+    override suspend fun find(id: Long) = films.value.find { it.id == id }?.without(going.value)
+    private fun Video.without(out: Set<String>) = if (volumeId in out) copy(available = false) else this
     override suspend fun upsert(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean) {
         upserts += volumeId to rows
     }
@@ -123,6 +138,17 @@ class FakeQueue(start: List<QueueEntry> = Samples.queue, private val films: List
 
     override suspend fun replaceAll(videoIds: List<Long>) {
         entries.value = videoIds.mapNotNull { id -> film(id)?.let { QueueEntry(nextId++, it) } }
+    }
+
+    override suspend fun playAll(videoIds: List<Long>): Long? {
+        val all = videoIds.distinct().mapNotNull(::film).filter { it.available }
+        val first = all.firstOrNull() ?: return null
+        edit { list ->
+            val before = list.associateBy { it.video.id }
+            list.removeAll { entry -> all.any { it.id == entry.video.id } }
+            list.addAll(0, all.drop(1).map { before[it.id] ?: QueueEntry(nextId++, it) })
+        }
+        return first.id
     }
 
     override suspend fun clear() {
@@ -190,21 +216,67 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     override val scan = MutableStateFlow<ScanState>(ScanState.Done)
     var deleteResult: DeleteResult = DeleteResult.Deleted
     var rescans = 0
-    override fun videos(volumeId: String?) = store.observe(volumeId)
+
+    /** Films Android does not show while only some are chosen. */
+    val hidden = MutableStateFlow(emptySet<Long>())
+    override fun videos(volumeId: String?) =
+        combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
+            .onStart { listWaits?.await() }
+
+    /** Whoever asks for the list from now on gets it when this is done. */
+    var listWaits: kotlinx.coroutines.Deferred<Unit>? = null
+
+    /** Drives this unit does not list. */
+    val unseen = mutableSetOf<String>()
+    override fun canSee(volumeId: String) = volumeId !in unseen
     override suspend fun rescan() {
         rescans++
     }
 
+    /** A delete takes until this is done. */
+    var deleteWaits: kotlinx.coroutines.Deferred<Unit>? = null
     override suspend fun delete(id: Long): DeleteResult {
+        deleteWaits?.await()
         if (deleteResult == DeleteResult.Deleted) store.remove(id)
         return deleteResult
+    }
+
+    val kept = mutableListOf<Long>()
+    override fun keep(id: Long) {
+        kept += id
+    }
+
+    override val access = MutableStateFlow(VideoAccess.ALL)
+
+    /** What Android will say at the next look. Null: as before. */
+    var accessNext: VideoAccess? = null
+    override fun checkAccess() {
+        accessNext?.let { access.value = it }
+    }
+
+    var files: Int? = null
+    override fun filesSeen(volumeId: String) = files
+    var folderPicker: Intent? = null
+    override fun folderRequest(volumeId: String) = folderPicker
+    var folderAnswer = FolderAnswer.SAVED
+    val foldersUsed = mutableListOf<Uri?>()
+    override suspend fun useFolder(volumeId: String, folder: Uri?): FolderAnswer {
+        foldersUsed += folder
+        return if (folder == null) FolderAnswer.CANCELLED else folderAnswer
     }
 }
 
 /** The pictures in design/img. */
-class FakeThumbnails : Thumbnails {
-    override suspend fun poster(v: Video, widthPx: Int): Bitmap? = DesignFiles.img(Samples.picture(v.id))
-    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = poster(v, widthPx)
+open class FakeThumbnails : Thumbnails {
+    /** Other pictures than usual, by film, and by film and moment. */
+    val posters = mutableMapOf<Long, String>()
+    val frames = mutableMapOf<Pair<Long, Long>, String>()
+
+    override suspend fun poster(v: Video, widthPx: Int): Bitmap? =
+        DesignFiles.img(posters[v.id] ?: Samples.picture(v.id))
+
+    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? =
+        frames[v.id to atMs]?.let(DesignFiles::img) ?: poster(v, widthPx)
 }
 
 class FakePlayerSession : PlayerSession {
@@ -221,12 +293,14 @@ class FakeVoiceEffects(
 ) : VoiceEffects
 
 class FakeSpokenLines(var lines: List<SpokenLine> = emptyList()) : SpokenLineIndex {
+    override val changes = MutableStateFlow(0)
     override suspend fun index(v: Video) = Unit
     override suspend fun find(q: String) = lines.filter { it.text.contains(q, ignoreCase = true) }
 }
 
-class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
+open class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
     override val state = MutableStateFlow<VoiceState>(VoiceState.Idle)
+    override val loudness = MutableStateFlow(1f)
     override fun start() {
         state.value = VoiceState.Listening()
     }
@@ -239,7 +313,10 @@ class FakeVoiceInput(override val available: Boolean = true) : VoiceInput {
 /** Everything in memory, filled with the films of the design. Change a part before the first screen asks for it. */
 class FakeAppGraph(override val context: Context) : AppGraph {
     override val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    override val tapGuard = TapGuard()
+
+    /** What [tapGuard] takes for the time. A test can set its own. */
+    var tapClock: () -> Long = SystemClock::uptimeMillis
+    override val tapGuard = TapGuard { tapClock() }
     override val filmBounds = FilmBounds()
     override val navigator = StackNavigator(tapGuard::viewChanged)
     override var settings = FakeSettings()
@@ -249,6 +326,7 @@ class FakeAppGraph(override val context: Context) : AppGraph {
     override val database: ShowtimeDatabase by lazy {
         Room.inMemoryDatabaseBuilder(context, ShowtimeDatabase::class.java).allowMainThreadQueries().build()
     }
+    override val driveFiles = DriveFiles()
     override var volume = FakeVolumeControl()
     override var seatAudio = FakeSeatAudio()
     override var ejector = FakeEjector()
@@ -261,5 +339,16 @@ class FakeAppGraph(override val context: Context) : AppGraph {
 
     /** Put a module in here to have it asked like the real ones. */
     var moreModules = emptyList<FeatureModule>()
-    override val modules by lazy { Modules(this, moreModules) }
+    override val modules by lazy { Modules(this, moreModules + FilmAtOnce()) }
+
+    /** No film plays in here, so its first picture is there as soon as anyone waits for it. Set to false to hold it back. */
+    var filmAtOnce = true
+
+    private inner class FilmAtOnce : FeatureModule {
+        @Composable
+        override fun Overlay() {
+            val flight = LocalFilmFlight.current
+            LaunchedEffect(flight.waits) { if (flight.waits && filmAtOnce) flight.filmShown() }
+        }
+    }
 }

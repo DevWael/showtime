@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -29,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -49,7 +51,8 @@ fun rememberPoster(video: Video, width: Dp): Painter? {
     val px = with(LocalDensity.current) { width.roundToPx() }
     // Keyed from outside: produceState alone would show the film before this one until the new picture is there.
     return key(video.id, video.uri, px) {
-        produceState<Painter?>(null) {
+        // Once its drive is back a film without a picture can have one made.
+        produceState<Painter?>(null, video.available) {
             value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
         }.value
     }
@@ -65,7 +68,8 @@ fun missingFilter(brightness: Float = 0.5f) = ColorFilter.colorMatrix(
 
 /**
  * A film picture that fills its box and is never mirrored. Without a picture it is a dark card, so the layout does
- * not jump when it comes. [progress] above 0 draws the bar along the bottom, over [content].
+ * not jump when it comes. [progress] above 0 draws the bar along the bottom, over [content]. With a [spot] it grows into
+ * the player from here.
  */
 @Composable
 fun FilmPicture(
@@ -75,22 +79,34 @@ fun FilmPicture(
     progress: Float = 0f,
     available: Boolean = true,
     missingBrightness: Float = 0.5f,
+    spot: FilmSpot? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
-    Box(modifier.clip(RoundedCornerShape(radius)).background(LocalColors.current.s2)) {
+    val empty = LocalColors.current.s2
+    if (spot != null) SideEffect { spot.picture = picture }
+    Box(
+        modifier
+            .then(if (spot == null) Modifier else Modifier.filmSpot(spot, radius))
+            .clip(RoundedCornerShape(radius))
+            .drawBehind { if (spot?.away != true) drawRect(empty) },
+    ) {
         if (picture != null) {
             Image(
                 picture,
                 contentDescription = null,
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().then(if (spot == null) Modifier else Modifier.graphicsLayer { alpha = if (spot.away) 0f else 1f }),
                 contentScale = ContentScale.Crop,
                 colorFilter = if (available) null else missingFilter(missingBrightness),
             )
         }
         content()
-        if (progress > 0f) PictureProgress(progress, Modifier.align(Alignment.BottomCenter), available)
+        if (progress > 0f) PictureProgress(progress, Modifier.align(Alignment.BottomCenter).fadesWith(spot), available)
     }
 }
+
+/** For words and marks on a picture: they make way before it grows into the film, and come back after it. */
+fun Modifier.fadesWith(spot: FilmSpot?): Modifier =
+    if (spot == null) this else graphicsLayer { alpha = spot.words }
 
 /** The bar on the lower edge of a picture, 16 high. Grey when the drive is out. Always from left to right. */
 @Composable
@@ -156,6 +172,7 @@ fun FilmCard(
     width: Dp = 256.dp,
     pictureHeight: Dp = 130.dp,
     titleStyle: TextStyle = ShowtimeType.cardTitle,
+    titleLines: Int = 1,
     detailStyle: TextStyle = ShowtimeType.detail,
     titleGap: Dp = 12.dp,
     progress: Float = 0f,
@@ -168,16 +185,17 @@ fun FilmCard(
         Column(Modifier.press(onOpen, radius = 20.dp)) {
             FilmPicture(
                 picture,
-                Modifier.size(width, pictureHeight).filmSpot(spot, 20.dp),
+                Modifier.size(width, pictureHeight),
+                spot = spot,
                 progress = progress,
                 available = available,
             ) {
-                if (watched) WatchedMark(Modifier.align(Alignment.TopEnd).offset((-12).dp, 12.dp))
+                if (watched) WatchedMark(Modifier.align(Alignment.TopEnd).offset((-12).dp, 12.dp).fadesWith(spot))
             }
             Spacer(Modifier.height(titleGap))
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(end = 30.dp)) {
-                    Words(title, titleStyle, maxLines = 1, fitDownTo = 26.sp)
+                    Words(title, titleStyle, maxLines = titleLines, fitDownTo = 26.sp.takeIf { titleLines == 1 })
                     Words(detail, detailStyle, color = LocalColors.current.dim, maxLines = 1)
                 }
                 Icon(
@@ -198,7 +216,7 @@ fun FilmCard(
                     brighten = false,
                 ),
         ) {
-            PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp), available = available)
+            PlayMark(Modifier.align(Alignment.BottomStart).offset(12.dp, (-24).dp).fadesWith(spot), available = available)
         }
     }
 }

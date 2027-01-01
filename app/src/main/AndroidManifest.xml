@@ -9,6 +9,12 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Android 10 only, and only asked for when someone deletes a film. Android's own question for one file is no use
+         there: after a yes the film leaves Android's list and the file stays. Needs requestLegacyExternalStorage. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
     <!-- Android 13 and up, and "selected videos only" from 14. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -27,8 +33,14 @@
         <intent>
             <action android:name="android.settings.INTERNAL_STORAGE_SETTINGS" />
         </intent>
+        <!-- To know whether the unit has a folder picker. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
     </queries>
 
+    <!-- requestLegacyExternalStorage: only Android 10 listens to it, and without it subtitle files next to a film
+         cannot be read there, and films not deleted. See search/SubtitleFiles and library/RealLibrary. -->
     <application
         android:name=".ShowtimeApp"
         android:allowBackup="false"
@@ -36,6 +48,7 @@
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Showtime.Start"
         tools:ignore="DataExtractionRules">
