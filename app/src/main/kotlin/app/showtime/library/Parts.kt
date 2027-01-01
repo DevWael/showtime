@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.fadeIn
@@ -73,7 +74,9 @@ import app.showtime.core.ui.Motion
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.Words
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.leaving
 import app.showtime.core.ui.rememberPoster
+import app.showtime.core.ui.softEdges
 import app.showtime.core.ui.title
 import app.showtime.core.ui.type
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -220,7 +223,7 @@ internal fun <T> PageTurn(turn: Turn<T>, modifier: Modifier = Modifier, content:
     val reduced = LocalReducedMotion.current
     val transition = androidx.compose.animation.core.updateTransition(turn, label = "page")
     transition.AnimatedContent(
-        modifier.softEdges(transition),
+        modifier.softEdges(transition) { a, b -> a.group == b.group },
         transitionSpec = {
             if (reduced || initialState.group != targetState.group) {
                 val fade = if (reduced) Motion.Reduced.pageTurn else Motion.page
@@ -235,30 +238,8 @@ internal fun <T> PageTurn(turn: Turn<T>, modifier: Modifier = Modifier, content:
             }
         },
         contentKey = { it.group to it.index },
-    ) { content(it) }
+    ) { Box(Modifier.leaving(this.transition.targetState != EnterExitState.Visible)) { content(it) } }
 }
-
-/** Only while the page moves: at rest nothing is clipped, so a focus outline stays whole. */
-private fun Modifier.softEdges(transition: Transition<out Turn<*>>) = this
-    .graphicsLayer {
-        val moving = transition.isRunning
-        clip = moving
-        compositingStrategy = if (moving) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-    }
-    .drawWithContent {
-        drawContent()
-        if (transition.isRunning && transition.currentState.group == transition.targetState.group) {
-            val edge = 28.dp.toPx()
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Black, Color.Transparent), 0f, edge),
-                size = Size(size.width, edge), blendMode = BlendMode.DstOut,
-            )
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), size.height - edge, size.height),
-                Offset(0f, size.height - edge), Size(size.width, edge), blendMode = BlendMode.DstOut,
-            )
-        }
-    }
 
 // ---- A message on a page
 
