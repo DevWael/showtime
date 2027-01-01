@@ -12,7 +12,7 @@ You need no technical knowledge. Follow the steps, and tell us where something e
 Your unit needs **Android 10 or newer**. Look in the unit's own settings, under "About", "About device" or "System".
 
 1. **Remove an older Showtime first**, if there is one. Test versions built on different computers do not install over each other. Removing it also removes the places you had reached in your films, your Up next list and your settings. Your films stay.
-2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
+2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. If there are several files for one version, take the one with `arm64-v8a` in its name. If Android says it cannot be installed, take the one with `armeabi-v7a`. You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
 3. Open the file on the unit. Use its file manager, often called "Files", "File manager" or "My files".
 4. Android asks if you allow installing apps from this source. Allow it. The name of this setting differs per unit.
 5. Android or Play Protect may warn that it does not know this app. That is normal for a test version which is not from a shop. Only go on if you got the file from one of those two places.
@@ -294,6 +294,7 @@ You find the make, model and Android version in the unit's own settings, under "
 - Units that do not list USB drives: the question for a folder comes once for each drive, and not again after a restart. On Android 10 it only comes where the app cannot look into the drive itself. How long the search of a large, slow drive takes there.
 - From Android 11: Look for more films, in Settings, Storage: choosing a folder brings the kinds that Android hides, and the row goes.
 - Which file endings Android lists on each version, and hides on others.
+- With VLC: pulling the drive out while a `.wmv` plays, DTS and AC-3 sound, 10-bit films, and how large a film a slow unit still shows without stutter. A film taken over by VLC starts where it should, and keeps its picture after a pause.
 - Real decoders, the errors they give, and the limits they report. Smooth playback, and pictures while dragging on a slow drive. Broken and half-copied films.
 - Sound focus: navigation prompts should turn the film down, and a phone call should stop it. Whether it plays on after the call. How Clearer voices and Soften loud scenes sound.
 - Volume and brightness of the unit, its own volume buttons, and whether its day and night mode reaches apps. A unit that keeps its own bars on screen.

@@ -130,6 +130,9 @@ class VlcPlayer(
         var pictures = 0
         var drawn = false
 
+        /** Something was drawn since the last jump, and counts once VLC has filled up. */
+        var waits = false
+
         /** It was asked for a picture of its own accord. */
         var woken = false
 
@@ -475,7 +478,10 @@ class VlcPlayer(
     }
 
     private fun filling(o: Opening, percent: Float) {
-        if (percent <= 0) o.jumped = true
+        if (percent <= 0) {
+            o.jumped = true
+            o.waits = false
+        }
         if (percent < 100) o.full = false else if (o.jumped) filled(o)
     }
 
@@ -486,7 +492,9 @@ class VlcPlayer(
             o.woken = true
             o.next = clock.place()
         }
-        if (o.next != null) ask(o) else o.full = true
+        if (o.next != null) return ask(o)
+        o.full = true
+        if (o.waits) drew(o)
     }
 
     /** VLC does not do what it always does. Better a wrong time for a moment than a film that stands still. */
@@ -529,7 +537,7 @@ class VlcPlayer(
         if (!early) return atEnd()
         askDrive(o) { readable ->
             when {
-                !readable -> fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
+                !readable || o.file.isCut -> fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
                 o.next != null -> openAgain()
                 else -> atEnd()
             }
@@ -743,8 +751,10 @@ class VlcPlayer(
 
     override fun screenDrew() {
         val o = current ?: return
-        // Opened at a place, VLC may first draw the very beginning. What it draws once it has filled up is the right one.
-        if (o.pictures > 0 && !o.drawn && (o.full || !moves)) {
+        if (o.pictures == 0 || o.drawn) return
+        // Opened at a place, VLC may first draw the very beginning. So nothing counts before it has filled up.
+        o.waits = !o.full && moves
+        if (!o.waits) {
             drew(o)
             invalidateState()
         }

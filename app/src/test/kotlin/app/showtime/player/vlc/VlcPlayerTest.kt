@@ -264,6 +264,19 @@ class VlcPlayerTest {
     }
 
     @Test
+    fun `a picture VLC draws while it fills up counts, also when it is paused just then`() {
+        open(atMs = 12_000)
+        film.say(VlcEvent.Length(60_000), VlcEvent.Seekable(true), VlcEvent.Playing, VlcEvent.Buffering(0f), VlcEvent.Pictures(1))
+        run(500)
+        draws()
+        player.pause()
+        run()
+        film.say(VlcEvent.Buffering(100f))
+        run(500)
+        assertTrue("picture" in said)
+    }
+
+    @Test
     fun `the beginning that VLC draws before it jumps is not shown`() {
         open(atMs = 12_000)
         film.say(VlcEvent.Length(60_000), VlcEvent.Seekable(true), VlcEvent.Playing, VlcEvent.Pictures(1))

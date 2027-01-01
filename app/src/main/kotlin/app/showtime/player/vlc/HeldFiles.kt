@@ -63,8 +63,11 @@ class HeldFiles(
         val file = hold(uri).apply { leave() }
         return try {
             val open = file.open()
-            val at = ((open.statSize - TASTE) * part.coerceIn(0.0, 1.0)).toLong().coerceAtLeast(0)
-            Os.pread(open.fileDescriptor, ByteArray(TASTE), 0, TASTE, at) > 0
+            // Also further on: what VLC read a moment ago Android still knows by heart, with the drive gone.
+            listOf(part, part + FURTHER).all {
+                val at = ((open.statSize - TASTE) * it.coerceIn(0.0, 1.0)).toLong().coerceAtLeast(0)
+                Os.pread(open.fileDescriptor, ByteArray(TASTE), 0, TASTE, at) > 0
+            }
         } catch (_: IOException) {
             false
         } catch (_: ErrnoException) {
@@ -182,6 +185,7 @@ class HeldFiles(
 
     private companion object {
         const val TASTE = 4096
+        const val FURTHER = 0.02
         const val LOOK_AGAIN_MS = 50L
     }
 }

@@ -294,7 +294,7 @@ class FilmSession(
         // stuck, and waiting on would only freeze the app with it: the drive is then taken out with a file still open, and
         // it is for the ejector to say that it did not work.
         if (!files.awaitClosed(CLOSE_MS)) Log.w(TAG, "The drive goes with ${files.count} files still open")
-        // VLC cannot be cut off. It stops its decoders and the sound before it closes the film.
+        // VLC stops its decoders and the sound before it closes the film.
         if (!vlc.awaitClosed(VLC_CLOSE_MS)) Log.w(TAG, "The drive goes while VLC still has it open")
         // Nothing may ask for the film again while its drive is on the way out.
         if (shown != null) leave { graph.navigator.back() }

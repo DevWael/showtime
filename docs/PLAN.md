@@ -108,7 +108,7 @@ Media3 comes first. VLC (`player/vlc`) is for files whose first bytes show a kin
 - The app's own code is in `src/main`, and only `src/vlc` knows VLC's classes. `src/noVlc` takes its place in a build without VLC.
 - VLC draws subtitles itself and does not hand out the words. That stays off. The lines inside a film come from Media3's reader where it can read the file, as in an mkv with DTS. Otherwise they are left out.
 - There are no frames to show while dragging in a film Android itself cannot decode. They are left out as well.
-- `FilmSession` keeps the place, the wish to play and the picked tracks, and hands them to the other engine when the first one gives up. Only when both have failed does it say why.
+- `FilmSession` keeps the place, the wish to play and the picked tracks, and hands them to the other engine when the first one gives up. Only when nobody is left to try does it say why.
 - VLC draws no text at all (`--text-renderer=none`). With its text renderer on, it reads every font of the unit before the very first picture. That took over 8 seconds on the emulator, and the film was given up.
 - The tests use a VLC that pretends. The real one has played on an emulator with Android 10, not yet on a head unit.
 - VLC reads from a file the app opens through `DriveFiles`, and makes a copy of its descriptor. When the drive goes, `/dev/null` is put over both (`RealCopies`), as Android closes an app that still has a file open there. VLC takes that for the end of the film; `VlcPlayer` knows better.
