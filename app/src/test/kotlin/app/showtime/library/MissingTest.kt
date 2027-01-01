@@ -30,9 +30,13 @@ class MissingTest {
     private val unit = TestUnit()
     private val library get() = unit.library
 
-    @After fun close() = unit.close()
+    @After
+    fun close() {
+        unit.close()
+        film.delete()
+    }
 
-    private fun withFolder(vararg films: String): Unit = runBlocking {
+    private fun withFolder(vararg films: String, at: java.io.File = java.io.File("/storage/$USB")): Unit = runBlocking {
         val picker = android.content.ComponentName("com.android.documentsui", "com.android.documentsui.Picker")
         shadowOf(unit.app.packageManager).apply {
             addActivityIfNotPresent(picker)
@@ -41,7 +45,7 @@ class MissingTest {
                 android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addCategory(Intent.CATEGORY_DEFAULT) },
             )
         }
-        unit.put(USB)
+        unit.put(USB, at = at)
         unit.documents.files += films.flatMap { f -> listOfNotNull(f.substringBeforeLast('/', "").ifEmpty { null }?.let { "$USB:$it/" }, "$USB:$f") }.distinct()
         library.start()
         unit.await("the question") { library.scan.value is ScanState.NeedsFolder }
@@ -54,10 +58,10 @@ class MissingTest {
         unit.scan()
     }
 
-    private fun withIndex(vararg films: String) {
+    private fun withIndex(vararg films: String, more: Int = 0) {
         for (film in films) unit.video(BUILT_IN, film)
         library.start()
-        unit.await("all films") { library.scan.value == ScanState.Done && unit.shown(BUILT_IN).size == films.size }
+        unit.await("all films") { library.scan.value == ScanState.Done && unit.shown(BUILT_IN).size == films.size + more }
     }
 
     /** More than any waiting time of the library, and another look. */
@@ -154,7 +158,8 @@ class MissingTest {
 
         // Made anew: the same file under another number. It is found by its place, and Android asks.
         val row = unit.video(BUILT_IN, "a.mp4")
-        assertTrue(library.delete(a) is DeleteResult.NeedsConsent)
+        val asks = library.delete(a)
+        assertTrue("$asks", if (TestUnit.newDelete) asks is DeleteResult.NeedsConsent else asks == DeleteResult.NeedsPermission)
         assertTrue(unit.find("a.mp4")!!.uri.endsWith("/${row.id}"))
         // No, thank you. And then the index is made anew once more.
         library.keep(a)
@@ -260,7 +265,8 @@ class MissingTest {
         library.start()
         unit.await("both") { unit.shown(BUILT_IN).size == 2 }
         // Android 10 takes it off its list whatever became of the file.
-        unit.media.allowDelete = true
+        unit.allowDelete()
+        unit.media.filesStay = true
         val a = unit.find("a.mp4")!!.id
         assertEquals(DeleteResult.Failed, library.delete(a))
         assertEquals(2, unit.paths(BUILT_IN).size)
@@ -268,6 +274,170 @@ class MissingTest {
         unit.video(BUILT_IN, "a.mp4", "_data" to file.path)
         unit.scan()
         assertEquals(DeleteResult.Deleted, library.delete(a))
+    }
+
+    // ---- The file has the last word
+
+    private val film = java.io.File.createTempFile("film", ".mp4")
+
+    /** Two films; the first has a real file. */
+    private fun withFile(): Long {
+        unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+        withIndex("b.mp4", more = 1)
+        return runBlocking { unit.find("a.mp4")!!.id }
+    }
+
+    private val both = setOf("a.mp4", "b.mp4")
+    private fun toldToLookAgain() = film.path in org.robolectric.shadows.ShadowMediaScannerConnection.getSavedPaths()
+
+    private fun staysShown() = runBlocking {
+        assertTrue("the file is there", film.exists())
+        assertEquals("at once", both, unit.shown(BUILT_IN))
+        lookLater(3)
+        assertEquals("and after the next looks", both, unit.shown(BUILT_IN))
+        assertEquals(both, unit.paths(BUILT_IN))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun without10sPermissionNothingIsTouched() = runBlocking {
+        val a = withFile()
+        // Even if Android would do it. It would only lose the film from its list.
+        unit.media.allowDelete = true
+        assertEquals(DeleteResult.NeedsPermission, library.delete(a))
+        assertEquals(0, unit.media.deletes)
+        library.keep(a)
+        staysShown()
+        unit.allowDelete()
+        assertEquals(DeleteResult.Deleted, library.delete(a))
+        assertFalse(film.exists())
+        lookLater()
+        assertEquals(setOf("b.mp4"), unit.paths(BUILT_IN))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun aFilmThatAndroidOnlyDropsStaysShown() = runBlocking {
+        val a = withFile()
+        unit.allowDelete()
+        unit.media.filesStay = true
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertTrue("dropped", unit.media.rows.none { it.name == "a.mp4" })
+        unit.await("another look at the file") { toldToLookAgain() }
+        staysShown()
+        assertEquals("not listed, but there", DeleteResult.Failed, library.delete(a))
+        staysShown()
+        // Listed again. From then on Android's list counts as for any other film.
+        val row = unit.video(BUILT_IN, "a.mp4", "_data" to film.path)
+        lookLater()
+        unit.media.rows -= row
+        lookLater()
+        assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun aFilmThatIsGoneAfterAFailedDeleteIsNotHeld() = runBlocking {
+        val a = withFile()
+        unit.allowDelete()
+        unit.media.filesStay = true
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        film.delete()
+        lookLater()
+        assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun aFileThatIsGoneIsDeletedWhateverAndroidSays() = runBlocking {
+        val a = withFile()
+        unit.allowDelete()
+        unit.media.saysNo = true
+        assertEquals(DeleteResult.Deleted, library.delete(a))
+        assertFalse(film.exists())
+        unit.await("it still lists it") { toldToLookAgain() }
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun aYesForOneFileIsCheckedToo() = runBlocking {
+        val a = withFile()
+        unit.allowDelete()
+        unit.media.asksAlways = true
+        assertTrue(library.delete(a) is DeleteResult.NeedsConsent)
+        unit.media.allowDelete = true
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        staysShown()
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun aYesAfterWhichTheFileIsStillThere() = runBlocking {
+        val a = withFile()
+        assertTrue(library.delete(a) is DeleteResult.NeedsConsent)
+        unit.media.rows.removeIf { it.name == "a.mp4" }
+        // The list changed, so a scan can come before the answer.
+        lookLater()
+        assertEquals(both, unit.shown(BUILT_IN))
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        unit.await("another look at the file") { toldToLookAgain() }
+        staysShown()
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun onAWriteProtectedDriveNobodyIsAsked() = runBlocking {
+        unit.media.volumes += ID
+        unit.video(ID, "a.mp4")
+        unit.put(USB, state = android.os.Environment.MEDIA_MOUNTED_READ_ONLY)
+        library.start()
+        unit.await("the film") { unit.shown(ID).size == 1 }
+        val a = unit.find("a.mp4")!!.id
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        unit.allowDelete()
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertEquals(0, unit.media.deletes)
+        unit.scan()
+        assertEquals(setOf("a.mp4"), unit.shown(ID))
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun aFileOfAPickedFolderIsCheckedToo() = runBlocking {
+        val stick = java.nio.file.Files.createTempDirectory("stick").toFile()
+        withFolder("c.mp4", "d.mp4", at = stick)
+        val file = java.io.File(stick, "c.mp4").apply { writeText("film") }
+        unit.documents.deleteDoesNothing = true
+        val c = unit.find("c.mp4")!!.id
+        assertEquals(DeleteResult.Failed, library.delete(c))
+        assertTrue(file.exists())
+        assertEquals(setOf("c.mp4", "d.mp4"), unit.shown(ID))
+        stick.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun aFilmThatIsNoLongerChosenIsNotHeld() = runBlocking {
+        val tablet = java.nio.file.Files.createTempDirectory("tablet").toFile()
+        unit.put("primary", primary = true, at = tablet)
+        java.io.File(tablet, "a.mp4").writeText("film")
+        withIndex("a.mp4", "b.mp4")
+        val a = unit.find("a.mp4")!!.id
+        unit.media.rows.removeIf { it.name == "a.mp4" }
+        unit.deny()
+        shadowOf(unit.app).grantPermissions(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        library.checkAccess()
+        // Before a scan has noticed, and after.
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        lookLater()
+        assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
+        assertEquals(DeleteResult.Failed, library.delete(a))
+        assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
+        lookLater()
+        assertEquals(setOf("b.mp4"), unit.shown(BUILT_IN))
+        tablet.deleteRecursively()
+        Unit
     }
 
     // ---- When a row goes

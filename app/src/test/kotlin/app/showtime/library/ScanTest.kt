@@ -353,14 +353,15 @@ class ScanTest {
         start()
         val a = unit.find("a.mp4")!!.id
         val first = library.delete(a)
-        assertTrue("$first", first is DeleteResult.NeedsConsent)
+        assertTrue("$first", if (TestUnit.newDelete) first is DeleteResult.NeedsConsent else first == DeleteResult.NeedsPermission)
         assertEquals("nothing happened yet", 2, unit.paths(BUILT_IN).size)
         if (TestUnit.newDelete) {
             assertEquals(1, unit.media.asked)
             // Android deletes it while its question is open.
             unit.media.rows.removeIf { it.name == "a.mp4" }
         } else {
-            unit.media.allowDelete = true
+            assertEquals("Android was not told yet", 0, unit.media.deletes)
+            unit.allowDelete()
         }
         assertEquals(DeleteResult.Deleted, library.delete(a))
         assertEquals(setOf("b.mp4"), unit.paths(BUILT_IN))

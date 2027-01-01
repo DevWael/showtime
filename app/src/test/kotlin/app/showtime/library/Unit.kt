@@ -1,5 +1,6 @@
 package app.showtime.library
 
+import android.Manifest
 import android.app.Application
 import android.app.PendingIntent
 import android.app.RecoverableSecurityException
@@ -7,6 +8,7 @@ import android.app.RemoteAction
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.drawable.Icon
@@ -66,7 +68,19 @@ class FakeMediaProvider : ContentProvider() {
     val volumes = CopyOnWriteArrayList(listOf("external_primary"))
     @Volatile var scanning: String? = null
     @Volatile var queries = 0
+
+    /** Android 10: someone said yes to its question for one file. */
     var allowDelete = false
+
+    /** Android 10: asks for each file, whatever the app may do. */
+    var asksAlways = false
+
+    /** The file does not go, and nothing is said of it. */
+    var filesStay = false
+
+    /** The file goes, and the answer is that nothing did. */
+    var saysNo = false
+    var deletes = 0
     var asked = 0
 
     override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
@@ -94,11 +108,18 @@ class FakeMediaProvider : ContentProvider() {
     }
 
     override fun delete(uri: Uri, where: String?, args: Array<String>?): Int {
-        if (!allowDelete) throw RecoverableSecurityException(
+        deletes++
+        val mayWrite = context!!.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED && !asksAlways
+        if (!allowDelete && !mayWrite) throw RecoverableSecurityException(
             SecurityException("no"), "May it?",
             RemoteAction(Icon.createWithResource(context, android.R.drawable.ic_delete), "ok", "ok", consent()),
         )
-        return if (rows.removeIf { it.id == uri.lastPathSegment!!.toLong() }) 1 else 0
+        val row = rows.find { it.id == uri.lastPathSegment!!.toLong() } ?: return 0
+        // As the real one does: a yes to its question is used up before it gets to the file. The row goes all the same.
+        if (mayWrite && !filesStay) (row.values["_data"] as String?)?.let { File(it).delete() }
+        if (saysNo) return 0
+        rows -= row
+        return 1
     }
 
     private fun consent() = PendingIntent.getActivity(context, 0, Intent("consent"), PendingIntent.FLAG_IMMUTABLE)
@@ -134,6 +155,9 @@ class FakeDocumentsProvider : ContentProvider() {
 
     /** Drives that are not in. */
     val gone = CopyOnWriteArrayList<String>()
+
+    /** What a delete says, when it does nothing. */
+    @Volatile var deleteDoesNothing = false
 
     /** Folders we may no longer see. That is an error. */
     val refused = CopyOnWriteArrayList<String>()
@@ -172,7 +196,7 @@ class FakeDocumentsProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         @Suppress("DEPRECATION") val uri = extras?.getParcelable<Uri>("uri")
-        if (method == "android:deleteDocument" && uri != null) {
+        if (method == "android:deleteDocument" && uri != null && !deleteDoesNothing) {
             val id = DocumentsContract.getDocumentId(uri)
             if (id.substringBefore(':') in gone || !files.remove(id)) {
                 throw acrossProcesses(java.io.FileNotFoundException("Missing file for $id"))
@@ -270,10 +294,15 @@ class TestUnit(private val patience: Patience = quick) {
     }
 
     fun allow() = shadowOf(app).grantPermissions(*videoPermissions().take(1).toTypedArray())
+    /** What Android 10 wants for deleting. */
+    fun allowDelete() = shadowOf(app).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
     fun deny() = shadowOf(app).denyPermissions(*videoPermissions())
 
-    fun put(uuid: String, description: String = "SanDisk USB drive", primary: Boolean = false, state: String = Environment.MEDIA_MOUNTED) {
-        drives[uuid] = StorageVolumeBuilder(uuid, File(if (primary) "/storage/emulated/0" else "/storage/$uuid"), description, Process.myUserHandle(), state)
+    fun put(
+        uuid: String, description: String = "SanDisk USB drive", primary: Boolean = false, state: String = Environment.MEDIA_MOUNTED,
+        at: File = File(if (primary) "/storage/emulated/0" else "/storage/$uuid"),
+    ) {
+        drives[uuid] = StorageVolumeBuilder(uuid, at, description, Process.myUserHandle(), state)
             .setIsPrimary(primary).setIsEmulated(primary).setIsRemovable(!primary)
             .apply { if (!primary) setFsUuid(uuid) }.build()
         list()
@@ -342,7 +371,7 @@ class TestUnit(private val patience: Patience = quick) {
     }
 
     companion object {
-        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150)
+        val quick = Patience(settleMs = 20, graceMs = 250, trustMs = 250, limitMs = 3_000, pollMs = 20, readFilmMs = 2_000, emptyMs = 150, goneMs = 100, listAgainMs = 100)
         fun tree(id: String): Uri = DocumentsContract.buildTreeDocumentUri(DRIVES_AUTHORITY, id)
         val newDelete get() = Build.VERSION.SDK_INT >= 30
         val finished = setOf(ScanState.Done, ScanState.NeedsPermission)
