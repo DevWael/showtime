@@ -27,6 +27,7 @@ import app.showtime.player.screen.rememberPlayerUi
 import app.showtime.testing.DesignFiles
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeSeatAudio
+import app.showtime.testing.FakeThumbnails
 import app.showtime.testing.FakeVideoStore
 import app.showtime.testing.FakeVoiceEffects
 import app.showtime.testing.Samples
@@ -41,9 +42,14 @@ class PlayerScreens : ScreenTest() {
     private var film = FakeFilm()
     private lateinit var ui: PlayerUi
     private var still = "cosmos-hero"
+    private val pictures = FakeThumbnails()
 
     /** The film in the design is not darkened at night, though the setting says so. [dimmed] shows that. */
-    @Before fun bright() = set { it.copy(dimAtNight = false) }
+    @Before
+    fun bright() {
+        set { it.copy(dimAtNight = false) }
+        graph.thumbnails = pictures
+    }
 
     private fun set(f: (app.showtime.core.model.AppSettings) -> app.showtime.core.model.AppSettings) = runBlocking { graph.settings.update(f) }
 
@@ -76,7 +82,7 @@ class PlayerScreens : ScreenTest() {
         }
 
     private fun drag(name: String, compact: Boolean = false, rightHand: Boolean = false, mostDifferent: Double? = null, up: Boolean = false, more: () -> Unit = {}) {
-        graph.thumbnails.frames = { ms, width -> if (width > 400) DesignFiles.img("cosmos-color") else DesignFiles.img(strip(ms)) }
+        pictures.frames = { ms, width -> if (width > 400) DesignFiles.img("cosmos-color") else DesignFiles.img(strip(ms)) }
         player(name, compact, rightHand = rightHand, mostDifferent = mostDifferent) {
             compose.runOnUiThread {
                 ui.seek.grab(484f / 730)
@@ -101,7 +107,7 @@ class PlayerScreens : ScreenTest() {
     }
 
     private fun chapterPictures() {
-        graph.thumbnails.frames = { ms, _ ->
+        pictures.frames = { ms, _ ->
             val name = when (ms) {
                 1_000L -> "s-20"
                 141_000L -> "s-173"
@@ -318,7 +324,7 @@ class PlayerScreens : ScreenTest() {
     }
 
     private fun ended(seconds: Int? = 8, name: String, compact: Boolean = false, rightHand: Boolean = false, next: app.showtime.core.model.Video = Samples.spring) {
-        graph.thumbnails.posters = { if (it.id == 6L) DesignFiles.img("spring-peak") else null }
+        pictures.posters = { if (it.id == 6L) DesignFiles.img("spring-peak") else null }
         film = FakeFilm(cosmosState().copy(ending = Ending(next, seconds)))
         player(name, compact, rightHand = rightHand)
     }

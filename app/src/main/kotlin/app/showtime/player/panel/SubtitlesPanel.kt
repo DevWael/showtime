@@ -119,7 +119,6 @@ private fun TextSize(modifier: Modifier) {
         to(-1), to(1),
         stringResource(R.string.player_smaller), stringResource(R.string.player_larger),
         modifier,
-        valueWidth = if (Showtime.compact) 126.dp else 150.dp,
     )
 }
 
@@ -134,6 +133,6 @@ private fun Timing(ui: PlayerUi, offsetMs: Long, modifier: Modifier) {
         stringResource(R.string.player_sooner_label), stringResource(R.string.player_later_label),
         modifier,
         lessWord = stringResource(R.string.player_sooner), moreWord = stringResource(R.string.player_later_lines),
-        valueWidth = if (Showtime.compact) 126.dp else 156.dp,
+        valueWidth = 156.dp,
     )
 }

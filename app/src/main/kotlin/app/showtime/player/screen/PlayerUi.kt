@@ -176,17 +176,7 @@ class PlayerUi(
 
     fun switchSound() {
         val volume = graph.volume
-        if (volume.muted.value || volume.level.value == 0) {
-            volume.setMuted(false)
-            // Turning on a sound of nothing would do nothing.
-            if (volume.level.value == 0) volume.set(QUIET)
-        } else {
-            volume.setMuted(true)
-        }
+        volume.setMuted(!(volume.muted.value || volume.level.value == 0))
         if (volumeShown) letGoOfVolume()
-    }
-
-    private companion object {
-        const val QUIET = 20
     }
 }
