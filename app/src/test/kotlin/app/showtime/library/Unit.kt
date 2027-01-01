@@ -127,6 +127,8 @@ class FakeMediaProvider : ContentProvider() {
             RemoteAction(Icon.createWithResource(context, android.R.drawable.ic_delete), "ok", "ok", consent()),
         )
         val row = rows.find { it.id == uri.lastPathSegment!!.toLong() } ?: return 0
+        // On a drive Android 10 leaves such a row, and its file, as they are.
+        if (row.kind == NONE && row.seen) return 0
         // As the real one does: a yes to its question is used up before it gets to the file. The row goes all the same.
         // Of a row that is no video, sound or picture to it, it leaves the file.
         if (mayWrite && !filesStay && row.kind != NONE) (row.values["_data"] as String?)?.let { File(it).delete() }

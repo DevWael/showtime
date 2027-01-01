@@ -639,7 +639,8 @@ class OwnWalkTest {
         unit.allowDelete()
         assertEquals(DeleteResult.Deleted, library.delete(unit.find("Films/b.divx")!!.id))
         assertFalse(divx.exists())
-        assertEquals("no row of ours", 0, unit.media.rows.count { it !== row })
+        assertEquals("no row of ours", listOf(row), unit.media.rows.toList())
+        unit.await("another look at the old row, or the film is back at the next start") { toldToLookAgain(divx) }
         lookLater()
         assertEquals(setOf("c.avi"), unit.paths(ID))
     }

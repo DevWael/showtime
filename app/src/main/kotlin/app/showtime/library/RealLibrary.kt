@@ -930,7 +930,9 @@ class RealLibrary(
                 hidden.seen(film.volumeId, listOf(film.path))
                 letGo(film)
                 // Else the next scan brings it back. Of a file the index can have a row that nobody sees.
-                if (film.fromFile || said != DeleteResult.Deleted && !film.fromFolder) target.file?.let { listAgain(it) }
+                // And one that was seen (divx) can outlive its file, and would bring the film back at the next start.
+                val rowIsLeft = !film.fromFolder && (said != DeleteResult.Deleted || exists(film.uri.toUri()) == true)
+                if (film.fromFile || rowIsLeft) target.file?.let { listAgain(it) }
                 drives.refresh()
             }
             DeleteResult.Failed -> if (target.file?.isThere() == true) {
