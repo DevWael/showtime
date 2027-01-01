@@ -42,6 +42,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -60,6 +61,9 @@ import kotlin.math.abs
 abstract class ScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val testName = TestName()
 
     val context: Context get() = ApplicationProvider.getApplicationContext()
     val graph by lazy { FakeAppGraph(context) }
@@ -104,6 +108,8 @@ abstract class ScreenTest {
         before()
         compose.waitForIdle()
 
+        val writer = writers.put(output, javaClass.name + "." + testName.methodName) ?: writers[output]
+        assertEquals("$output.png has two tests that write it", writer, writers[output])
         val file = File(screens, "$output.png").apply { parentFile?.mkdirs() }
         compose.onNodeWithTag("screen").captureRoboImage(file.path)
         val built = BitmapFactory.decodeFile(file.path)
@@ -173,6 +179,8 @@ abstract class ScreenTest {
     }
 
     companion object {
+        /** Which test wrote each picture. Two of them under one name would hide one from the eye. */
+        private val writers = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val screens = File(System.getProperty("showtime.screens") ?: "build/screens")
 
         /** Left the design, right the build, and below it where they differ. */
