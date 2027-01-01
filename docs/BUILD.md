@@ -17,7 +17,7 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 | Find drives | `MediaStore.getExternalVolumeNames`, `StorageManager`, mount broadcasts | same | same |
 
 - Some units do not index USB drives. If a mounted volume has no MediaStore rows, offer the system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) once and remember the grant.
-- Test on API 29, 33 and the newest.
+- Test on API 29, 33 and the newest. Cloud machines cannot run an emulator: use Robolectric there, and keep a short list in `docs/TESTING.md` of what still needs a real device or an emulator.
 
 ## Needs the unit's help: build behind a check, hide when unsupported
 - **Play sound for (seats).** A normal app cannot steer sound to front or rear seats unless the unit offers it. Build an `SeatAudio` interface with an "unsupported" default. Hide the control when unsupported. Never show a control that does nothing.
@@ -27,7 +27,7 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 - **Clearer voices, Soften loud scenes.** `DynamicsProcessing`; hide if it cannot be created.
 
 ## Work packages
-1. **Foundation**: project, CI (build, lint, unit tests, debug APK as an artifact), theme, type, shared components, navigation, right-hand layout. Everything else waits for this.
+1. **Foundation**: project, one script, `tools/check.sh` (build, lint, unit tests, debug APK), theme, type, shared components, navigation, right-hand layout. Everything else waits for this.
 2. **Library**: volumes, scanning, thumbnails, Room, Home (all states), Library, Sort, Folder, Film, Delete, Permission, Reading, EmptyDrive.
 3. **Player**: playback, controls, chapters, scrubbing with frames, fine-tuning, picture, subtitles, audio tracks, volume, resume, Ended, CantPlay, Unplugged.
 4. **Up next, Search, Settings**: queue before and during playback, title and spoken-line search (index `.srt`, `.ass` and embedded text tracks), voice, all Settings pages, Storage.
@@ -36,6 +36,6 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 Packages 2, 3 and 4 can run side by side after 1. Each is a branch and a pull request, reviewed by a second agent before merging. At most 3 agents at once.
 
 ## Done means
-- A debug APK from CI that installs on Android 10.
+- A debug APK, built on the work machine and attached to a GitHub pre-release, that installs on Android 10.
 - `docs/TESTING.md`: in plain words, how to install it, what to put on a USB drive, and what to try on each screen, with the expected result.
 - A list of anything left out or unsupported, and why.
