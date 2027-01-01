@@ -66,7 +66,7 @@ internal fun WelcomeScreen(graph: AppGraph, module: LibraryModule) {
     LaunchedEffect(films?.isNotEmpty()) {
         if (films?.isNotEmpty() == true && graph.here == Destination.Welcome) {
             graph.settings.update { it.copy(welcomed = true) }
-            graph.navigator.replace(Destination.Home)
+            if (graph.here == Destination.Welcome) graph.navigator.replace(Destination.Home)
         }
     }
     // Only a drive that comes in now. One that was in all along waits for a tap, so the welcome can be read.
