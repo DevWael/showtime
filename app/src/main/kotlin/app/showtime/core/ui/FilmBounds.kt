@@ -55,6 +55,9 @@ class FilmSpot internal constructor(
     internal var at: LayoutCoordinates? = null
     internal var radius: Dp = 0.dp
 
+    /** The button it is part of, when that is larger than the picture. */
+    internal var pressed: LayoutCoordinates? = null
+
     /** What is in it. Null until it is loaded: then there is nothing to fly. */
     internal var picture: Painter? = null
 
@@ -79,13 +82,24 @@ class FilmSpot internal constructor(
 
     /** Where it is at rest, also while the cards around it are still on their way. */
     internal fun rect(screen: LayoutCoordinates): Rect? = at?.takeIf { it.isAttached && screen.isAttached }
-        ?.let { screen.localBoundingBoxOf(it, clipBounds = false).translate(0f, -moved()) }
+        ?.let { unpressed(it, screen).translate(0f, -moved()) }
         ?.takeIf { it.width > 0 && it.height > 0 }
+
+    /** What is pressed is drawn smaller, round its own middle. */
+    private fun unpressed(at: LayoutCoordinates, screen: LayoutCoordinates): Rect {
+        val now = screen.localBoundingBoxOf(at, clipBounds = false)
+        if (now.width <= 0 || now.width >= at.size.width) return now
+        val middle = (pressed?.takeIf { it.isAttached }?.let { screen.localBoundingBoxOf(it, clipBounds = false) } ?: now).center
+        val by = at.size.width / now.width
+        return Rect(middle + (now.topLeft - middle) * by, now.size * by)
+    }
 
     internal fun seenIn(screen: LayoutCoordinates): Boolean {
         val whole = rect(screen) ?: return false
-        val seen = screen.localBoundingBoxOf(at ?: return false, clipBounds = true)
-        return seen.width > whole.width - 2 && seen.height > whole.height - 2 && whole.left > -2 && whole.top > -2 &&
+        val at = at ?: return false
+        val all = screen.localBoundingBoxOf(at, clipBounds = false)
+        val seen = screen.localBoundingBoxOf(at, clipBounds = true)
+        return seen.width > all.width - 2 && seen.height > all.height - 2 && whole.left > -2 && whole.top > -2 &&
             whole.right < screen.size.width + 2 && whole.bottom < screen.size.height + 2
     }
 
@@ -101,6 +115,9 @@ internal fun Modifier.filmSpot(spot: FilmSpot, radius: Dp): Modifier = onGloball
     spot.at = it
     spot.radius = radius
 }
+
+/** Goes before `press` on a button that holds more than the picture. */
+internal fun Modifier.pressedWith(spot: FilmSpot): Modifier = onGloballyPositioned { spot.pressed = it }
 
 @Composable
 fun rememberFilmSpot(videoId: Long?): FilmSpot {

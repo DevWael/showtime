@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -51,6 +52,13 @@ fun NavHost(graph: AppGraph) {
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
     val reduced by rememberUpdatedState(LocalReducedMotion.current)
     val flight = remember { FilmFlight(inFilm = film != null).also { graph.filmBounds.flight = it } }
+    DisposableEffect(flight) {
+        onDispose {
+            // The graph lives on, and must not keep this window alive.
+            flight.on(null)
+            if (graph.filmBounds.flight === flight) graph.filmBounds.flight = null
+        }
+    }
     val before = remember { Before(film != null, page.id) }
     // Follows the navigator. Turning back half-way stops what is running, and goes on from there.
     LaunchedEffect(flight, film != null, page.id) {
@@ -68,6 +76,7 @@ fun NavHost(graph: AppGraph) {
         }
     }
     val pageHidden by remember { derivedStateOf { flight.pageHidden } }
+    val playerUnseen by remember { derivedStateOf { flight.player == 0f } }
     val playerGone by remember { derivedStateOf { flight.playerGone } }
 
     val kept = rememberSaveableStateHolder()
@@ -87,7 +96,7 @@ fun NavHost(graph: AppGraph) {
             FlyingPicture(flight, settings.fit)
             val shown = film ?: lastFilm
             if (shown != null && (film != null || !playerGone)) {
-                Box(Modifier.fillMaxSize().leaving(film == null).graphicsLayer { alpha = flight.player }) {
+                Box(Modifier.fillMaxSize().leaving(film == null).blockTouch(playerUnseen).graphicsLayer { alpha = maxOf(flight.player, if (film != null) DRAWN else 0f) }) {
                     graph.modules.player.Player(shown.destination as Destination.Player)
                 }
             }
@@ -95,6 +104,9 @@ fun NavHost(graph: AppGraph) {
         }
     }
 }
+
+/** Too little to see. A player that is not drawn at all has nothing to draw its film on, and would be waited for in vain. */
+private const val DRAWN = 0.005f
 
 /** Where the app was when the flight was last told. */
 private class Before(var open: Boolean, var page: Int)

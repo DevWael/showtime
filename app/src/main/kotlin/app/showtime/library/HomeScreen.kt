@@ -52,6 +52,7 @@ import app.showtime.core.ui.ActionButton
 import app.showtime.core.ui.BoardArts
 import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.ButtonRow
+import app.showtime.core.ui.Fading
 import app.showtime.core.ui.FilmCard
 import app.showtime.core.ui.FilmPicture
 import app.showtime.core.ui.FilmSpot
@@ -68,6 +69,7 @@ import app.showtime.core.ui.blockTouch
 import app.showtime.core.ui.clock
 import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.heading
+import app.showtime.core.ui.heldInFlight
 import app.showtime.core.ui.icon
 import app.showtime.core.ui.missingFilter
 import app.showtime.core.ui.rememberFilmSpot
@@ -95,9 +97,9 @@ internal fun HomeScreen(graph: AppGraph, module: LibraryModule) {
             }
         } else if (!searching && !settings.welcomed) graph.navigator.go(Destination.Welcome)
     }
-    val home = remember(films) { homeFilms(films) }
+    val home = heldInFlight(remember(films) { homeFilms(films) })
     when {
-        home != null -> HomePage(graph, home)
+        home != null -> Fading(home, id = { now -> now.big.id to now.cards.map { it.id } }) { HomePage(graph, it) }
         // Otherwise another page is about to come.
         searching && module.showedReading -> StillLooking()
         settings.welcomed && !searching -> EmptyHome(graph, access)

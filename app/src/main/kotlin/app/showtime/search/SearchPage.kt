@@ -94,6 +94,7 @@ import app.showtime.core.ui.driverSide
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.fadesWith
 import app.showtime.core.ui.press
+import app.showtime.core.ui.pressedWith
 import app.showtime.core.ui.rememberFilmSpot
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.type
@@ -421,6 +422,7 @@ private fun LineRow(graph: AppGraph, hit: LineHit, height: Dp, onPlay: () -> Uni
         Modifier
             .fillMaxWidth()
             .height(height)
+            .pressedWith(spot)
             .press(
                 { spot.tapped(); onPlay() }, 32.dp,
                 if (film.available) stringResource(R.string.search_play_from, film.title, at, hit.line.text) else wording().play(film),

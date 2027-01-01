@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,11 +61,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - [lastPicture] hands over what the film shows when it closes, and [place] is where the film is on screen.
  */
 class FilmFlight(inFilm: Boolean = false) {
-    private val start = if (inFilm) 1f else 0f
+    private val atFirst = if (inFilm) 1f else 0f
     private val parts = mutableListOf<Part>()
 
     inner class Part(internal val opens: Move, internal val closes: Move) {
-        internal val amount: Animatable<Float, AnimationVector1D> = Animatable(start)
+        internal val amount: Animatable<Float, AnimationVector1D> = Animatable(atFirst)
         val value: Float get() = amount.value
 
         init {
@@ -86,12 +87,21 @@ class FilmFlight(inFilm: Boolean = false) {
     val subtitle = Part(Motion.HomeToFilm.subtitle, Motion.FilmToHome.subtitle)
 
     /** The film itself over the picture in the air, or the whole player when nothing flies. */
-    private val cover = Animatable(start)
+    private val cover = Animatable(atFirst)
+
+    /** How much of the picture in the air is to be seen. Less than 1 only when it has nowhere to go any more. */
+    private val seen = Animatable(1f)
+    internal val pictureSeen: Float get() = seen.value
 
     private class Picture(val spot: FilmSpot, val videoId: Long, val from: Rect, val screen: Size, val painter: Painter)
 
     private var picture by mutableStateOf<Picture?>(null)
-    private var shown by mutableStateOf(false)
+    internal var shown by mutableStateOf(false)
+        private set
+
+    /** The picture has landed, and stays until the film calls [filmShown]. */
+    var waits by mutableStateOf(false)
+        internal set
     private var screen: LayoutCoordinates? = null
 
     var playerLetsThrough by mutableStateOf(false)
@@ -111,7 +121,7 @@ class FilmFlight(inFilm: Boolean = false) {
     }
 
     /** How much of the player is to be seen. */
-    internal val player: Float get() = if (picture != null && playerLetsThrough) 1f else cover.value
+    internal val player: Float get() = if (picture != null && playerLetsThrough) seen.value else cover.value
 
     /** False while the player is still on its way out. */
     internal val playerGone: Boolean
@@ -127,7 +137,8 @@ class FilmFlight(inFilm: Boolean = false) {
     internal fun isOf(spot: FilmSpot) = picture?.spot === spot
     internal fun inTheAir(spot: FilmSpot) = isOf(spot) && film.value > LANDED
 
-    internal fun on(screen: LayoutCoordinates) {
+    /** Null when the app's window is gone. */
+    internal fun on(screen: LayoutCoordinates?) {
         this.screen = screen
     }
 
@@ -139,6 +150,7 @@ class FilmFlight(inFilm: Boolean = false) {
             place = null
             // When a film is still on its way home, what is left of that goes on from where it is.
             for (part in listOf(film, title, shade, frame)) part.amount.snapTo(0f)
+            seen.snapTo(1f)
             if (!reduced && cover.value == 0f) picture = pictureOf(videoId, bounds, null)
         }
         if (picture == null) {
@@ -147,8 +159,19 @@ class FilmFlight(inFilm: Boolean = false) {
             subtitle.amount.snapTo(1f)
             cover.animateTo(1f, (if (reduced) Motion.Reduced.homeAndFilm else Motion.page).spec())
         } else {
-            coroutineScope { for (part in parts) launch { part.amount.animateTo(1f, part.opens.spec()) } }
-            if (playerLetsThrough) withTimeoutOrNull(FILM_AT_MOST_MS) { snapshotFlow { shown }.first { it } }
+            coroutineScope {
+                launch { seen.animateTo(1f, Motion.page.spec()) }
+                // What is left of the player from before is black by now.
+                launch { cover.animateTo(0f, Motion.page.spec()) }
+                for (part in parts) launch { part.amount.animateTo(1f, part.opens.spec()) }
+            }
+            // The player is black until the film has its first picture. The card's own stays until then.
+            waits = true
+            try {
+                withTimeoutOrNull(FILM_AT_MOST_MS) { snapshotFlow { shown }.first { it } }
+            } finally {
+                waits = false
+            }
             cover.animateTo(1f, Motion.page.spec())
         }
         set(1f)
@@ -158,23 +181,31 @@ class FilmFlight(inFilm: Boolean = false) {
 
     /** [back] is false when the film makes way for another page than the one it was opened from. */
     internal suspend fun close(videoId: Long, bounds: FilmBounds, reduced: Boolean, back: Boolean) {
+        shown = false
         val now = picture
         val turnsRound = now != null && back && now.videoId == videoId
-        if (!turnsRound) {
-            // From the film itself. Half-way is only possible when another film or page has come in between.
-            val next = if (back && !reduced && (now != null || cover.value == 1f)) pictureOf(videoId, bounds, lastPicture?.invoke()) else null
-            if (next != null) set(1f)
-            picture = next
-        } else if (cover.value > 0f) {
-            lastPicture?.invoke()?.let { picture = Picture(now.spot, videoId, now.from, now.screen, BitmapPainter(it)) }
+        when {
+            turnsRound -> if (cover.value > 0f) {
+                lastPicture?.invoke()?.let { picture = Picture(now!!.spot, videoId, now.from, now.screen, BitmapPainter(it)) }
+            }
+            // Half-way into a film, and then another film or page came in between.
+            now != null -> return fadeAway()
+            cover.value == 1f -> {
+                picture = if (back && !reduced) pictureOf(videoId, bounds, lastPicture?.invoke()) else null
+                set(if (picture != null) 1f else 0f)
+                seen.snapTo(1f)
+            }
         }
         if (picture == null) {
-            set(0f)
             controls.amount.snapTo(1f)
             subtitle.amount.snapTo(1f)
-            cover.animateTo(0f, (if (reduced) Motion.Reduced.homeAndFilm else Motion.FilmToHome.crossfade).spec())
+            coroutineScope {
+                for (part in parts - controls - subtitle) launch { part.amount.animateTo(0f, Motion.page.spec()) }
+                cover.animateTo(0f, (if (reduced) Motion.Reduced.homeAndFilm else Motion.FilmToHome.crossfade).spec())
+            }
         } else {
             coroutineScope {
+                launch { seen.animateTo(1f, Motion.page.spec()) }
                 if (playerLetsThrough) cover.snapTo(0f) else launch { cover.animateTo(0f, Motion.FilmToHome.controls.spec()) }
                 for (part in parts) launch { part.amount.animateTo(0f, part.closes.spec()) }
             }
@@ -182,11 +213,18 @@ class FilmFlight(inFilm: Boolean = false) {
         rest()
     }
 
-    /** Another page came while the picture was on its way back: there is no card for it any more. */
-    internal suspend fun leave() {
-        picture = null
-        cover.snapTo(0f)
-        coroutineScope { for (part in parts) launch { part.amount.animateTo(0f, Motion.page.spec()) } }
+    /** Another page came while the film was on its way back: there is no card for it any more. */
+    internal suspend fun leave() = fadeAway()
+
+    /** What is in the air fades where it is, with the player, and the page comes back as far as it had gone. */
+    private suspend fun fadeAway() {
+        if (picture != null || cover.value > 0f || parts.any { it.value > 0f }) {
+            coroutineScope {
+                launch { seen.animateTo(0f, Motion.page.spec()) }
+                launch { cover.animateTo(0f, Motion.page.spec()) }
+                for (part in parts - film) launch { part.amount.animateTo(0f, Motion.page.spec()) }
+            }
+        }
         rest()
     }
 
@@ -194,6 +232,7 @@ class FilmFlight(inFilm: Boolean = false) {
         picture = null
         set(0f)
         cover.snapTo(0f)
+        seen.snapTo(1f)
     }
 
     private suspend fun set(value: Float) = parts.forEach { it.amount.snapTo(value) }
@@ -210,9 +249,7 @@ class FilmFlight(inFilm: Boolean = false) {
         val t = film.value
         if (t <= LANDED) return
         val natural = now.painter.intrinsicSize.takeIf { it.isSpecified && it.width > 0 && it.height > 0 } ?: size
-        // The window changed its size on the way: the card is somewhere else now.
-        val from = if (now.screen == size) now.from else screen?.let(now.spot::rect) ?: now.from
-        val rect = lerp(from, place ?: landing(natural.width / natural.height, fit), t)
+        val rect = rectOf(now, size, place ?: landing(natural.width / natural.height, fit))
         val corner = now.spot.radius.toPx() * (1 - t)
         val aside = now.spot.aside.toPx() * (1 - t)
         clipPath(Path().apply { addRoundRect(RoundRect(rect, CornerRadius(corner))) }) {
@@ -236,6 +273,19 @@ class FilmFlight(inFilm: Boolean = false) {
             if (over != null && shade.value < 1f) inset(rect.left, rect.top, size.width - rect.right, size.height - rect.bottom) { over() }
         }
     }
+
+    /** Between the card and [landing]. When the window changed its size on the way, the card is somewhere else now. */
+    private fun rectOf(now: Picture, size: Size, landing: Rect): Rect {
+        val from = if (now.screen == size) now.from else screen?.let(now.spot::rect) ?: now.from
+        return lerp(from, landing, film.value).also { at = it }
+    }
+
+    /** Where it set off, or will land. */
+    internal val start: Rect? get() = picture?.from
+
+    /** Where the picture was drawn last. */
+    internal var at: Rect? = null
+        private set
 
     private fun DrawScope.landing(shape: Float, fit: PictureFit): Rect {
         if (fit == PictureFit.FILL_SCREEN) return Rect(0f, 0f, size.width, size.height)
@@ -262,9 +312,22 @@ internal val LocalMoved = staticCompositionLocalOf<() -> Float> { { 0f } }
 
 /** The picture in the air and the black behind it. Taps go through both. */
 @Composable
-internal fun FlyingPicture(flight: FilmFlight, fit: PictureFit) = Canvas(Modifier.fillMaxSize()) {
-    if (flight.backdrop.value > 0f) drawRect(Color.Black, alpha = flight.backdrop.value)
-    with(flight) { drawPicture(fit) }
+internal fun FlyingPicture(flight: FilmFlight, fit: PictureFit) {
+    Canvas(Modifier.fillMaxSize()) {
+        if (flight.backdrop.value > 0f) drawRect(Color.Black, alpha = flight.backdrop.value)
+    }
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = flight.pictureSeen }) { with(flight) { drawPicture(fit) } }
+}
+
+/** [now], but as it was before a film took off for as long as that is in the air: it has to come down in the same place. */
+@Composable
+fun <T : Any> heldInFlight(now: T?): T? {
+    val flight = LocalFilmFlight.current
+    val flies by remember(flight) { derivedStateOf { flight.flying != null } }
+    val held = remember { arrayOfNulls<Any>(1) }
+    if (!flies || held[0] == null) held[0] = now
+    @Suppress("UNCHECKED_CAST")
+    return held[0] as T?
 }
 
 /** Cards, or a whole page: they sink a little and fade when a film grows out of one of them. */

@@ -1,19 +1,32 @@
 package app.showtime.motion
 
 import android.app.Application
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DayNight
 import app.showtime.core.model.DriverSide
+import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
 import app.showtime.core.nav.ShowtimeRoot
 import app.showtime.core.ui.FilmFlight
@@ -21,6 +34,7 @@ import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeSettings
 import app.showtime.testing.Samples
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.flow.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -29,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
@@ -44,13 +59,23 @@ class FilmFlightTest {
     private val flight: FilmFlight get() = graph.filmBounds.flight!!
     private val here get() = graph.navigator.stack.value.map { it.destination }
 
-    private fun start(settings: AppSettings = AppSettings(), reduced: Boolean = false) {
-        graph = FakeAppGraph(compose.activity)
+    private var width by mutableIntStateOf(1280)
+    private var there by mutableStateOf(true)
+
+    private fun start(settings: AppSettings = AppSettings(), reduced: Boolean = false, first: FakeAppGraph.() -> Unit = {}) {
+        graph = FakeAppGraph(compose.activity).also(first)
         graph.settings = FakeSettings(settings)
-        if (reduced) Settings.Global.putFloat(compose.activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-        compose.setContent { ShowtimeRoot(graph) }
+        if (reduced) switchAnimationsOff()
+        compose.setContent { Box(Modifier.requiredSize(width.dp, 720.dp)) { if (there) ShowtimeRoot(graph) } }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
+    }
+
+    private fun switchAnimationsOff() {
+        val resolver = compose.activity.contentResolver
+        Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        resolver.notifyChange(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     /** In steps of one frame, 16 ms. */
@@ -201,7 +226,7 @@ class FilmFlightTest {
     /** Until the film has something to show, the picture of the card stays. */
     @Test
     fun thePictureWaitsForTheFilm() {
-        start()
+        start { filmAtOnce = false }
         flight.playerLetsThrough = true
         go(Destination.Player(Samples.cosmos.id))
         pass(900)
@@ -243,6 +268,150 @@ class FilmFlightTest {
         tap(library)
         atRest(inFilm = false)
         assertEquals(2, here.size)
+    }
+
+    /** The player as it is now: black until the film is there, and with buttons nobody can see yet. */
+    @Test
+    fun aBlackPlayerStaysAwayUntilTheFilmIsThereAndTakesNoTaps() {
+        start { filmAtOnce = false }
+        go(Destination.Player(Samples.cosmos.id))
+        pass(900)
+        assertEquals("the picture of the card is all there is", 0f, flight.player, 0f)
+        compose.onRoot().performTouchInput { click(Offset(70f, 50f)) } // The player's own Back.
+        pass(32)
+        assertEquals(2, here.size)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        pass(32)
+        assertEquals("the unit's Back does work", 1, here.size)
+
+        // Opened again on the way back: the film starts anew, and is waited for anew.
+        pass(64)
+        go(Destination.Player(Samples.cosmos.id))
+        pass(900)
+        assertEquals(0f, flight.player, 0f)
+        compose.runOnUiThread { flight.filmShown(); Snapshot.sendApplyNotifications() }
+        pass(32)
+        pass(32)
+        assertTrue(flight.player in 0.1f..0.9f)
+        back()
+        pass(32)
+        go(Destination.Player(Samples.cosmos.id))
+        pass(900)
+        assertEquals("a picture from before does not count", 0f, flight.player, 0f)
+    }
+
+    @Test
+    fun anotherPageHalfWayFadesWhatIsInTheAir() {
+        start()
+        go(Destination.Player(Samples.cosmos.id))
+        pass(200)
+        assertEquals(1f, flight.pageFade.value, 0f)
+        compose.runOnUiThread { graph.navigator.replace(Destination.CantPlay(1, CantPlayReason.DAMAGED)) }
+        pass(32)
+        pass(48)
+        assertTrue("fading back: ${parts()}", flight.pageFade.value in 0.1f..0.9f && flight.pictureSeen in 0.1f..0.9f)
+        atRest(inFilm = false)
+
+        compose.runOnUiThread { graph.navigator.go(Destination.Film(1)) }
+        settle()
+        go(Destination.Player(Samples.cosmos.id))
+        settle()
+        back()
+        pass(32)
+        back()
+        pass(32)
+        assertNotNull(flight.flying)
+        assertTrue("picture and player fade: ${flight.player}", flight.pictureSeen in 0.1f..0.9f && flight.player in 0.05f..0.9f)
+        pass(128)
+        assertTrue(flight.playerGone)
+        atRest(inFilm = false)
+    }
+
+    @Test
+    fun homeKeepsItsPlaceUntilTheFilmHasLanded() {
+        start()
+        compose.onNodeWithContentDescription("Play Sintel").performClick()
+        settle()
+        back()
+        // The place reached is saved now, which makes this the big film.
+        graph.videos.films.update { all -> all.map { if (it.id == Samples.sintel.id) it.copy(lastPlayedAt = Long.MAX_VALUE) else it } }
+        pass(200)
+        assertNotNull(flight.flying)
+        compose.onNodeWithContentDescription("Play Sintel").assertExists()
+        atRest(inFilm = false)
+        compose.onNodeWithContentDescription("Play Sintel").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Play Cosmos Laundromat").assertExists()
+    }
+
+    @Test
+    fun theFilmSetsOffFromTheWholeCardAlsoWhilePressed() {
+        start()
+        compose.runOnUiThread { graph.navigator.go(Destination.Film(Samples.sintel.id)) }
+        settle()
+        val play = compose.onAllNodes(hasContentDescription("Play Sintel", substring = true)).onFirst()
+        val whole = play.fetchSemanticsNode().boundsInRoot
+        play.performTouchInput { down(center) }
+        pass(200)
+        assertTrue("it is pressed", play.fetchSemanticsNode().boundsInRoot.width < whole.width - 5)
+        go(Destination.Player(Samples.sintel.id))
+        pass(64)
+        val from = flight.start!!
+        assertEquals(whole.left, from.left, 1f)
+        assertEquals(whole.width, from.width, 1f)
+    }
+
+    @Test
+    fun anotherSizeAndNoAnimationsHalfWay() {
+        start()
+        compose.onNodeWithContentDescription("Play Sintel").performClick()
+        pass(200)
+        width = 1400
+        settle()
+        atRest(inFilm = true)
+        back()
+        pass(200)
+        width = 1280
+        pass(32)
+        picture("close-other-size")
+        val there = flight.at!!
+        assertTrue("$there", there.right < 1280 && there.width > 0)
+        switchAnimationsOff()
+        pass(16)
+        assertNotNull("what has begun is brought to its end", flight.flying)
+        atRest(inFilm = false)
+        go(Destination.Player(Samples.sintel.id))
+        pass(64)
+        assertNull("and from then on nothing flies", flight.flying)
+        atRest(inFilm = true)
+    }
+
+    @Test
+    fun theAppCanStartInAFilm() {
+        start { navigator.go(Destination.Player(Samples.cosmos.id)) }
+        atRest(inFilm = true)
+        back()
+        assertNotNull(flight.flying)
+        atRest(inFilm = false)
+
+        // The graph outlives the window.
+        there = false
+        settle()
+        assertNull(graph.filmBounds.flight)
+    }
+
+    @Test
+    fun withTheDriverOnTheRightTheMenuGoesRight() {
+        start(AppSettings(driverSide = DriverSide.RIGHT))
+        val menu = compose.onNodeWithText("Library")
+        val at = menu.fetchSemanticsNode().boundsInRoot.left
+        go(Destination.Player(Samples.cosmos.id))
+        settle()
+        back()
+        pass(160)
+        val now = menu.fetchSemanticsNode().boundsInRoot.left
+        assertTrue("$at, now $now", now - at in 1f..71f)
+        atRest(inFilm = false)
+        assertEquals(at, menu.fetchSemanticsNode().boundsInRoot.left, 0f)
     }
 
     private fun tap(at: Offset) {

@@ -42,6 +42,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
 import app.showtime.core.nav.LocalAppGraph
+import app.showtime.core.ui.LocalFilmFlight
 import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.Motion
 import app.showtime.core.ui.Move
@@ -92,6 +93,8 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     val ended = film.ending != null
     LaunchedEffect(film.playing, ended) { if (ended) ui.filmEnded() else ui.watch() }
     LaunchedEffect(film.video?.id) { ui.newFilm() }
+    val flight = LocalFilmFlight.current
+    LaunchedEffect(flight.waits, film.visible || ended) { if (flight.waits && (film.visible || ended)) flight.filmShown() }
     BackHandler(ui.panel != null) { ui.back() }
 
     val dial = remember { Dial() }
