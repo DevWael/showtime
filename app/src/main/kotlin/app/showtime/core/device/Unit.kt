@@ -50,9 +50,14 @@ class SettingsEjector(private val context: Context) : Ejector {
 interface VoiceInput {
     val available: Boolean
     val state: StateFlow<VoiceState>
+
+    /** How loud it is while listening, 0 to 1. */
+    val loudness: StateFlow<Float> get() = Silence
     fun start()
     fun cancel()
 }
+
+private val Silence: StateFlow<Float> = MutableStateFlow(0f)
 
 object NoVoiceInput : VoiceInput {
     override val available = false

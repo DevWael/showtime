@@ -82,6 +82,9 @@ class FilmSession(
     private var inFront = false
     private var shown: StackEntry? = null
 
+    /** Films that were opened and are still on the stack. Coming back to one carries on, wherever it was once asked to start. */
+    private val opened = mutableSetOf<StackEntry>()
+
     /** The viewer wants it to play. Stays true while it is held, in the background, or stopped by a broken drive. */
     private var wanted = true
     private var held = false
@@ -108,6 +111,7 @@ class FilmSession(
             // Nobody can have opened a film before that, so one that is there already was open when the app was last killed.
             var fromBefore = true
             graph.navigator.stack.collect {
+                opened.retainAll(it.toSet())
                 show(it.last(), fromBefore)
                 fromBefore = false
             }
@@ -147,13 +151,14 @@ class FilmSession(
         val same = film.value.video?.id == d.videoId && film.value.ending == null
         if (same && d.startMs == null) return
         if (same && d.startMs != null && player.value != null) {
+            opened += entry
             seekTo(d.startMs)
             return play()
         }
         close()
         // Opened before the app is in front means the same: it was there when the unit was switched off.
         wanted = (inFront && !fromBefore) || settings.whenCarStarts == WhenCarStarts.START_PLAYING
-        open(d.videoId, d.startMs)
+        open(d.videoId, d.startMs.takeIf { opened.add(entry) })
     }
 
     // ---- Opening and closing
@@ -261,7 +266,9 @@ class FilmSession(
 
     /** One way out only, whatever else happens at the same moment, and never from a page that was opened meanwhile. */
     private inline fun leave(go: () -> Unit) {
-        if (leaving || graph.navigator.stack.value.last() != shown) return
+        val top = graph.navigator.stack.value.last()
+        // Before the settings are read there is a page on screen already, and Back works on it.
+        if (leaving || top.destination !is Destination.Player || top != (shown ?: top)) return
         leaving = true
         go()
     }

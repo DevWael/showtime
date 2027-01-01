@@ -71,8 +71,10 @@ The player shows `UpNextPanel(modifier)` from package 4 in its panel. It owns th
 
 ### Made by package 4
 ```kotlin
-interface SpokenLineIndex { suspend fun index(v: Video); suspend fun find(q: String): List<SpokenLine> }
-interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>; fun start(); fun cancel() }
+interface SpokenLineIndex { suspend fun index(v: Video); suspend fun find(q: String): List<SpokenLine>
+    val changes: Flow<Int> }               // another number when find may know more
+interface VoiceInput { val available: Boolean; val state: StateFlow<VoiceState>; fun start(); fun cancel()
+    val loudness: StateFlow<Float> }       // 0 to 1, for the bars while listening
 ```
 
 ### Where two packages meet

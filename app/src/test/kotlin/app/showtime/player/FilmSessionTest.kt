@@ -858,6 +858,24 @@ class FilmSessionTest {
         assertTrue(on.place > 3_000)
     }
 
+    @Test
+    fun `back from the library it carries on, also if it was opened at a certain place`() {
+        unit().begin()
+        on.open(1, 0)
+        on.session.seekTo(20_000)
+        on.run(200)
+        repeat(2) {
+            on.graph.navigator.go(Destination.Library())
+            on.run(200)
+            assertNull(on.player)
+            on.graph.navigator.back()
+            on.until("it is back") { on.film.visible && on.player!!.isPlaying }
+            near(20_000, on.place, by = 2_000)
+        }
+        tapInUpNext(1)
+        playsFromTheStart()
+    }
+
     // ---- A tap in Up next on the film that is already there
 
     /** What Up next does: the film leaves the list and starts from the beginning. */

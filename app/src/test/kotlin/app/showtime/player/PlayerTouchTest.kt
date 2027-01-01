@@ -29,8 +29,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import app.showtime.core.data.Thumbnails
 import app.showtime.core.model.PictureFit
+import app.showtime.core.model.QueueEntry
+import app.showtime.core.model.RepeatMode
 import app.showtime.core.model.SubtitleSize
 import app.showtime.core.model.Video
+import app.showtime.core.nav.Destination
 import app.showtime.core.ui.guardTaps
 import app.showtime.player.chapters.Chapters
 import app.showtime.player.film.Ending
@@ -461,6 +464,67 @@ class PlayerTouchTest : ScreenTest() {
         compose.runOnUiThread { ui.open(Panel.SOUND) }
         pass()
         assertFalse(there("Position in the film"))
+    }
+
+    // ---- Up next beside the film
+
+    private val waiting get() = graph.queue.entries.value.map { it.video.title }
+
+    private fun upNext(vararg films: Video, rightHand: Boolean = false, guarded: Boolean = false) {
+        graph.queue = FakeQueue(films.mapIndexed { i, film -> QueueEntry(i + 1L, film) })
+        graph.navigator.go(Destination.Player(Samples.cosmos.id))
+        show(rightHand = rightHand, guarded = guarded)
+        compose.runOnUiThread { ui.open(Panel.UP_NEXT) }
+        pass()
+    }
+
+    @Test
+    fun `its buttons work beside the film, and the film notices nothing`() {
+        upNext(Samples.spring, Samples.coffee, Samples.sintel)
+        press("Move Spring down")
+        assertEquals(listOf("Coffee Run", "Spring", "Sintel"), waiting)
+        press("Take Coffee Run off the list")
+        assertEquals(listOf("Spring", "Sintel"), waiting)
+        compose.onNodeWithText("Undo").performClick()
+        pass()
+        assertEquals(listOf("Coffee Run", "Spring", "Sintel"), waiting)
+        compose.onNodeWithText("Play one after another").performClick()
+        compose.onNodeWithText("Repeat").performClick()
+        pass()
+        assertFalse(settings.playOneAfterAnother)
+        assertEquals(RepeatMode.ALL, settings.repeat)
+        assertEquals(Panel.UP_NEXT, ui.panel)
+        assertEquals(emptyList<String>(), film.calls)
+    }
+
+    @Test
+    fun `missing its buttons does nothing, and it closes like the others`() {
+        upNext(Samples.spring, Samples.sintel, rightHand = true)
+        // Between the heading and the close button, and under the two films.
+        tap(300, 66)
+        tap(280, 430)
+        assertEquals(Panel.UP_NEXT, ui.panel)
+        assertEquals(listOf("Spring", "Sintel"), waiting)
+        press("Close")
+        assertNull(ui.panel)
+        compose.runOnUiThread { ui.open(Panel.UP_NEXT) }
+        pass()
+        // The small film, which is at the right now.
+        tap(900, 150)
+        assertNull(ui.panel)
+        assertEquals(emptyList<String>(), film.calls)
+    }
+
+    @Test
+    fun `two quick taps on Take off do not meet Undo`() {
+        android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.uptimeMillis() + 2_000)
+        upNext(Samples.spring, Samples.coffee, Samples.sintel, guarded = true)
+        val at = compose.onNodeWithContentDescription("Take Spring off the list").fetchSemanticsNode().boundsInRoot.center
+        compose.onNodeWithTag("screen").performTouchInput { click(at) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithTag("screen").performTouchInput { click(at) }
+        pass()
+        assertEquals(listOf("Coffee Run", "Sintel"), waiting)
     }
 
     // ---- A dial or keyboard

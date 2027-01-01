@@ -29,6 +29,8 @@
         </intent>
     </queries>
 
+    <!-- requestLegacyExternalStorage: only Android 10 listens to it, and without it subtitle files next to a film
+         cannot be read there. See search/SubtitleFiles. -->
     <application
         android:name=".ShowtimeApp"
         android:allowBackup="false"
@@ -36,6 +38,7 @@
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Showtime.Start"
         tools:ignore="DataExtractionRules">

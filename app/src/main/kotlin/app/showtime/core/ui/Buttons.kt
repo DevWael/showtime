@@ -18,6 +18,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.showtime.R
@@ -83,6 +84,8 @@ fun ActionButton(
     height: Dp = if (LocalCompact.current) 84.dp else 96.dp,
     iconColor: Color? = null,
     label: String? = null,
+    textStyle: TextStyle = ShowtimeType.button,
+    iconSize: Dp = 40.dp,
 ) {
     val radius = if (look == ButtonLook.PRIMARY) 34.dp else 30.dp
     val paint = look.paint()
@@ -100,10 +103,10 @@ fun ActionButton(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (icon != null) {
-                    Icon(icon, if (play) 58.dp else 40.dp, color = iconColor ?: paint.ink)
+                    Icon(icon, if (play) 58.dp else iconSize, color = iconColor ?: paint.ink)
                     Spacer(Modifier.width(if (play) 8.dp else 14.dp))
                 }
-                Words(text, ShowtimeType.button, maxLines = 1)
+                Words(text, textStyle, maxLines = 1)
                 // The last of the room at the end. It gives way before a word is cut.
                 Spacer(Modifier.width(8.dp))
             }
