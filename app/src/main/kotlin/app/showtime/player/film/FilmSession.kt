@@ -222,7 +222,7 @@ class FilmSession(
         work.cancelChildren()
         sound.letGo()
         p.release()
-        inside.clear()
+        inside.follow(null)
         fromFile = null
         lines.value = emptyList()
         film.update { it.copy(visible = false) }
@@ -519,6 +519,7 @@ class FilmSession(
         }
         film.update { it.copy(subtitle = track) }
         fromFile = null
+        inside.follow(track?.inside?.getFormat(0))
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, track?.inside == null)
@@ -560,14 +561,15 @@ class FilmSession(
         gapDue = gapDue || always
         val f = film.value
         val track = f.subtitle ?: return
-        if (track.inside == null || (f.subtitleOffsetMs <= 0 && !gapDue)) return
+        val format = track.inside?.getFormat(0) ?: return
+        if (f.subtitleOffsetMs <= 0 && !gapDue) return
         val uri = f.video?.uri ?: return
         val index = f.subtitles.indexOf(track)
         gap = filmScope.launch {
             delay(GAP_REST_MS)
             val toUs = (player.value ?: return@launch).currentPosition * 1_000
             val fromUs = toUs - f.subtitleOffsetMs.coerceAtLeast(0) * 1_000 - LONG_LINE_US
-            earlierLines.fetch(uri, index, fromUs, toUs, inside::add)
+            earlierLines.fetch(uri, index, fromUs, toUs) { inside.add(it, format) }
             gapDue = false
         }
     }

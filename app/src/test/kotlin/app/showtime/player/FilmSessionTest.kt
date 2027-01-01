@@ -37,7 +37,16 @@ class FilmSessionTest {
     private val one = RealPlayer.film(1, TestMedia.mkv(LENGTH, TestMedia.chapters(listOf(Mark(0, "Start"), Mark(20_000, "Middle")))), LENGTH)
     private val two = RealPlayer.film(2, TestMedia.mkv(LENGTH), LENGTH)
     private val three = RealPlayer.film(3, TestMedia.mkv(LENGTH), LENGTH, volume = Samples.SD)
+
+    /** Too long to be read in one go, so its file is open while it plays. */
+    private val long by lazy { RealPlayer.film(4, TestMedia.mkv(300_000), 300_000) }
     private lateinit var on: RealPlayer
+
+    private fun openLong() {
+        on.drive.closeMs = 200
+        on.open(4, 10_000)
+        assertEquals(1, on.files.count)
+    }
 
     private fun unit(vararg waiting: Video, films: List<Video> = listOf(one, two, three)) = RealPlayer(films, waiting.toList()).also { on = it }
 
@@ -139,8 +148,8 @@ class FilmSessionTest {
 
     @Test
     fun `leaving closes the player and the file`() {
-        unit().begin()
-        on.open(1)
+        unit(films = listOf(long)).begin()
+        openLong()
         val player = on.player!!
         on.graph.navigator.back()
         on.until("the file is closed") { on.files.count == 0 }
@@ -151,14 +160,14 @@ class FilmSessionTest {
 
     @Test
     fun `taking a drive out saves, closes the file before it returns, and leaves the film`() {
-        unit().begin()
-        on.open(1, 10_000)
+        unit(films = listOf(long, two)).begin()
+        openLong()
         on.session.releaseVolume(Samples.USB)
         // No waiting in between: the drive is unmounted right after this call.
         assertEquals(0, on.files.count)
         assertNull(on.player)
         on.run(40)
-        near(10_000, on.stored(1).positionMs)
+        near(10_000, on.stored(4).positionMs)
         assertEquals(Destination.Home, on.page)
         on.open(2)
         assertTrue(on.player!!.isPlaying)
@@ -175,12 +184,12 @@ class FilmSessionTest {
 
     @Test
     fun `going away lets go of everything, coming back stays paused at the same place`() {
-        unit().begin()
-        on.open(1, 10_000)
+        unit(films = listOf(long)).begin()
+        openLong()
         on.session.toBack()
         on.until("the file is closed") { on.files.count == 0 }
         assertNull(on.player)
-        near(10_000, on.stored(1).positionMs)
+        near(10_000, on.stored(4).positionMs)
         on.run(5_000)
         on.session.toFront()
         on.until("it is back") { on.film.visible }

@@ -25,6 +25,7 @@ class CueRenderer(private val store: CueStore) : BaseRenderer(C.TRACK_TYPE_TEXT)
     private val buffer = DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_NORMAL)
     private val format = FormatHolder()
     private var allRead = false
+    private var track: Format? = null
 
     override fun getName() = "CueRenderer"
 
@@ -41,7 +42,9 @@ class CueRenderer(private val store: CueStore) : BaseRenderer(C.TRACK_TYPE_TEXT)
         startPositionUs: Long,
         offsetUs: Long,
         mediaPeriodId: MediaSource.MediaPeriodId,
-    ) = store.open(formats[0].cueReplacementBehavior == Format.CUE_REPLACEMENT_BEHAVIOR_REPLACE)
+    ) {
+        track = formats[0]
+    }
 
     override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
         allRead = false
@@ -65,12 +68,10 @@ class CueRenderer(private val store: CueStore) : BaseRenderer(C.TRACK_TYPE_TEXT)
             val data = checkNotNull(buffer.data)
             val cues = decoder.decode(buffer.timeUs - streamOffsetUs, data.array(), data.arrayOffset(), data.limit())
             buffer.clear()
-            store.add(CuesWithTiming(cues.cues, cues.startTimeUs, cues.durationUs))
+            store.add(CuesWithTiming(cues.cues, cues.startTimeUs, cues.durationUs), checkNotNull(track))
             if (reads == 1) store.keepAround(positionUs - streamOffsetUs)
         }
     }
-
-    override fun onDisabled() = store.clear()
 
     // Subtitles never hold up the film.
     override fun isReady() = true

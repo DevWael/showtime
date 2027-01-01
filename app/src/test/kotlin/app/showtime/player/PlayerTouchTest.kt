@@ -87,6 +87,7 @@ class PlayerTouchTest : ScreenTest() {
         show()
         compose.onNodeWithTag("screen").performTouchInput { click(Offset(640f, 300f)) }
         pass(40)
+        assertFalse("Not read out either", there("Pause"))
         tap(80, 660)
         assertTrue("Not paused: ${film.calls}", film.calls.isEmpty())
         assertTrue(ui.bars.shown)

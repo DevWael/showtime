@@ -132,6 +132,9 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
         private val usual = DefaultDataSource.Factory(context)
 
         @Volatile var out = false
+
+        /** How long it takes to let go of a file. Old drives are slow. */
+        @Volatile var closeMs = 0L
         override fun createDataSource(): DataSource {
             val source = usual.createDataSource()
             return object : DataSource by source {
@@ -143,6 +146,13 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                     if (out) throw IOException("No drive")
                     return source.read(buffer, offset, length)
+                }
+
+                override fun close() {
+                    // The player interrupts this thread, which a slow drive does not care about.
+                    val until = System.nanoTime() + closeMs * 1_000_000
+                    while (System.nanoTime() < until) Thread.onSpinWait()
+                    source.close()
                 }
 
                 override fun getResponseHeaders() = source.responseHeaders

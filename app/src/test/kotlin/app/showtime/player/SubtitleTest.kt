@@ -4,8 +4,10 @@ package app.showtime.player
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.Format
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.text.CuesWithTiming
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.SubtitlesOn
@@ -74,6 +76,23 @@ class SubtitleTest {
         s.keepAround(60_000_000)
         for (t in listOf(50_000L, 70_000)) assertEquals(listOf("$t"), s.says(t))
         for (t in listOf(5_000L, 110_000)) assertEquals(emptyList<String>(), s.says(t))
+    }
+
+    @Test
+    fun `lines of another track are not taken, and those of this one stay however late it opens`() {
+        fun cues(text: String) = CuesWithTiming(listOf(Cue.Builder().setText(text).build()), 1_000_000, 1_000_000)
+        val english = Format.Builder().setId("3").build()
+        val italian = Format.Builder().setId("4").build()
+        val s = CueStore()
+        s.follow(english)
+        s.add(cues("Hello"), english)
+        s.follow(italian)
+        s.add(cues("Ciao"), italian)
+        s.add(cues("Hello"), english)
+        s.follow(italian)
+        assertEquals(listOf("Ciao"), s.says(1_500))
+        s.follow(null)
+        assertEquals(emptyList<String>(), s.says(1_500))
     }
 
     // ---- Files
