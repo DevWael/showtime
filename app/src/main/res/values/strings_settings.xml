@@ -1,3 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the settings folder. Each name starts with settings_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <string name="settings_car">In the car</string>
+    <string name="settings_picture">Picture</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_subtitles">Subtitles</string>
+    <string name="settings_storage">Storage</string>
+
+    <!-- In the car -->
+    <string name="settings_side">Put the controls nearest the driver</string>
+    <string name="settings_side_left">Driver on\nthe left</string>
+    <string name="settings_side_right">Driver on\nthe right</string>
+    <string name="settings_start">When the car starts</string>
+    <string name="settings_start_playing">Start playing</string>
+    <string name="settings_stay_paused">Stay paused</string>
+    <string name="settings_day_night">Day and night</string>
+    <string name="settings_auto">Auto</string>
+    <string name="settings_day">Day</string>
+    <string name="settings_night">Night</string>
+
+    <!-- Picture -->
+    <string name="settings_brightness">Brightness</string>
+    <string name="settings_whole_film">Whole\nfilm</string>
+    <string name="settings_fill_screen">Fill\nscreen</string>
+    <string name="settings_colours">Colours</string>
+    <string name="settings_natural">Natural</string>
+    <string name="settings_vivid">Vivid</string>
+    <string name="settings_dim_night">Dim at night</string>
+    <string name="settings_dim_paused">Dim when paused</string>
+
+    <!-- Sound -->
+    <string name="settings_volume">Volume</string>
+    <string name="settings_mute">Mute</string>
+    <string name="settings_unmute">Turn the sound back on</string>
+    <string name="settings_seats">Play sound for</string>
+    <string name="settings_everyone">Everyone</string>
+    <string name="settings_driver">Driver</string>
+    <string name="settings_front">Front seats</string>
+    <string name="settings_back">Back seats</string>
+    <string name="settings_clearer">Clearer voices</string>
+    <string name="settings_soften">Soften loud scenes</string>
+    <string name="settings_language">Language to try first</string>
+    <string name="settings_language_own">The film’s own language</string>
+    <string name="settings_language_own_short">The film’s own</string>
+    <string name="settings_back_to_sound">Back to sound settings</string>
+
+    <!-- Subtitles -->
+    <string name="settings_subtitles_look">How subtitles look</string>
+    <string name="settings_example">That’s it?</string>
+    <string name="settings_subtitles_on">Turn them on</string>
+    <string name="settings_every_film">Every film</string>
+    <string name="settings_when_i_ask">When I ask</string>
+    <string name="settings_text_size">Text size</string>
+    <string name="settings_small">Small</string>
+    <string name="settings_medium">Medium</string>
+    <string name="settings_large">Large</string>
+    <string name="settings_very_large">Very large</string>
+    <string name="settings_smaller">Smaller text</string>
+    <string name="settings_larger">Larger text</string>
+    <string name="settings_text_background">Text background</string>
+    <string name="settings_dark_box">Dark box</string>
+    <string name="settings_none">None</string>
+
+    <!-- Storage -->
+    <string name="settings_where">Where your videos are</string>
+    <string name="settings_eject">Eject</string>
+    <string name="settings_eject_drive">Eject the %1$s</string>
+    <string name="settings_ejecting">One moment</string>
+    <string name="settings_safe">Safe to take out.</string>
+    <string name="settings_busy">Still in use. Close other apps and try again.</string>
+    <plurals name="settings_still_waiting">
+        <item quantity="one">%1$d film in Up next is on it.</item>
+        <item quantity="other">%1$d films in Up next are on it.</item>
+    </plurals>
+</resources>
