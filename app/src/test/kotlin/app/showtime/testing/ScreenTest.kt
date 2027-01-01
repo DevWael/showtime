@@ -19,13 +19,17 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.nav.LocalAppGraph
 import app.showtime.core.ui.DesignCanvas
@@ -113,15 +117,26 @@ abstract class ScreenTest {
         }
     }
 
-    /** After [screenTest]: each of these one-line texts is whole, and no smaller than the smallest text allowed. */
-    fun assertFits(vararg texts: String) {
+    /**
+     * After [screenTest]: each of these one-line texts is there [count] times, whole, and drawn no smaller than 24sp, the
+     * smallest text allowed. A text that shrank to fit still reports the size it started with, so its width is compared
+     * with the same text at 24sp.
+     */
+    fun assertFits(vararg texts: String, count: Int = 1) {
         for (text in texts) {
-            val results = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(text, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-            val line = results.single()
-            assertFalse("$text is cut off", line.hasVisualOverflow || line.isLineEllipsized(0))
-            assertTrue("$text is too small", line.layoutInput.style.fontSize.value >= 24f)
+            val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(count)
+            repeat(count) { i ->
+                val results = mutableListOf<TextLayoutResult>()
+                nodes[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { layout -> layout(results) }
+                val line = results.single()
+                assertFalse("$text is cut off", line.hasVisualOverflow || line.isLineEllipsized(0))
+                val input = line.layoutInput
+                val smallest = TextMeasurer(
+                    input.fontFamilyResolver, LocaleList("en"), input.density, input.layoutDirection,
+                ).measure(input.text, input.style.copy(fontSize = 24.sp), softWrap = false)
+                val size = 24 * line.multiParagraph.maxIntrinsicWidth / smallest.multiParagraph.maxIntrinsicWidth
+                assertTrue("$text is drawn at ${size}sp", size >= 23.9f)
+            }
         }
     }
 

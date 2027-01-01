@@ -17,7 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.unit.dp
 import app.showtime.R
 import app.showtime.core.model.Page
@@ -60,9 +61,11 @@ class GalleryScreens : ScreenTest() {
     @Test fun rowsRight() = screenTest("Gallery-rows-right", rightHand = true) { Rows() }
     @Test fun rowsInASmallPanel() {
         screenTest("Gallery-panel-small", compact = true) { SmallPanel() }
-        assertFits("Text size", "Medium", "Speed", "1.25×", "Timing", "0.5 s later", "Sooner", "Later")
+        assertFits("Text size", "Very large", "Speed", "1.25×", "0.5 s sooner", "10.5 s later", "10.5 s sooner")
+        for (word in listOf("Timing", "Sooner", "Later")) assertFits(word, count = 3)
         for (button in listOf("Smaller text", "Larger text", "Slower", "Faster", "Half a second sooner", "Half a second later")) {
-            compose.onNodeWithContentDescription(button).assertWidthIsAtLeast(76.dp).assertHeightIsAtLeast(76.dp)
+            compose.onAllNodesWithContentDescription(button).onFirst()
+                .assertWidthIsAtLeast(76.dp).assertHeightIsAtLeast(76.dp)
         }
     }
 
@@ -135,14 +138,34 @@ class GalleryScreens : ScreenTest() {
     }
 
     @Composable
+    private fun Timing(value: String) = StepperRow(
+        "Timing", value, {}, {}, "Half a second sooner", "Half a second later", lessWord = "Sooner", moreWord = "Later",
+    )
+
+    /** As wide as on a settings page beside the menu, and as in the panel of the large canvas. */
+    @Test fun rowsWithRoom() {
+        screenTest("Gallery-steppers-wide", compact = true) {
+            Sheet {
+                Column(Modifier.width(628.dp), Arrangement.spacedBy(12.dp)) {
+                    StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
+                    Timing("10.5 s sooner")
+                }
+                Column(Modifier.width(504.dp), Arrangement.spacedBy(12.dp)) {
+                    StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
+                    Timing("10.5 s sooner")
+                }
+            }
+        }
+        for (text in listOf("Text size", "Very large", "Timing", "10.5 s sooner", "Sooner", "Later")) assertFits(text, count = 2)
+    }
+
+    @Composable
     private fun SmallPanel() = PanelFrame("Subtitles", {}) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            StepperRow("Text size", "Medium", {}, {}, "Smaller text", "Larger text")
+        // Closer together than in the app, so that all five fit.
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
             StepperRow("Speed", "1.25×", {}, {}, "Slower", "Faster")
-            StepperRow(
-                "Timing", "0.5 s later", {}, {}, "Half a second sooner", "Half a second later",
-                lessWord = "Sooner", moreWord = "Later",
-            )
+            for (value in listOf("0.5 s sooner", "10.5 s later", "10.5 s sooner")) Timing(value)
         }
     }
 
