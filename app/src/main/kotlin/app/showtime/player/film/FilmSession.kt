@@ -24,6 +24,7 @@ import app.showtime.core.model.WhenCarStarts
 import app.showtime.core.nav.AppGraph
 import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
+import app.showtime.core.nav.StackEntry
 import app.showtime.player.chapters.ChapterReader
 import app.showtime.player.chapters.Chapters
 import app.showtime.player.chapters.Chapter
@@ -79,7 +80,7 @@ class FilmSession(
 
     private val settings: AppSettings get() = graph.settings.settings.value
     private var inFront = false
-    private var shown: Destination.Player? = null
+    private var shown: StackEntry? = null
 
     /** The viewer wants it to play. Stays true while it is held, in the background, or stopped by a broken drive. */
     private var wanted = true
@@ -107,7 +108,7 @@ class FilmSession(
             // Nobody can have opened a film before that, so one that is there already was open when the app was last killed.
             var fromBefore = true
             graph.navigator.stack.collect {
-                show(it.last().destination as? Destination.Player, fromBefore)
+                show(it.last(), fromBefore)
                 fromBefore = false
             }
         }
@@ -133,14 +134,16 @@ class FilmSession(
         closePlayer()
     }
 
-    private fun show(d: Destination.Player?, fromBefore: Boolean) {
+    private fun show(entry: StackEntry, fromBefore: Boolean) {
         val before = shown
-        shown = d
+        val d = entry.destination as? Destination.Player
+        // The entry, as the same film may be asked for from its start twice in a row.
+        shown = entry.takeIf { d != null }
         if (d == null) {
             if (before != null) close()
             return
         }
-        if (d == before) return
+        if (entry == before) return
         val same = film.value.video?.id == d.videoId && film.value.ending == null
         if (same && d.startMs == null) return
         if (same && d.startMs != null && player.value != null) {
@@ -256,9 +259,9 @@ class FilmSession(
         if (shown != null) leave { graph.navigator.back() }
     }
 
-    /** One way out only, whatever else happens at the same moment. */
+    /** One way out only, whatever else happens at the same moment, and never from a page that was opened meanwhile. */
     private inline fun leave(go: () -> Unit) {
-        if (leaving || graph.navigator.stack.value.last().destination !is Destination.Player) return
+        if (leaving || graph.navigator.stack.value.last() != shown) return
         leaving = true
         go()
     }
@@ -328,6 +331,8 @@ class FilmSession(
         scope.launch {
             graph.videos.markWatched(video.id)
             if (film.value.video?.id != video.id) return@launch
+            // The viewer started it again in this very moment.
+            if (player.value.let { it != null && it.playbackState != Player.STATE_ENDED }) return@launch
             when (val next = after(video)) {
                 WhatNext.Again -> again()
                 WhatNext.Nothing -> leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }

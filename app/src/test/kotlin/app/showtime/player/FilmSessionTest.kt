@@ -18,6 +18,7 @@ import app.showtime.player.TestMedia.Mark
 import app.showtime.player.TestMedia.Spoken
 import app.showtime.testing.Samples
 import java.io.File
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -855,5 +856,97 @@ class FilmSessionTest {
         assertEquals(0, on.film.durationMs)
         assertFalse("Media3 can only start this one again", on.film.canJump)
         assertTrue(on.place > 3_000)
+    }
+
+    // ---- A tap in Up next on the film that is already there
+
+    /** What Up next does: the film leaves the list and starts from the beginning. */
+    private fun tapInUpNext(id: Long) {
+        on.graph.queue.entries.value.find { it.video.id == id }?.let { runBlocking { on.graph.queue.remove(it.entryId) } }
+        on.graph.navigator.replace(Destination.Player(id, 0))
+    }
+
+    private fun playsFromTheStart() {
+        on.until("it starts again") { on.film.ending == null && on.player?.isPlaying == true && on.place < 2_000 }
+        on.run(200)
+        assertEquals(Destination.Player(1, 0), on.page)
+        assertTrue("saved ${on.stored(1).positionMs}", on.stored(1).positionMs < 2_500)
+        assertEquals(1L, on.film.video?.id)
+    }
+
+    @Test
+    fun `the same film tapped in Up next starts again, every time`() {
+        unit(one, one, one).begin()
+        on.open(1, 10_000)
+        repeat(3) {
+            tapInUpNext(1)
+            playsFromTheStart()
+            on.session.seekTo(20_000)
+            on.run(100)
+            near(20_000, on.stored(1).positionMs)
+        }
+        assertEquals(0, on.graph.queue.entries.value.size)
+        assertEquals("Home and the film", 2, on.graph.navigator.stack.value.size)
+    }
+
+    @Test
+    fun `also when it is paused`() {
+        unit(one, one).begin()
+        on.open(1, 0)
+        on.session.seekTo(20_000)
+        on.session.pause()
+        on.run(100)
+        tapInUpNext(1)
+        playsFromTheStart()
+        on.graph.navigator.back()
+        on.run(100)
+        assertTrue("saved ${on.stored(1).positionMs}", on.stored(1).positionMs < 2_500)
+    }
+
+    @Test
+    fun `also on the end page, and when nothing else waits`() {
+        unit(one).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        on.until("it is over") { on.film.ending != null }
+        tapInUpNext(1)
+        playsFromTheStart()
+        on.run(12_000)
+        assertEquals("No countdown from before", Destination.Player(1, 0), on.page)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    @Test
+    fun `the end page does not take away what was tapped when the list tells of it late`() {
+        unit(one).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        on.until("it is over") { on.film.ending != null }
+        val entry = on.graph.queue.entries.value.single()
+        // The page has changed and the session has not been told yet.
+        on.graph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            on.graph.navigator.replace(Destination.Player(1, 0))
+            on.graph.queue.remove(entry.entryId)
+        }
+        playsFromTheStart()
+    }
+
+    @Test
+    fun `also in the moment in which it ends`() {
+        unit(two).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        var tapped = false
+        on.player!!.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state != ExoPlayer.STATE_ENDED || tapped) return
+                tapped = true
+                on.graph.navigator.replace(Destination.Player(1, 0))
+            }
+        })
+        on.until("it ended") { tapped }
+        playsFromTheStart()
+        on.run(1_000)
+        assertNull(on.film.ending)
     }
 }
