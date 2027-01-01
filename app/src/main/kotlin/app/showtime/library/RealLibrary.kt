@@ -131,6 +131,7 @@ class RealLibrary(
 
     override val scan = MutableStateFlow<ScanState>(ScanState.Idle)
     override val access = MutableStateFlow(context.videoAccess())
+    override val folders = MutableStateFlow<Set<String>?>(null)
 
     /** True once the drives that are in have been counted, so nothing looks plugged in that is not. */
     val drivesKnown = MutableStateFlow(false)
@@ -636,6 +637,7 @@ class RealLibrary(
                 noteAsked(grant.volumeId, false)
             }
         }
+        folders.value = usable.keys.toSet()
         return usable
     }
 
@@ -656,6 +658,7 @@ class RealLibrary(
                     dao.grants().filter { it.volumeId == volumeId }.forEach { dao.removeGrant(it.treeUri) }
                     dao.saveGrant(FolderGrantRow(folder.toString(), volumeId, System.currentTimeMillis()))
                 }
+                folders.update { it.orEmpty() + volumeId }
                 FolderAnswer.SAVED
             }
         }

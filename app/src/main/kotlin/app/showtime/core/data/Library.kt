@@ -45,10 +45,14 @@ interface LibraryRepository {
     /** Opens the system's folder picker on this drive. Null when it makes no sense or the unit has no picker. */
     fun folderRequest(volumeId: String): Intent? = null
 
+    /** Drives with a folder that was opened and is still ours to read. Null until known. */
+    val folders: StateFlow<Set<String>?> get() = NoFolders
+
     /** The picker's answer, null when the viewer went back. Anything but "other drive" settles the question. */
     suspend fun useFolder(volumeId: String, folder: Uri?): FolderAnswer = FolderAnswer.FAILED
 }
 
+private val NoFolders: StateFlow<Set<String>?> = MutableStateFlow(emptySet())
 private val FullAccess: StateFlow<VideoAccess> = MutableStateFlow(VideoAccess.ALL)
 
 /** Made by the library package. Null when there is no picture to be had. */

@@ -1,9 +1,17 @@
 package app.showtime.screens
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import android.provider.Settings
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -24,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
@@ -36,6 +45,7 @@ import app.showtime.core.ui.guardTaps
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DayNight
 import app.showtime.core.model.DriverSide
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.PictureColours
 import app.showtime.core.model.PictureFit
 import app.showtime.core.model.QueueEntry
@@ -53,6 +63,7 @@ import app.showtime.core.nav.SettingsPage
 import app.showtime.core.ui.DesignCanvas
 import app.showtime.core.ui.LocalFilmBounds
 import app.showtime.core.ui.ShowtimeTheme
+import app.showtime.settings.inPages
 import app.showtime.testing.FakeEjector
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeRecentSearches
@@ -119,6 +130,21 @@ abstract class PageActions : ScreenTest() {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     protected fun gone(text: String) = compose.onAllNodesWithText(text).assertCountEquals(0)
+}
+
+/** Whatever Android is asked to open, the viewer comes back with a folder. */
+@Composable
+internal fun Answered(content: @Composable () -> Unit) {
+    val owner = remember {
+        object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(Uri.parse("content://folder")))
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner, content)
 }
 
 class SettingsActions : PageActions() {
@@ -263,6 +289,61 @@ class SettingsActions : PageActions() {
         page(SettingsPage.STORAGE)
         tapFast("Eject the USB drive")
         assertEquals(1, graph.ejector.openedSettings)
+    }
+
+    // ---- More films, through a folder
+
+    private val more = "Look for more films"
+    private fun folders(answer: FolderAnswer = FolderAnswer.SAVED) {
+        graph.library.folderPicker = Intent("pick")
+        graph.library.folderAnswer = answer
+        show { Answered { graph.modules.settings.Settings(Destination.Settings(SettingsPage.STORAGE)) } }
+    }
+
+    @Test fun withoutAPickerNobodyIsSentToOne() {
+        page(SettingsPage.STORAGE)
+        gone(more)
+    }
+
+    @Test fun theTabletHasNoSuchRow() {
+        graph.library.volumes.value = listOf(Samples.tablet)
+        folders()
+        gone(more)
+    }
+
+    @Test fun theRowGoesOnceAFolderIsOpened() {
+        graph.library.volumes.value = listOf(Samples.usb, Samples.tablet)
+        folders()
+        tap(more)
+        assertEquals(listOf<Any?>(Uri.parse("content://folder")), graph.library.foldersUsed)
+        gone(more)
+        // Taken back in the settings of the unit.
+        graph.library.folders.value = emptySet()
+        compose.waitForIdle()
+        compose.onNodeWithText(more).assertIsDisplayed()
+    }
+
+    @Test fun anotherDriveIsSaidAndCanBeTriedAgain() {
+        graph.library.volumes.value = listOf(Samples.usb, Samples.tablet)
+        folders(FolderAnswer.OTHER_DRIVE)
+        val words = "That was somewhere else. Please choose the USB drive."
+        gone(words)
+        tap(more)
+        compose.onNodeWithText(words).assertIsDisplayed()
+        graph.library.folderAnswer = FolderAnswer.SAVED
+        tap(more)
+        gone(words)
+        gone(more)
+    }
+
+    @Test fun aPageHoldsWhatFits() {
+        fun pages(vararg heights: Int) = inPages(heights.toList(), room = 552, gap = 16, turn = 80) { it }
+        assertEquals(listOf(listOf(164, 164, 164)), pages(164, 164, 164))
+        assertEquals(listOf(listOf(164, 164), listOf(164, 164), listOf(164)), pages(164, 164, 164, 164, 164))
+        assertEquals(listOf(listOf(262, 262)), pages(262, 262))
+        assertEquals(listOf(listOf(262), listOf(262, 164)), pages(262, 262, 164))
+        assertEquals("one that is too large has a page of its own", listOf(listOf(900), listOf(164)), pages(900, 164))
+        assertEquals(listOf(emptyList<Int>()), pages())
     }
 
     @Test fun openingTheUnitsPageIsNotSafeYet() {

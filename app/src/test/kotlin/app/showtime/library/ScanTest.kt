@@ -338,6 +338,33 @@ class ScanTest {
     }
 
     @Test
+    fun aFolderAddsTheKindsAndroidHides() = runBlocking {
+        withPicker()
+        unit.media.volumes += ID
+        unit.video(ID, "Spring.mp4")
+        unit.put(USB)
+        unit.documents.files += listOf("$USB:Spring.mp4", "$USB:Old.divx", "$USB:Disc.vob")
+        unit.documents.sizes["$USB:Disc.vob"] = 1_000_000
+        unit.heads.starts["$USB:Disc.vob"] = byteArrayOf(0, 0, 1, 0xBA.toByte())
+        assertNull("not known yet", library.folders.value)
+        start()
+        unit.scan()
+        assertEquals("nobody was asked", ScanState.Done, library.scan.value)
+        assertEquals(setOf("Spring.mp4"), unit.shown(ID))
+        assertEquals(emptySet<String>(), library.folders.value)
+        assertEquals(FolderAnswer.OTHER_DRIVE, library.useFolder(ID, TestUnit.tree("9999-0000:")))
+        assertEquals(emptySet<String>(), library.folders.value)
+        assertEquals(FolderAnswer.SAVED, library.useFolder(ID, TestUnit.tree("$USB:")))
+        assertEquals(setOf(ID), library.folders.value)
+        unit.scan()
+        assertEquals(setOf("Spring.mp4", "Old.divx", "Disc.vob"), unit.shown(ID))
+        assertEquals("still kept", setOf(ID), library.folders.value)
+        unit.app.contentResolver.releasePersistableUriPermission(TestUnit.tree("$USB:"), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        unit.scan()
+        assertEquals("taken back", emptySet<String>(), library.folders.value)
+    }
+
+    @Test
     fun aFinalNoIsForgottenOnceTheVideosMayBeSeen() {
         unit.app.libraryNotes.noteFinalNo(true)
         unit.deny()
