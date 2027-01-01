@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="76"
+    android:viewportHeight="76">
+    <group android:translateY="3">
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineJoin="round"
+            android:strokeLineCap="round"
+            android:pathData="M38 9A30 30 0 1 1 10.6 26.8" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3"
+            android:strokeLineJoin="round"
+            android:pathData="M37 0.5v17l-13 -8.5z" />
+    </group>
+    <group android:translateY="3">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M23.34 50.5V46.59H27.68V34.58H23.32V31.5Q24.44 31.41 25.76 30.97Q27.09 30.53 28.39 29.87Q29.69 29.21 30.71 28.49H32.56V46.59H36.72V50.5ZM46.22 50.88Q44.11 50.88 42.67 50.19Q41.24 49.49 40.37 48.08Q39.51 46.67 39.13 44.53Q38.75 42.39 38.75 39.51Q38.75 36.61 39.14 34.48Q39.52 32.34 40.4 30.93Q41.27 29.51 42.72 28.82Q44.16 28.12 46.27 28.12Q48.39 28.12 49.82 28.82Q51.24 29.51 52.1 30.93Q52.95 32.34 53.33 34.48Q53.71 36.61 53.71 39.51Q53.71 42.39 53.33 44.53Q52.94 46.67 52.07 48.08Q51.2 49.49 49.77 50.19Q48.33 50.88 46.22 50.88ZM46.24 47.18Q47.28 47.18 47.85 46.55Q48.41 45.93 48.63 44.61Q48.85 43.28 48.85 41.19V37.84Q48.85 35.7 48.63 34.38Q48.41 33.07 47.85 32.45Q47.28 31.83 46.24 31.83Q45.21 31.83 44.64 32.45Q44.06 33.07 43.84 34.38Q43.62 35.68 43.62 37.81V41.16Q43.62 43.26 43.84 44.6Q44.06 45.93 44.64 46.55Q45.21 47.18 46.24 47.18Z" />
+    </group>
+</vector>
