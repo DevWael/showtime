@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import androidx.core.net.toUri
+import app.showtime.core.device.closeQuietly
 import java.io.Closeable
 import java.io.FileInputStream
 import java.io.IOException

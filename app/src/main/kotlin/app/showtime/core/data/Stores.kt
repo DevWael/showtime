@@ -1,5 +1,6 @@
 package app.showtime.core.data
 
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
 import kotlinx.coroutines.flow.Flow
@@ -8,7 +9,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 
 /**
  * Films that are not to be shown though their rows stay, by drive and then path: the library could not find them, or
@@ -22,7 +22,8 @@ internal fun Map<String, Map<String, Any>>.hides(film: VideoView) = this[film.vo
 
 /**
  * Videos as the viewer knows them. [Video.available] follows the `mounted` mark of the drive, so setting that once
- * ([VolumeDao.setMounted]) turns films, queue and search grey together.
+ * ([VolumeDao.setMounted]) turns films, queue and search grey together. A drive that is going is out at once, before
+ * anyone has written that down.
  */
 interface VideoStore {
     /** Newest first. Null means every drive, also those which are out. Hidden films are left out. */
@@ -52,14 +53,16 @@ interface VideoStore {
 class RoomVideoStore(
     private val dao: VideoDao,
     private val hidden: HiddenFilmPaths = NothingHidden,
+    /** Drives on their way out, as [app.showtime.core.device.DriveFiles] has them. */
+    private val going: StateFlow<Set<String>> = NothingGoing,
     private val now: () -> Long = System::currentTimeMillis,
 ) : VideoStore {
-    override fun observe(volumeId: String?) = combine(dao.observe(volumeId), hidden.filterNotNull()) { list, away ->
-        list.filterNot(away::hides).map(VideoView::toVideo)
+    override fun observe(volumeId: String?) = combine(dao.observe(volumeId), hidden.filterNotNull(), going) { list, away, out ->
+        list.filterNot(away::hides).map { it.toVideo(out) }
     }.distinctUntilChanged()
 
-    override fun observeOne(id: Long) = dao.observeOne(id).map { it?.toVideo() }
-    override suspend fun find(id: Long) = dao.find(id)?.toVideo()
+    override fun observeOne(id: Long) = combine(dao.observeOne(id), going) { film, out -> film?.toVideo(out) }.distinctUntilChanged()
+    override suspend fun find(id: Long) = dao.find(id)?.toVideo(going.value)
     override suspend fun upsert(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean) =
         dao.replaceScan(volumeId, rows, removeMissing)
 
@@ -79,7 +82,10 @@ class RoomVideoStore(
     )
 }
 
-fun VideoView.toVideo() = Video(
+/** [going]: drives on their way out. */
+fun VideoView.canPlay(going: Set<String>) = mounted && volumeId !in going
+
+fun VideoView.toVideo(going: Set<String> = emptySet()) = Video(
     id = id,
     volumeId = volumeId,
     volumeKind = volumeKind,
@@ -96,7 +102,7 @@ fun VideoView.toVideo() = Video(
     watched = watched,
     lastPlayedAt = lastPlayedAt,
     subtitleLanguages = subtitleLanguages,
-    available = mounted,
+    available = canPlay(going),
     fromCamera = fromCamera,
 )
 

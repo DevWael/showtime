@@ -20,6 +20,7 @@ import app.showtime.core.data.Thumbnails
 import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.nextPlayable
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.device.Ejector
 import app.showtime.core.device.LevelBefore
 import app.showtime.core.device.PlayerSession
@@ -319,6 +320,7 @@ class FakeAppGraph(override val context: Context) : AppGraph {
     override val database: ShowtimeDatabase by lazy {
         Room.inMemoryDatabaseBuilder(context, ShowtimeDatabase::class.java).allowMainThreadQueries().build()
     }
+    override val driveFiles = DriveFiles()
     override var volume = FakeVolumeControl()
     override var seatAudio = FakeSeatAudio()
     override var ejector = FakeEjector()

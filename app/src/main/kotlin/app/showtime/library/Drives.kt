@@ -6,9 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import android.os.StatFs
 import android.os.SystemClock
 import android.os.storage.StorageManager
@@ -16,10 +21,12 @@ import android.os.storage.StorageVolume
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.model.VolumeKind
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +35,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.Executor
 
 /** The unit's own storage, as MediaStore calls it. Every other drive goes by its lower case uuid. */
 const val BUILT_IN = MediaStore.VOLUME_EXTERNAL_PRIMARY
@@ -69,7 +77,10 @@ fun volumeKind(
     return before ?: if (usbStorageAttached == false) VolumeKind.SD else VolumeKind.USB
 }
 
-/** Watches drives come and go. [onLeaving] is called at the first sign that one goes, on a background thread. */
+/**
+ * Watches drives come and go. At the first sign that one goes, everything in [files] on it is shut, before anything else
+ * happens. [onLeaving] is called right after that sign, on a background thread.
+ */
 class Drives(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -79,6 +90,11 @@ class Drives(
     /** How large a drive is and how much of it is used. Asks the drive itself, so it can take for ever. */
     private val space: (StorageVolume) -> Pair<Long, Long> = { context.spaceOn(it) },
     private val onSystemScan: (finished: Boolean) -> Unit = {},
+    private val files: DriveFiles = DriveFiles(),
+    /** Where the signs are heard. Null for a thread of its own: the main one can be busy just then. */
+    private val signs: Looper? = null,
+    /** For a question that must not hold up the next sign. */
+    private val aside: Executor = Executor { Thread(it, "usb").start() },
 ) {
     private val storage = context.getSystemService(StorageManager::class.java)
     private val usb = context.getSystemService(UsbManager::class.java)
@@ -88,8 +104,9 @@ class Drives(
     val mounted: StateFlow<List<Drive>?> = state
 
     /**
-     * For the marks below only. Nothing that asks the system or a drive happens while it is held: a drive on its way
-     * out can keep such a question waiting for a long time.
+     * For the marks below and those in [files], which have to change together. Nothing that asks the system or a drive
+     * happens while it is held: a drive on its way out can keep such a question waiting for a long time. Nor is a file
+     * shut.
      */
     private val lock = Any()
 
@@ -99,7 +116,7 @@ class Drives(
     private val systemScanning = HashSet<String>()
     private var changes = 0
 
-    /** What Android tells us, in the order it came. */
+    /** What the scanner tells us, in the order it came. */
     private val news = io.limitedParallelism(1)
     private val looks = Channel<Unit>(Channel.CONFLATED)
 
@@ -142,15 +159,28 @@ class Drives(
         }
         // Open to other apps: the scanner's words come from the media provider, which is an app like any other, and some
         // units have a storage service of their own. Nobody else can send these, Android protects the names.
+        val own = if (signs == null) HandlerThread("drives", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() } else null
+        val hears = Handler(signs ?: own!!.looper)
         for (filter in listOf(comeAndGo, scanner, plug)) {
-            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            ContextCompat.registerReceiver(context, receiver, filter, null, hears, ContextCompat.RECEIVER_EXPORTED)
         }
-        if (Build.VERSION.SDK_INT >= 30) {
+        val callback = if (Build.VERSION.SDK_INT >= 30) Callback() else null
+        if (Build.VERSION.SDK_INT >= 30 && callback != null) {
             try {
-                storage.registerStorageVolumeCallback({ scope.launch(news) { it.run() } }, Callback())
+                // On the same thread, so that all news stays in the order it came.
+                storage.registerStorageVolumeCallback({ hears.post(it) }, callback)
             } catch (_: RuntimeException) {
                 // A unit without it still has the broadcasts.
             }
+        }
+        scope.coroutineContext[Job]?.invokeOnCompletion {
+            try {
+                context.unregisterReceiver(receiver)
+                if (Build.VERSION.SDK_INT >= 30 && callback != null) storage.unregisterStorageVolumeCallback(callback)
+            } catch (_: RuntimeException) {
+                // Never registered.
+            }
+            own?.quitSafely()
         }
         scope.launch(io) { for (x in looks) look() }
         refresh()
@@ -159,31 +189,47 @@ class Drives(
     @androidx.annotation.RequiresApi(30)
     private inner class Callback : StorageManager.StorageVolumeCallback() {
         override fun onStateChanged(volume: StorageVolume) {
+            val now = System.nanoTime()
             val id = volume.volumeId
-            if (id != null) if (volume.isIn) cameBack(id) else if (known(id)) letGo(id)
+            if (id != null) {
+                if (volume.isIn) cameBack(id) else if (volume.state == Environment.MEDIA_EJECTING || known(id)) letGo(setOf(id), now)
+            }
             refresh()
         }
     }
 
-    /** On the main thread, which must not wait for anything here. */
+    /**
+     * On the thread for signs. What comes and goes is dealt with right here: there is no time to hand it on to anybody,
+     * and the order must stay.
+     */
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val now = System.nanoTime()
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> lookFor(MOUNTING_TAKES_MS)
-                UsbManager.ACTION_USB_DEVICE_DETACHED -> lookFor(listOf(0L, 1_000L))
-                else -> scope.launch(news) { heard(intent.action, intent.volumeId()) }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                    if (device != null && device.isStorage) aside.execute { unplugged(device, now) }
+                    lookFor(listOf(0L, 1_000L))
+                }
+                Intent.ACTION_MEDIA_SCANNER_STARTED -> systemScan(intent.volumeId(), finished = false)
+                Intent.ACTION_MEDIA_SCANNER_FINISHED -> systemScan(intent.volumeId(), finished = true)
+                Intent.ACTION_MEDIA_MOUNTED -> {
+                    intent.volumeId()?.let(::cameBack)
+                    refresh()
+                }
+                else -> {
+                    intent.volumeId()?.let { letGo(setOf(it), now) }
+                    refresh()
+                }
             }
         }
     }
 
-    private fun heard(action: String?, id: String?) {
-        when (action) {
-            Intent.ACTION_MEDIA_SCANNER_STARTED -> systemScan(id, finished = false)
-            Intent.ACTION_MEDIA_SCANNER_FINISHED -> systemScan(id, finished = true)
-            Intent.ACTION_MEDIA_MOUNTED -> if (id != null) cameBack(id)
-            else -> if (id != null) letGo(id)
-        }
-        if (action != Intent.ACTION_MEDIA_SCANNER_STARTED && action != Intent.ACTION_MEDIA_SCANNER_FINISHED) refresh()
+    /** Android does not say which drive this was. With no other one plugged in, it was every drive on USB. */
+    private fun unplugged(device: UsbDevice, sinceNs: Long) {
+        if (usbStorageAttached(except = device.deviceName) != false) return
+        letGo(state.value.orEmpty().filter { it.kind == VolumeKind.USB }.mapTo(HashSet()) { it.id }, sinceNs)
     }
 
     private fun systemScan(id: String?, finished: Boolean) {
@@ -195,25 +241,29 @@ class Drives(
                 systemScanning += id
             }
         }
-        onSystemScan(finished)
+        scope.launch(news) { onSystemScan(finished) }
     }
 
+    /** Its files open again only when a look has found it in. */
     private fun cameBack(id: String) = synchronized(lock) {
         leaving -= id
         changes++
     }
 
-    private fun letGo(id: String) {
-        if (id == BUILT_IN) return
+    private fun letGo(all: Set<String>, sinceNs: Long) {
+        val ids = all - BUILT_IN
+        if (ids.isEmpty()) return
         synchronized(lock) {
-            leaving[id] = now() + BELIEVE_MS
-            systemScanned -= id
-            systemScanning -= id
+            files.mark(ids)
+            ids.forEach { leaving[it] = now() + BELIEVE_MS }
+            systemScanned -= ids
+            systemScanning -= ids
             changes++
-            state.value = state.value?.filter { it.id != id }
+            state.value = state.value?.filter { it.id !in ids }
         }
-        // Shutting files can take a while. Nothing else waits for it.
-        scope.launch(io) { onLeaving(id) }
+        // Nobody else waits for the files. Android does not either.
+        ids.forEach { scope.launch(io) { onLeaving(it) } }
+        files.cut(ids, sinceNs)
         // If it stayed after all, find it again.
         lookFor(listOf(BELIEVE_MS + 500))
     }
@@ -232,6 +282,7 @@ class Drives(
     }
 
     private fun look() {
+        val start = System.nanoTime()
         val (then, away) = synchronized(lock) {
             leaving.entries.removeIf { it.value <= now() }
             changes to leaving.keys.toSet()
@@ -247,8 +298,10 @@ class Drives(
         synchronized(lock) {
             systemScanned -= gone
             systemScanning -= gone
+            if (gone.isNotEmpty()) files.mark(gone)
         }
         gone.forEach { scope.launch(io) { onLeaving(it) } }
+        if (gone.isNotEmpty()) files.cut(gone, start)
         val attached by lazy { usbStorageAttached() }
         val drives = found.map { v ->
             val id = v.volumeId!!
@@ -259,15 +312,20 @@ class Drives(
             )
         }
         // While we were asking, something came or went. Then this is old already.
-        synchronized(lock) { if (then == changes) state.value = drives else refresh() }
+        synchronized(lock) {
+            if (then == changes) {
+                state.value = drives
+                drives.forEach { files.back(it.id) }
+            } else {
+                refresh()
+            }
+        }
     }
 
-    private fun usbStorageAttached(): Boolean? = try {
+    /** Null when the unit cannot tell. [except] is a device that was just pulled out. */
+    private fun usbStorageAttached(except: String? = null): Boolean? = try {
         if (!context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST)) null else {
-            usb?.deviceList?.values?.any { device ->
-                (0 until device.interfaceCount)
-                    .any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
-            }
+            usb?.deviceList?.values?.any { it.isStorage && it.deviceName != except }
         }
     } catch (_: RuntimeException) {
         null
@@ -278,6 +336,9 @@ class Drives(
         val MOUNTING_TAKES_MS = listOf(1_500L, 4_000L, 8_000L, 15_000L)
     }
 }
+
+private val UsbDevice.isStorage: Boolean
+    get() = (0 until interfaceCount).any { getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
 
 internal val StorageVolume.isIn: Boolean
     get() = state == Environment.MEDIA_MOUNTED || state == Environment.MEDIA_MOUNTED_READ_ONLY

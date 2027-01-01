@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 class SearchModule(private val graph: AppGraph) : FeatureModule {
     internal val indexer by lazy {
         SubtitleIndexer(
-            graph.database, graph.videos, DeviceSubtitles(graph.context),
+            graph.database, graph.videos, DeviceSubtitles(graph.context, graph.driveFiles),
             // 0 is also what it says when it does not know.
             room = { graph.context.filesDir.usableSpace.let { if (it == 0L) Long.MAX_VALUE else it } },
         )

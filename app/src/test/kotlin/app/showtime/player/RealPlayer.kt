@@ -12,7 +12,6 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -22,8 +21,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.test.utils.FakeAudioRenderer
 import androidx.media3.test.utils.FakeVideoRenderer
 import androidx.test.core.app.ApplicationProvider
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.model.Video
 import app.showtime.core.nav.Destination
+import app.showtime.player.film.DriveSource
 import app.showtime.player.film.FilmExtractors
 import app.showtime.player.film.FilmSession
 import app.showtime.player.film.OpenFiles
@@ -53,8 +54,8 @@ import org.robolectric.Shadows.shadowOf
 class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
-    val drive = Drive(context)
-    val files = OpenFiles(context, drive)
+    val drive = Drive(context, graph.driveFiles)
+    val files = OpenFiles(context, graph.driveFiles, drive)
     val made = mutableListOf<ExoPlayer>()
     val effects = RecordedEffects()
 
@@ -146,8 +147,8 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
     }
 
     /** The drive the films are on. Pull it out with [out]. */
-    class Drive(context: Context) : DataSource.Factory {
-        private val usual = DefaultDataSource.Factory(context)
+    class Drive(context: Context, files: DriveFiles = DriveFiles()) : DataSource.Factory {
+        private val usual = DriveSource.Factory(context, files)
         private fun takes(ms: Long) {
             val until = System.nanoTime() + ms * 1_000_000
             while (System.nanoTime() < until) Thread.onSpinWait()

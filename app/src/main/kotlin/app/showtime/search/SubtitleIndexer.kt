@@ -3,7 +3,6 @@ package app.showtime.search
 import android.content.Context
 import android.database.sqlite.SQLiteFullException
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import app.showtime.core.data.SpokenLineIndex
@@ -11,6 +10,8 @@ import app.showtime.core.data.SubtitleIndexRow
 import app.showtime.core.data.SubtitleLineRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.ShowtimeDatabase
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.openUri
 import app.showtime.core.model.SpokenLine
 import app.showtime.core.model.Video
 import java.io.FileInputStream
@@ -51,12 +52,13 @@ internal interface SubtitleSource {
     fun readFilm(film: Video, goOn: () -> Unit): InsideFilm
 }
 
-internal class DeviceSubtitles(private val context: Context) : SubtitleSource {
-    private val files = SubtitleFiles(context)
+internal class DeviceSubtitles(private val context: Context, private val onDrives: DriveFiles) : SubtitleSource {
+    private val files = SubtitleFiles(context, onDrives)
     override fun besides(film: Video) = files.besides(Uri.parse(film.uri))
 
     override fun readFile(file: SubtitleFile, goOn: () -> Unit): ByteArray =
-        context.contentResolver.openInputStream(file.uri)?.use { input ->
+        onDrives.openUri(context.contentResolver, file.uri).whole { open ->
+            val input = open.createInputStream()
             val out = java.io.ByteArrayOutputStream()
             val piece = ByteArray(16 * 1024)
             while (out.size() < BIGGEST_FILE) {
@@ -66,14 +68,12 @@ internal class DeviceSubtitles(private val context: Context) : SubtitleSource {
                 out.write(piece, 0, read)
             }
             out.toByteArray()
-        } ?: throw IOException("no ${file.name}")
-
-    override fun readFilm(film: Video, goOn: () -> Unit): InsideFilm {
-        val open = context.contentResolver.openFileDescriptor(Uri.parse(film.uri), "r") ?: throw IOException("no film")
-        return ParcelFileDescriptor.AutoCloseInputStream(open).use { stream: FileInputStream ->
-            FilmSubtitles.read(stream.channel, goOn)
         }
-    }
+
+    override fun readFilm(film: Video, goOn: () -> Unit): InsideFilm =
+        onDrives.openUri(context.contentResolver, Uri.parse(film.uri), film.volumeId).whole { open ->
+            FileInputStream(open.fileDescriptor).use { FilmSubtitles.read(it.channel, goOn) }
+        }
 
     private companion object {
         /** The longest film has less than 1 MB of text. The rest of a larger file is left. */

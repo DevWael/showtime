@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.util.LruCache
 import androidx.core.graphics.get
 import app.showtime.core.data.Thumbnails
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.readInTime
 import app.showtime.core.model.Video
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -99,7 +101,7 @@ internal fun isBlack(picture: Bitmap): Boolean {
  */
 class FilmPictures(
     private val saved: PictureFiles,
-    private val files: OpenFiles,
+    private val files: DriveFiles,
     private val readers: FilmReaders,
     private val scope: CoroutineScope,
     private val stampOf: suspend (Video) -> String?,
@@ -140,7 +142,7 @@ class FilmPictures(
             withContext(NonCancellable) { files.readInTime(scope, v.id, limitMs) { bestFrame(v, caller) } }
         }
         currentCoroutineContext().ensureActive()
-        if (picture != null) saved.write(key, picture) else if (!files.isLeaving(v.volumeId)) none[key] = v.volumeId
+        if (picture != null) saved.write(key, picture) else if (!files.isGoing(v.volumeId)) none[key] = v.volumeId
         return picture
     }
 
@@ -161,10 +163,10 @@ class FilmPictures(
 
     // ---- Frames while dragging
 
-    private class Open(val videoId: Long, val volumeId: String, val film: OpenFiles.Held<FilmReader>)
+    private class Open(val videoId: Long, val volumeId: String, val film: DriveFiles.Held<FilmReader>)
 
     private val one = Mutex()
-    private class Shot(val film: OpenFiles.Held<FilmReader>, val picture: Bitmap?)
+    private class Shot(val film: DriveFiles.Held<FilmReader>, val picture: Bitmap?)
 
     private var open: Open? = null
 

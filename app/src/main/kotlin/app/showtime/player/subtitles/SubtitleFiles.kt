@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import app.showtime.core.device.filesIn
+import app.showtime.core.device.openUri
 import app.showtime.player.film.OpenFiles
 import java.io.File
 import java.io.IOException
@@ -38,14 +40,16 @@ class SubtitleFiles(
     suspend fun read(file: SubtitleFile): CueStore? = withContext(io) {
         quietly(null) {
             val data = files.counting {
-                context.contentResolver.openInputStream(Uri.parse(file.uri))?.use { it.readNBytesUpTo(SubtitleText.MAX_BYTES + 1) { isActive } }
+                files.onDrives.openUri(context.contentResolver, Uri.parse(file.uri)).whole { open ->
+                    open.createInputStream().use { it.readNBytesUpTo(SubtitleText.MAX_BYTES + 1) { isActive } }
+                }
             }
-            if (data == null || data.size > SubtitleText.MAX_BYTES) null else SubtitleText.parse(file.name, data)
+            if (data.size > SubtitleText.MAX_BYTES) null else SubtitleText.parse(file.name, data)
         }
     }
 
     private fun nextToFile(film: File): List<SubtitleFile> =
-        film.parentFile?.listFiles { f -> isSubtitleFile(f.name) }.orEmpty().map { SubtitleFile(Uri.fromFile(it).toString(), it.name) }
+        film.parentFile?.let(files.onDrives::filesIn).orEmpty().filter { isSubtitleFile(it.name) }.map { SubtitleFile(Uri.fromFile(it).toString(), it.name) }
 
     private fun inMediaStore(film: Uri): List<SubtitleFile> {
         val volume = film.pathSegments.firstOrNull() ?: return emptyList()
@@ -55,15 +59,15 @@ class SubtitleFiles(
         // Android 10 keeps quiet about subtitle files, and lets us look into the folder instead.
         if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && path != null) return nextToFile(File(path))
         if (folder == null) return emptyList()
-        val files = MediaStore.Files.getContentUri(volume)
+        val table = MediaStore.Files.getContentUri(volume)
         return query(
-            files,
+            table,
             arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
             arrayOf(folder),
         ) { it.getLong(0) to it.getString(1) }
             .filter { (_, name) -> name != null && isSubtitleFile(name) }
-            .map { (id, name) -> SubtitleFile(Uri.withAppendedPath(files, id.toString()).toString(), name) }
+            .map { (id, name) -> SubtitleFile(Uri.withAppendedPath(table, id.toString()).toString(), name) }
     }
 
     private fun inFolder(film: Uri): List<SubtitleFile> {
