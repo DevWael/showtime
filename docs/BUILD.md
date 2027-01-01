@@ -15,7 +15,7 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 | Topic | API 29 | 30-32 | 33+ |
 |---|---|---|---|
 | Read videos | `READ_EXTERNAL_STORAGE` | same | `READ_MEDIA_VIDEO`; 34+ also handles "selected videos only" |
-| Delete | `RecoverableSecurityException` flow | `MediaStore.createDeleteRequest` | same |
+| Delete | `WRITE_EXTERNAL_STORAGE`, asked for at the first delete | `MediaStore.createDeleteRequest` | same |
 | Find drives | `MediaStore.getExternalVolumeNames`, `StorageManager`, mount broadcasts | same | same |
 
 - Some units do not index USB drives. If a mounted volume has no MediaStore rows, offer the system folder picker (`ACTION_OPEN_DOCUMENT_TREE`) once and remember the grant.

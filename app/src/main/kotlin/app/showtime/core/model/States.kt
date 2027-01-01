@@ -23,6 +23,9 @@ sealed interface DeleteResult {
 
     /** Android asks the viewer first. Launch [request], then call delete again. */
     data class NeedsConsent(val request: IntentSender) : DeleteResult
+
+    /** Android 10 deletes only with WRITE_EXTERNAL_STORAGE. Ask for it, then call delete again. */
+    data object NeedsPermission : DeleteResult
     data object Failed : DeleteResult
 
     /** It was not there any more, so nothing was erased. It is out of the library. */

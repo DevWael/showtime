@@ -278,8 +278,8 @@ You find the make, model and Android version in the unit's own settings, under "
 
 **Delete on the Android 10 emulator**
 
-1. Allow videos. Delete an mp4 on the tablet and one on an SD card. Android should ask. Say yes, then check with `adb shell ls` that the file is gone.
-2. The same, but say no. The film must stay.
+1. Allow videos. Delete an mp4 on the tablet and one on an SD card. Android usually does not ask again, because videos are allowed already. Check with `adb shell ls` that the file is gone.
+2. Tap **Keep it**, and if Android does ask, say no. The film must stay.
 3. The same with an `.rm` file.
 4. Compare the drive's size in Settings, Storage with `df`.
 

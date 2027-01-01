@@ -1,10 +1,13 @@
 package app.showtime.library
 
+import android.Manifest
 import android.app.RecoverableSecurityException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -52,14 +55,21 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Closeable
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
 
 /** How long to wait for what. Shorter in tests. */
 data class Patience(
@@ -76,6 +86,10 @@ data class Patience(
     val readFilmMs: Long = 10_000,
     /** A folder that is empty is believed at the second look, at least this long after the first. */
     val emptyMs: Long = 5_000,
+    /** A deleted file can stay in sight this long. */
+    val goneMs: Long = 1_000,
+    /** For Android to look again at a file it got wrong. */
+    val listAgainMs: Long = 5_000,
 )
 
 /**
@@ -125,7 +139,9 @@ class RealLibrary(
     private val unreadable = ConcurrentHashMap.newKeySet<String>()
     private val closed = ConcurrentHashMap.newKeySet<String>()
     private val readBefore = ConcurrentHashMap.newKeySet<String>()
-    private val consented = ConcurrentHashMap.newKeySet<Long>()
+
+    /** Android was told to ask whether these may be deleted. */
+    private val consented = ConcurrentHashMap<Long, Target>()
     @Volatile private var aloud = true
     private val asked = MutableStateFlow(0L)
     private val answered = MutableStateFlow(0L)
@@ -328,6 +344,8 @@ class RealLibrary(
         count.show(d.id, null)
         val waited = !wait || waitForSystem(d, count)
         val busyBefore = systemIsReading(d)
+        // Only what was held before this look. It can show a film that a delete takes off the list right after.
+        val held = undeleted.values.filter { it.volumeId == d.id }
         val listing = if (allowed == VideoAccess.NONE) null else index.videos(d.id)
         val listed = listing?.videos
         val known = known(d.id)
@@ -358,6 +376,7 @@ class RealLibrary(
         val settled = !busyBefore && !systemIsReading(d)
         val paths = HashSet(rows.paths)
         val walk = folder?.let { readFolder(d, it, known, paths, listed.orEmpty().mapTo(HashSet()) { v -> v.path }, ::isFilm, count) }
+        for (u in held) if (u.path in paths) undeleted.remove("${u.volumeId}/${u.path}", u)
         doubtful[d.id] = unsure.distinctBy { it.path }
         if (unsure.isNotEmpty()) closed -= d.id
         count.found += paths.size
@@ -366,7 +385,7 @@ class RealLibrary(
         val absent = known.values.filter {
             it.path !in paths && it.path !in perhaps &&
                 // Not among the videos, and the other files could not be asked for.
-                (listing == null || listing.whole || it.fromFolder || "/video/" in it.uri)
+                (listing == null || listing.whole || it.fromFolder || "/video/" in it.uri) && !isHeld(it)
         }
         hidden.keepOnly(d.id, known.keys)
         account(d, allowed, folder, walk, listed, settled, absent)
@@ -663,19 +682,73 @@ class RealLibrary(
 
     // ---- Delete
 
+    /**
+     * The file of a film about to be deleted. [seen]: it was there before. Else "not there" afterwards proves nothing.
+     * [listed]: Android showed it to us. One that is not among the chosen videos any more is not to be held on to.
+     */
+    private class Target(val file: File?, var listed: Boolean) {
+        val seen = file?.isThere() == true
+    }
+
+    /** A film whose delete is running or did not work. */
+    private class Undeleted(val id: Long, val volumeId: String, val path: String, val file: File)
+
+    /** By drive and path. Android can drop these from its list with the file still there. They stay in ours. */
+    private val undeleted = ConcurrentHashMap<String, Undeleted>()
+
+    private fun holdOn(film: VideoView, target: Target) {
+        if (!target.seen || !target.listed) return
+        undeleted["${film.volumeId}/${film.path}"] = Undeleted(film.id, film.volumeId, film.path, target.file!!)
+    }
+
+    private fun letGo(film: VideoView) {
+        undeleted -= "${film.volumeId}/${film.path}"
+    }
+
+    private fun isHeld(film: VideoView): Boolean {
+        val held = undeleted["${film.volumeId}/${film.path}"] ?: return false
+        if (held.file.isThere() != false || !drives.isInNow(film.volumeId)) return true
+        undeleted.remove("${film.volumeId}/${film.path}", held)
+        return false
+    }
+
     override suspend fun delete(id: Long): DeleteResult = withContext(Dispatchers.IO + NonCancellable) {
         // To the end, also when the page that asked is gone.
         val film = database.videos().find(id) ?: return@withContext DeleteResult.NotThere
         // Good for one answer, whatever becomes of it. Whoever says no has to be asked again.
         val agreed = consented.remove(id)
         if (!drives.isInNow(film.volumeId)) return@withContext DeleteResult.Failed
+        // Android 10 would only drop the film from its list.
+        if (Build.VERSION.SDK_INT == 29 && drives.isReadOnly(film.volumeId)) return@withContext DeleteResult.Failed
         files.closeVideo(id)
-        var result = tryDelete(film, film.uri.toUri(), agreed)
-        if (result == null) result = lookFor(film)
-        if (result == DeleteResult.Deleted) {
-            store.remove(id)
-            hidden.seen(film.volumeId, listOf(film.path))
-            drives.refresh()
+        val target = agreed ?: Target(
+            fileOf(film), access.value != VideoAccess.SELECTED || film.fromFolder || exists(film.uri.toUri()) == true,
+        )
+        holdOn(film, target)
+        var said = tryDelete(film, film.uri.toUri(), target, agreed != null)
+        var result = believeTheFile(film, target, said)
+        if (result == null) {
+            said = lookFor(film, target)
+            result = believeTheFile(film, target, said) ?: DeleteResult.Failed
+        }
+        when (result) {
+            DeleteResult.Deleted -> {
+                store.remove(id)
+                hidden.seen(film.volumeId, listOf(film.path))
+                letGo(film)
+                // Else the next scan brings it back.
+                if (said != DeleteResult.Deleted && !film.fromFolder) target.file?.let { listAgain(it) }
+                drives.refresh()
+            }
+            DeleteResult.Failed -> if (target.file?.isThere() == true) {
+                holdOn(film, target)
+                // A scan can have been quicker.
+                if (target.listed) hidden.seen(film.volumeId, listOf(film.path))
+                if (!film.fromFolder && exists(film.uri.toUri()) == false) listAgain(target.file)
+            }
+            // Still held: from 30 on Android deletes before it tells us.
+            is DeleteResult.NeedsConsent -> Unit
+            DeleteResult.NeedsPermission, DeleteResult.NotThere -> letGo(film)
         }
         hidden.save()
         result
@@ -683,24 +756,72 @@ class RealLibrary(
 
     override fun keep(id: Long) {
         consented -= id
+        undeleted.values.removeIf { it.id == id }
+    }
+
+    private fun fileOf(film: VideoView): File? {
+        val listed = if (film.fromFolder) null else try {
+            resolver.query(film.uri.toUri(), arrayOf(MediaStore.Video.Media.DATA), null, null, null)
+                ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
+        } catch (_: RuntimeException) {
+            null
+        }
+        // Dropped from Android's list by the last try, its place is known from then.
+        return listed ?: undeleted["${film.volumeId}/${film.path}"]?.file
+            ?: drives.mounted.value.orEmpty().find { it.id == film.volumeId }?.storage?.root()?.let { File(it, film.path) }
+    }
+
+    /** What Android says of a delete is not always so. Null, "nothing at that address", stays unless the file is gone. */
+    private suspend fun believeTheFile(film: VideoView, target: Target, said: DeleteResult?): DeleteResult? {
+        if (said is DeleteResult.NeedsConsent || said == DeleteResult.NeedsPermission) return said
+        var there = target.file?.isThere()
+        if (said == DeleteResult.Deleted) {
+            // Android can show a file for a moment after it is gone.
+            val until = now() + patience.goneMs
+            while (there == true && now() < until) {
+                delay(50)
+                there = target.file?.isThere()
+            }
+        }
+        // On a drive that is out, no file is there.
+        if (!drives.isInNow(film.volumeId)) return DeleteResult.Failed
+        return when (there) {
+            true -> if (said == null) null else DeleteResult.Failed
+            false -> if (target.seen) DeleteResult.Deleted else said
+            null -> if (target.seen && said == DeleteResult.Deleted) DeleteResult.Failed else said
+        }
+    }
+
+    /** Has Android look at this file again and put its list right. Nobody waits for it. */
+    private fun listAgain(file: File) = scope.launch {
+        withTimeoutOrNull(patience.listAgainMs) {
+            suspendCancellableCoroutine { done ->
+                MediaScannerConnection.scanFile(context, arrayOf(file.path), null) { _, _ -> if (done.isActive) done.resume(Unit) }
+            }
+        }
+        ask()
     }
 
     /** Null when there is nothing at that address, which does not say that the film is gone. */
-    private fun tryDelete(film: VideoView, uri: Uri, agreed: Boolean): DeleteResult? = try {
-        if (uri.authority == DRIVES_AUTHORITY) deleteDocument(uri) else deleteIndexed(film.id, uri, agreed)
+    private fun tryDelete(film: VideoView, uri: Uri, target: Target, agreed: Boolean): DeleteResult? = try {
+        if (uri.authority == DRIVES_AUTHORITY) deleteDocument(uri) else deleteIndexed(film.id, uri, target, agreed)
     } catch (_: RuntimeException) {
         DeleteResult.Failed
     }
 
     /** The index can have been made anew, and then the film has another address. */
-    private suspend fun lookFor(film: VideoView): DeleteResult {
+    private suspend fun lookFor(film: VideoView, target: Target): DeleteResult {
         val drive = drives.mounted.value.orEmpty().find { it.id == film.volumeId } ?: return DeleteResult.Failed
         val listed = if (access.value == VideoAccess.NONE) null else index.videos(film.volumeId)?.videos
         val found = listed?.find { it.path == film.path }
         if (found != null) {
             save(film.volumeId, merge(drive, listOf(found), mapOf(film.path to film)))
-            return tryDelete(film, found.uri.toUri(), agreed = false) ?: DeleteResult.Failed
+            target.listed = true
+            holdOn(film, target)
+            return tryDelete(film, found.uri.toUri(), target, agreed = false) ?: DeleteResult.Failed
         }
+        // Not listed, and there all the same.
+        if (target.file?.isThere() == true) return DeleteResult.Failed
         val folder = usableFolders()[film.volumeId]?.takeIf { it.holds(film.path) }
         val wasRead = when {
             folder != null -> walker.hasAnything(folder)
@@ -721,7 +842,7 @@ class RealLibrary(
         return if (done) DeleteResult.Deleted else DeleteResult.Failed
     }
 
-    private fun deleteIndexed(id: Long, uri: Uri, agreed: Boolean): DeleteResult? {
+    private fun deleteIndexed(id: Long, uri: Uri, target: Target, agreed: Boolean): DeleteResult? {
         // From 30 on Android deletes the file itself once the viewer agrees. When asked again it is gone.
         when (exists(uri)) {
             null -> return DeleteResult.Failed
@@ -729,33 +850,46 @@ class RealLibrary(
             true -> Unit
         }
         if (Build.VERSION.SDK_INT >= 30) {
-            consented += id
+            consented[id] = target
             return DeleteResult.NeedsConsent(MediaStore.createDeleteRequest(resolver, listOf(uri)).intentSender)
         }
-        // Android 10 takes a film off its list also when the file itself would not go, and says nothing of it.
-        val file = resolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)
-            ?.use { if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)) else null }
+        // Without it Android 10 asks for each file, and after a yes drops the film from its list and leaves the file.
+        if (context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            return DeleteResult.NeedsPermission
+        }
         return try {
-            val gone = resolver.delete(uri, null, null) > 0 && file?.exists() != true
-            if (gone) DeleteResult.Deleted else DeleteResult.Failed
-        } catch (e: SecurityException) {
-            if (e is RecoverableSecurityException) {
-                DeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
-            } else {
-                DeleteResult.Failed
-            }
+            if (resolver.delete(uri, null, null) > 0) DeleteResult.Deleted else DeleteResult.Failed
+        } catch (e: RecoverableSecurityException) {
+            // A unit that asks for each file all the same.
+            DeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
         }
     }
 
     /** Null when Android will not say. */
     private fun exists(uri: Uri): Boolean? {
         if (access.value == VideoAccess.NONE) return null
-        return resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() }
+        return try {
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() }
+        } catch (_: RuntimeException) {
+            null
+        }
     }
 
     private companion object {
         const val ASKED = "folder_asked"
     }
+}
+
+/** Null when it cannot be told, as on a drive with read errors. */
+private fun File.isThere(): Boolean? = try {
+    Files.readAttributes(toPath(), BasicFileAttributes::class.java)
+    true
+} catch (_: NoSuchFileException) {
+    false
+} catch (_: IOException) {
+    null
+} catch (_: RuntimeException) {
+    null
 }
 
 private val VideoView.fromFolder get() = uri.startsWith("content://$DRIVES_AUTHORITY/")
