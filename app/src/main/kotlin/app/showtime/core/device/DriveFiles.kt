@@ -117,21 +117,24 @@ class DriveFiles(private val clockNs: () -> Long = System::nanoTime) {
         // A reader without a file of its own is the file. One that is still being opened has neither, and ends by itself.
         val files = gone.sumOf { it.files.size.coerceAtLeast(if (it.reader != null) 1 else 0) }
         val left = CountDownLatch(files)
+        val shut = AtomicInteger()
         for (entry in gone) {
             val first = entry.files.ifEmpty { listOfNotNull(entry.reader) }
             val reader = entry.reader.takeIf { entry.files.isNotEmpty() }
             val open = AtomicInteger(first.size)
             for (file in first) closers.execute {
                 file.closeQuietly()
+                if (shut.incrementAndGet() == files) say(files, sinceNs)
                 left.countDown()
                 if (open.decrementAndGet() == 0) reader?.closeQuietly()
             }
         }
-        val all = left.await(mostMs, TimeUnit.MILLISECONDS)
-        if (new || files > 0) {
-            val ms = (clockNs() - sinceNs) / 1_000_000
-            Log.i(TAG, "A drive is going: ${files - left.count} of $files open files shut, $ms ms after the sign" + if (all) "" else ". The rest hangs")
-        }
+        if (!left.await(mostMs, TimeUnit.MILLISECONDS)) Log.w(TAG, "${left.count} of $files open files take longer than $mostMs ms to shut")
+        if (files == 0 && new) say(0, sinceNs)
+    }
+
+    private fun say(files: Int, sinceNs: Long) {
+        Log.i(TAG, "A drive is going: $files open files shut, ${(clockNs() - sinceNs) / 1_000_000} ms after the sign")
     }
 
     /** The drive is in again, or stayed after all. */
@@ -169,12 +172,13 @@ class DriveFiles(private val clockNs: () -> Long = System::nanoTime) {
         const val UNSURE_NS = 8_000_000_000L
 
         private val number = AtomicInteger()
-        private val closers = ThreadPoolExecutor(0, Int.MAX_VALUE, 10, TimeUnit.SECONDS, SynchronousQueue()) { run ->
+        /** Two always stand ready, and have shut something before: on a slow unit that first time alone costs too long. */
+        private val closers = ThreadPoolExecutor(2, Int.MAX_VALUE, 10, TimeUnit.SECONDS, SynchronousQueue()) { run ->
             Thread({
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
                 run.run()
             }, "drive-files-${number.incrementAndGet()}").apply { isDaemon = true }
-        }
+        }.apply { repeat(corePoolSize) { execute { Closeable {}.closeQuietly() } } }
     }
 }
 
