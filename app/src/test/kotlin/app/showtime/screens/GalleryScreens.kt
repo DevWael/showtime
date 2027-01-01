@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.unit.dp
 import app.showtime.R
 import app.showtime.core.model.Page
@@ -34,6 +38,7 @@ import app.showtime.core.ui.PageColumn
 import app.showtime.core.ui.PageHeader
 import app.showtime.core.ui.PageRow
 import app.showtime.core.ui.PickRow
+import app.showtime.core.ui.PanelFrame
 import app.showtime.core.ui.PlayMark
 import app.showtime.core.ui.SmallButton
 import app.showtime.core.ui.StepperRow
@@ -54,6 +59,16 @@ class GalleryScreens : ScreenTest() {
     @Test fun rows() = screenTest("Gallery-rows") { Rows() }
     @Test fun rowsDay() = screenTest("Gallery-rows-day", day = true) { Rows() }
     @Test fun rowsRight() = screenTest("Gallery-rows-right", rightHand = true) { Rows() }
+    @Test fun rowsInASmallPanel() {
+        screenTest("Gallery-panel-small", compact = true) { SmallPanel() }
+        assertFits("Text size", "Very large", "Speed", "1.25×", "0.5 s sooner", "10.5 s later", "10.5 s sooner")
+        for (word in listOf("Timing", "Sooner", "Later")) assertFits(word, count = 3)
+        for (button in listOf("Smaller text", "Larger text", "Slower", "Faster", "Half a second sooner", "Half a second later")) {
+            compose.onAllNodesWithContentDescription(button).onFirst()
+                .assertWidthIsAtLeast(76.dp).assertHeightIsAtLeast(76.dp)
+        }
+    }
+
     @Test fun cards() = screenTest("Gallery-cards") { Cards() }
     @Test fun cardsDay() = screenTest("Gallery-cards-day", day = true) { Cards() }
     @Test fun icons() = screenTest("Gallery-icons") { Icons() }
@@ -119,6 +134,38 @@ class GalleryScreens : ScreenTest() {
                 LevelRow(0, {}, "Brightness", icon = R.drawable.ic_brightness)
                 LevelRow(18, {}, "Volume")
             }
+        }
+    }
+
+    @Composable
+    private fun Timing(value: String) = StepperRow(
+        "Timing", value, {}, {}, "Half a second sooner", "Half a second later", lessWord = "Sooner", moreWord = "Later",
+    )
+
+    /** As wide as on a settings page beside the menu, and as in the panel of the large canvas. */
+    @Test fun rowsWithRoom() {
+        screenTest("Gallery-steppers-wide", compact = true) {
+            Sheet {
+                Column(Modifier.width(628.dp), Arrangement.spacedBy(12.dp)) {
+                    StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
+                    Timing("10.5 s sooner")
+                }
+                Column(Modifier.width(504.dp), Arrangement.spacedBy(12.dp)) {
+                    StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
+                    Timing("10.5 s sooner")
+                }
+            }
+        }
+        for (text in listOf("Text size", "Very large", "Timing", "10.5 s sooner", "Sooner", "Later")) assertFits(text, count = 2)
+    }
+
+    @Composable
+    private fun SmallPanel() = PanelFrame("Subtitles", {}) {
+        // Closer together than in the app, so that all five fit.
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            StepperRow("Text size", "Very large", {}, {}, "Smaller text", "Larger text")
+            StepperRow("Speed", "1.25×", {}, {}, "Slower", "Faster")
+            for (value in listOf("0.5 s sooner", "10.5 s later", "10.5 s sooner")) Timing(value)
         }
     }
 

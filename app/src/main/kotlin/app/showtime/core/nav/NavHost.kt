@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.core.ui.DuskBackground
 import app.showtime.core.ui.MainMenu
 import app.showtime.core.ui.Motion
+import app.showtime.core.ui.blockTouch
 
 /**
  * Shows the last place on the stack. The player is a layer over the page it was opened from, and that page stays
@@ -51,7 +52,7 @@ fun NavHost(graph: AppGraph) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().coveredBy(film != null) { cover == 1f }) {
+        Box(Modifier.fillMaxSize().blockTouch(film != null).coveredBy(film != null) { cover == 1f }) {
             Pages(graph, page) { kept.SaveableStateProvider(it.id) { Page(graph.modules, it.destination) } }
         }
         val shown = film ?: lastFilm

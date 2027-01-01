@@ -301,6 +301,9 @@ interface QueueDao {
     @Query("SELECT q.entryId, v.* FROM queue q JOIN videos_with_volume v ON v.id = q.videoId ORDER BY q.position, q.entryId")
     suspend fun views(): List<QueueView>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM videos WHERE id = :videoId)")
+    suspend fun hasVideo(videoId: Long): Boolean
+
     @Query("SELECT * FROM queue ORDER BY position, entryId")
     suspend fun rows(): List<QueueRow>
 

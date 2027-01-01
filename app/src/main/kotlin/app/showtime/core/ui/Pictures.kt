@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,9 +47,13 @@ import app.showtime.core.nav.LocalAppGraph
 fun rememberPoster(video: Video, width: Dp): Painter? {
     val thumbnails = LocalAppGraph.current.thumbnails
     val px = with(LocalDensity.current) { width.roundToPx() }
-    return produceState<Painter?>(null, video.id, video.uri, video.available, px) {
-        value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
-    }.value
+    // Keyed from outside: produceState alone would show the film before this one until the new picture is there.
+    return key(video.id, video.uri, px) {
+        // Once its drive is back a film without a picture can have one made.
+        produceState<Painter?>(null, video.available) {
+            value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
+        }.value
+    }
 }
 
 /** Grey and dark, for a film whose drive is out. */

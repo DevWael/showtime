@@ -48,7 +48,9 @@ class SettingsScreens : ScreenTest() {
     @Test fun settings() = screenTest("Settings", mostDifferent = 3.0) { InTheCar() }
     @Test fun settingsDay() = screenTest("SettingsDay", day = true, mostDifferent = 3.0) { InTheCar() }
     @Test fun settingsRight() = screenTest("Settings-right", rightHand = true) { InTheCar() }
-    @Test fun settingsSmall() = screenTest("Settings-small", compact = true) { InTheCar() }
+    @Test fun settingsSmall() = screenTest("Settings-small", compact = true) { InTheCar() }.also {
+        assertFits("When the car starts", "Start playing", "Stay paused", "Day and night", "Auto", "Day", "Night")
+    }
 
     // The player's left half is missing on purpose.
     @Test fun sound() = screenTest("Sound") { SoundPanel() }

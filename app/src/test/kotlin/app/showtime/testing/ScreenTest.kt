@@ -18,10 +18,18 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.nav.LocalAppGraph
 import app.showtime.core.ui.DesignCanvas
@@ -29,6 +37,8 @@ import app.showtime.core.ui.ShowtimeTheme
 import app.showtime.core.ui.LocalFilmBounds
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -91,7 +101,11 @@ abstract class ScreenTest {
         assertEquals("size of $name", "$width x $height", "${built.width} x ${built.height}")
 
         val drawn = File(DesignFiles.dir, "screens/$name.png").takeIf { it.exists() }
-            ?.let { BitmapFactory.decodeFile(it.path) } ?: return
+            ?.let { BitmapFactory.decodeFile(it.path) }
+        if (drawn == null) {
+            check(mostDifferent == null) { "design/screens has no $name.png, so there is nothing to compare with" }
+            return
+        }
         val off = differentPercent(drawn, built)
         val line = "%-14s %5.2f%% of pixels clearly different".format(name, off)
         println(line)
@@ -100,6 +114,29 @@ abstract class ScreenTest {
         sideBySide(drawn, built).save(File(screens, "compare/$name.png"))
         if (mostDifferent != null) {
             assert(off <= mostDifferent) { "$line, more than $mostDifferent%. See compare/$name.png" }
+        }
+    }
+
+    /**
+     * After [screenTest]: each of these one-line texts is there [count] times, whole, and drawn no smaller than 24sp, the
+     * smallest text allowed. A text that shrank to fit still reports the size it started with, so its width is compared
+     * with the same text at 24sp.
+     */
+    fun assertFits(vararg texts: String, count: Int = 1) {
+        for (text in texts) {
+            val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true).assertCountEquals(count)
+            repeat(count) { i ->
+                val results = mutableListOf<TextLayoutResult>()
+                nodes[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { layout -> layout(results) }
+                val line = results.single()
+                assertFalse("$text is cut off", line.hasVisualOverflow || line.isLineEllipsized(0))
+                val input = line.layoutInput
+                val smallest = TextMeasurer(
+                    input.fontFamilyResolver, LocaleList("en"), input.density, input.layoutDirection,
+                ).measure(input.text, input.style.copy(fontSize = 24.sp), softWrap = false)
+                val size = 24 * line.multiParagraph.maxIntrinsicWidth / smallest.multiParagraph.maxIntrinsicWidth
+                assertTrue("$text is drawn at ${size}sp", size >= 23.9f)
+            }
         }
     }
 
