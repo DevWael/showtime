@@ -1,3 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Words used only by the voice folder. Each name starts with voice_. Shared ones are in strings.xml. -->
-<resources />
+<resources>
+    <string name="voice_listening">Listening</string>
+    <string name="voice_hint">Say a title, or a line someone says</string>
+    <string name="voice_searching">Searching your films</string>
+    <string name="voice_cancel">Cancel</string>
+
+    <string name="voice_nothing">I didn’t catch that</string>
+    <string name="voice_nothing_text">Try again a little closer, or turn down the fan.</string>
+    <string name="voice_again">Try again</string>
+    <string name="voice_type">Type instead</string>
+
+    <string name="voice_failed">That did not work</string>
+    <string name="voice_failed_text">The voice service gave no answer. It may need the internet.</string>
+
+    <string name="voice_blocked">The microphone is off</string>
+    <string name="voice_blocked_text">Showtime only listens after you tap Say it.</string>
+    <string name="voice_allow">Turn on</string>
+    <string name="voice_open_settings">Open settings</string>
+</resources>

@@ -172,6 +172,7 @@ fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier:
             .pressToSwitch(on, onChange, 28.dp)
             .background(c.s2, RoundedCornerShape(28.dp))
             .padding(horizontal = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Words(label, ShowtimeType.row, Modifier.weight(1f), maxLines = 1, fitDownTo = 24.sp)
