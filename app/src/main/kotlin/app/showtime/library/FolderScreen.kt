@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,7 +100,9 @@ internal fun FolderScreen(graph: AppGraph, d: Destination.Folder) {
             }
             val between = if (rows > 1) (height - 97.dp * rows) / (rows - 1) else 0.dp
             PageTurn(Turn(settings.sort.name, page.current, page.of(films)), Modifier.weight(1f).fillMaxHeight()) { turn ->
-                Column(Modifier.fillMaxSize().selectableGroup(), Arrangement.spacedBy(between)) {
+                Column(Modifier.fillMaxSize().selectableGroup(),
+                    if (turn.items.size == rows) Arrangement.SpaceBetween else Arrangement.spacedBy(between),
+                ) {
                     for (film in turn.items) FilmRow(film, film.id == picked.id, compact) { pickedId = film.id }
                 }
             }
@@ -171,7 +174,7 @@ private fun Picked(graph: AppGraph, film: Video, films: List<Video>, width: Dp, 
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
         ActionButton(
             r.getString(R.string.library_play), { spot.tapped(); graph.play(film) },
-            if (playable.size > 1) Modifier.width(if (compact) 156.dp else 208.dp) else Modifier.weight(1f), icon = R.drawable.ic_play,
+            if (playable.size > 1) Modifier.width(if (compact) 180.dp else 208.dp) else Modifier.weight(1f), icon = R.drawable.ic_play,
         )
         if (playable.size > 1) {
             ActionButton(
@@ -182,7 +185,9 @@ private fun Picked(graph: AppGraph, film: Video, films: List<Video>, width: Dp, 
                         graph.navigator.go(Destination.Player(playable.first().id))
                     }
                 },
-                Modifier.weight(1f), icon = R.drawable.ic_up_next, look = ButtonLook.SECONDARY,
+                Modifier.weight(1f),
+                // The small canvas has room for the words or the icon.
+                icon = if (compact) null else R.drawable.ic_up_next, look = ButtonLook.SECONDARY,
             )
         }
     }
@@ -221,7 +226,11 @@ private fun FilmRow(film: Video, picked: Boolean, compact: Boolean, onPick: () -
             measurer.measure(film.title, large, maxLines = 1, softWrap = false, density = density).size.width <= room
         }
         Column {
-            Words(film.title, if (oneLine) large else if (compact) type(26, 29, 650) else type(28, 30, 650), maxLines = if (oneLine) 1 else 2)
+            Words(
+                film.title, if (oneLine) large else if (compact) type(26, 29, 650) else type(28, 30, 650),
+                maxLines = if (oneLine) 1 else 2,
+                align = if (Showtime.rightHand) TextAlign.Right else TextAlign.Left,
+            )
             Words(
                 wording().detail(film), if (oneLine) type(26, 31, tabular = true) else type(24, 28, tabular = true),
                 color = if (picked) app.showtime.core.ui.LocalInk.current else Showtime.colors.dim, maxLines = 1,

@@ -91,6 +91,8 @@ class FilmPictures(
     memoryBytes: Int = (Runtime.getRuntime().maxMemory() / 10).coerceAtMost(48L shl 20).toInt(),
     private val idleMs: Long = 4_000,
     private val work: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2),
+    /** Frames under a dragging finger do not wait behind posters. */
+    private val dragging: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
 ) : Thumbnails {
     private val memory = object : LruCache<String, Bitmap>(memoryBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -150,7 +152,7 @@ class FilmPictures(
     private var open: Open? = null
     private var idle: Job? = null
 
-    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = withContext(work) {
+    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = withContext(dragging) {
         // Home shows the place reached, also when the drive is out. That one picture is kept.
         val place = if (atMs > 0 && atMs == v.positionMs) stampOf(v)?.let { name("place/$it") } else null
         if (!v.available) return@withContext place?.let { saved.read(it, widthPx) }
@@ -178,7 +180,7 @@ class FilmPictures(
     }
 
     private fun closeWhenIdle() {
-        idle = scope.launch(work) {
+        idle = scope.launch(dragging) {
             delay(idleMs)
             one.withLock { shut() }
         }
@@ -191,7 +193,7 @@ class FilmPictures(
 
     /** The drive is going; its files are shut already. */
     fun forget(volumeId: String) {
-        scope.launch(work) { one.withLock { if (open?.volumeId == volumeId) shut() } }
+        scope.launch(dragging) { one.withLock { if (open?.volumeId == volumeId) shut() } }
     }
 
     private fun name(stamp: String) = MessageDigest.getInstance("SHA-1").digest(stamp.toByteArray())

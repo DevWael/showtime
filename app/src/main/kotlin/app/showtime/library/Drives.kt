@@ -102,21 +102,21 @@ class Drives(
             )) addAction(action)
             addDataScheme("file")
         }
-        ContextCompat.registerReceiver(context, receiver, comeAndGo, ContextCompat.RECEIVER_NOT_EXPORTED)
-        // These come from the media provider, which is an app like any other, so the receiver has to be open to apps.
-        // Nobody else can send them: Android protects the names.
         val scanner = IntentFilter().apply {
             addAction(Intent.ACTION_MEDIA_SCANNER_STARTED)
             addAction(Intent.ACTION_MEDIA_SCANNER_FINISHED)
             addDataScheme("file")
         }
-        ContextCompat.registerReceiver(context, receiver, scanner, ContextCompat.RECEIVER_EXPORTED)
         // Android mounts some USB drives only for apps it trusts and then tells nobody. The plug itself is a sign.
         val plug = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
-        ContextCompat.registerReceiver(context, receiver, plug, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Open to other apps: the scanner's words come from the media provider, which is an app like any other, and some
+        // units have a storage service of their own. Nobody else can send these, Android protects the names.
+        for (filter in listOf(comeAndGo, scanner, plug)) {
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 storage.registerStorageVolumeCallback({ scope.launch(Dispatchers.IO) { it.run() } }, Callback())

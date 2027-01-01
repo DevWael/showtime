@@ -88,11 +88,22 @@ internal fun Resources.the(kind: VolumeKind) = getString(
     },
 )
 
+/** A card has no room for the time of a camera film, only for its day: "12 Aug 2026". */
+internal val Video.cardTitle: String
+    get() = if (fromCamera && title.substringAfterLast(", ", "").contains(':')) title.substringBeforeLast(", ") else title
+
 /** "USB drive", and "USB drive 2" when there are two. */
 internal fun Resources.nameOf(volume: Volume, volumes: List<Volume>): String {
     val number = numberOf(volume, volumes)
     val name = getString(volume.kind.title)
     return if (number < 2) name else getString(R.string.library_drive_number, name, number)
+}
+
+/** The buttons that lead to other drives: "Use SD card", and then only "This tablet". */
+internal fun Resources.useDrive(volume: Volume, volumes: List<Volume>, first: Boolean): String = when {
+    !first -> nameOf(volume, volumes)
+    volume.kind == VolumeKind.TABLET -> getString(R.string.library_use_tablet)
+    else -> getString(R.string.library_use, nameOf(volume, volumes))
 }
 
 internal fun Resources.theDrive(video: Video, volumes: List<Volume>): String {

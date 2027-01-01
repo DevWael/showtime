@@ -231,7 +231,7 @@ private fun Item(graph: AppGraph, volume: Volume, item: ShelfItem, fit: ShelfFit
     val compact = Showtime.compact
     when (item) {
         is ShelfItem.Film -> FilmCard(
-            item.video.title, words.detail(item.video), rememberPoster(item.video, fit.card),
+            item.video.cardTitle, words.detail(item.video), rememberPoster(item.video, fit.card),
             onOpen = { graph.navigator.go(Destination.Film(item.video.id)) },
             onPlay = { graph.play(item.video) },
             playLabel = words.play(item.video),
@@ -305,7 +305,7 @@ private fun DriveOut(graph: AppGraph, volume: Volume, volumes: List<Volume>, mod
     ) {
         otherDrives(volumes).forEachIndexed { i, other ->
             ActionButton(
-                r.nameOf(other, volumes), { graph.navigator.replace(Destination.Library(other.id)) },
+                r.useDrive(other, volumes, first = i == 0), { graph.navigator.replace(Destination.Library(other.id)) },
                 icon = other.kind.icon, look = if (i == 0) ButtonLook.PRIMARY else ButtonLook.SECONDARY,
             )
         }

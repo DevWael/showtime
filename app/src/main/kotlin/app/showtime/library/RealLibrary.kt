@@ -498,7 +498,7 @@ class RealLibrary(
         files.closeVideo(id)
         val uri = Uri.parse(film.uri)
         val result = try {
-            if (DocumentsContract.isDocumentUri(context, uri)) deleteDocument(uri) else deleteIndexed(id, uri)
+            if (uri.authority == DRIVES_AUTHORITY) deleteDocument(uri) else deleteIndexed(id, uri)
         } catch (_: RuntimeException) {
             DeleteResult.Failed
         }

@@ -209,7 +209,7 @@ private fun Buttons(graph: AppGraph, film: Video, addedId: Long?, onAdded: (Long
                     IconButton(R.drawable.ic_start_over, over, start, height = high, iconSize = 40.dp)
                 } else {
                     ActionButton(
-                        over, start, if (added) Modifier else Modifier.weight(318f),
+                        over, start, if (added || compact) Modifier else Modifier.weight(318f),
                         icon = R.drawable.ic_start_over, look = ButtonLook.SECONDARY, height = high,
                     )
                 }
@@ -230,14 +230,15 @@ private fun Buttons(graph: AppGraph, film: Video, addedId: Long?, onAdded: (Long
                         graph.tapGuard.viewChanged()
                     }
                 },
-                Modifier.weight(350f), icon = R.drawable.ic_add_to_up_next, look = ButtonLook.SECONDARY, height = high,
+                if (compact && film.inProgress) Modifier else Modifier.weight(350f),
+                icon = R.drawable.ic_add_to_up_next, look = ButtonLook.SECONDARY, height = high,
             )
         } else {
             ActionButton(
                 r.getString(R.string.library_undo),
                 {
                     scope.launch {
-                        addedId?.let { graph.queue.remove(it) }
+                        graph.queue.remove(addedId)
                         onAdded(null)
                         graph.tapGuard.viewChanged()
                     }

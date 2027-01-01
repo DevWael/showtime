@@ -1,5 +1,6 @@
 package app.showtime.library
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -20,8 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -53,6 +58,7 @@ import app.showtime.core.ui.clock
 import app.showtime.core.ui.filmSpot
 import app.showtime.core.ui.heading
 import app.showtime.core.ui.icon
+import app.showtime.core.ui.missingFilter
 import app.showtime.core.ui.rememberFilmSpot
 import app.showtime.core.ui.rememberPoster
 import app.showtime.core.ui.title
@@ -143,7 +149,7 @@ private fun HomePage(graph: AppGraph, home: HomeFilms) {
                     Row(horizontalArrangement = Arrangement.spacedBy(gap.dp)) {
                         for (film in home.cards.take(n)) {
                             FilmCard(
-                                film.title, words.detail(film), rememberPoster(film, cardWidth),
+                                film.cardTitle, words.detail(film), rememberPoster(film, cardWidth),
                                 onOpen = { graph.navigator.go(Destination.Film(film.id)) },
                                 onPlay = { graph.play(film) },
                                 playLabel = words.play(film),
@@ -166,17 +172,20 @@ private fun HomePage(graph: AppGraph, home: HomeFilms) {
 @Composable
 private fun BigFilm(graph: AppGraph, film: Video, volumes: List<Volume>, width: androidx.compose.ui.unit.Dp) {
     val spot = rememberFilmSpot(film.id)
+    val picture = rememberPlace(graph, film, width)
+    val compact = Showtime.compact
     FilmPicture(
-        rememberPlace(graph, film, width),
+        // On the small canvas the picture makes way for the words, as drawn: see below.
+        picture.takeIf { !compact },
         Modifier.filmSpot(spot, 6.dp),
         radius = 6.dp,
         progress = film.progress,
         available = film.available,
         missingBrightness = 0.55f,
     ) {
+        if (compact && picture != null) AsidePicture(picture, film.available)
         Shade()
         val r = resources()
-        val compact = Showtime.compact
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val room = with(LocalDensity.current) { (maxWidth * if (compact) 0.72f else 0.66f).roundToPx() }
             TextBlock(Modifier.align(Alignment.BottomStart).padding(32.dp)) {
@@ -198,13 +207,9 @@ private fun BigFilm(graph: AppGraph, film: Video, volumes: List<Volume>, width: 
                             PlayButtons(graph, film, volumes) { spot.tapped() }
                         } else {
                             others.forEachIndexed { i, drive ->
-                                val name = when {
-                                    i > 0 -> r.nameOf(drive, volumes)
-                                    drive.kind == VolumeKind.TABLET -> r.getString(R.string.library_use_tablet)
-                                    else -> r.getString(R.string.library_use, r.nameOf(drive, volumes))
-                                }
                                 ActionButton(
-                                    name, { graph.navigator.go(Destination.Library(drive.id)) }, icon = drive.kind.icon,
+                                    r.useDrive(drive, volumes, first = i == 0),
+                                    { graph.navigator.go(Destination.Library(drive.id)) }, icon = drive.kind.icon,
                                     look = if (i == 0) ButtonLook.PRIMARY else ButtonLook.ON_PICTURE,
                                 )
                             }
@@ -267,6 +272,28 @@ private fun bigLine(film: Video): String {
             if (film.durationMs > 0) r.getString(R.string.library_two_facts, clock(film.durationMs), new)
             else new.replaceFirstChar { it.uppercase() }
         }
+    }
+}
+
+/** The picture 56 away from the driver's side, growing out of the dark. */
+@Composable
+private fun AsidePicture(picture: Painter, available: Boolean) {
+    val dark = Color(0xFF0B0B0C)
+    val right = Showtime.rightHand
+    Box(Modifier.fillMaxSize().background(dark)) {
+        Image(
+            picture, contentDescription = null,
+            Modifier.fillMaxSize().offset(x = 56.dp).drawWithContent {
+                drawContent()
+                val fade = listOf(dark, dark.copy(alpha = 0f))
+                drawRect(
+                    if (right) Brush.horizontalGradient(fade.reversed(), size.width * .7f, size.width)
+                    else Brush.horizontalGradient(fade, 0f, size.width * .3f),
+                )
+            },
+            contentScale = ContentScale.Crop,
+            colorFilter = if (available) null else missingFilter(0.55f),
+        )
     }
 }
 

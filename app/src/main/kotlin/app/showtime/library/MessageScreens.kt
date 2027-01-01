@@ -36,6 +36,7 @@ import app.showtime.core.ui.BillboardMessage
 import app.showtime.core.ui.BoardArts
 import app.showtime.core.ui.ButtonLook
 import app.showtime.core.ui.FilmPicture
+import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.Showtime
 import app.showtime.core.ui.WelcomeBillboard
 import app.showtime.core.ui.icon
@@ -232,31 +233,38 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
         },
         art = BoardArts.driveEmpty,
     ) {
+        // Three buttons only just fit as drawn. Longer names and the small canvas take the icons away first.
+        val compact = Showtime.compact
+        val other = otherDrives(volumes).firstOrNull { it.id != d.volumeId && !chosenOnly }
+        val tight = compact || other != null && r.nameOf(other, volumes).length > 7
         if (chosenOnly) {
-            ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus)
+            ActionButton(r.getString(R.string.library_choose_more), ask, icon = R.drawable.ic_plus.takeIf { !compact })
         } else {
             ActionButton(
                 r.getString(R.string.library_look_again), { graph.navigator.replace(Destination.Reading(d.volumeId)) },
-                icon = R.drawable.ic_look_again,
+                icon = R.drawable.ic_look_again.takeIf { !compact },
             )
         }
-        otherDrives(volumes).firstOrNull { it.id != d.volumeId }?.let { other ->
+        if (other != null) {
             ActionButton(
                 r.nameOf(other, volumes), { graph.navigator.replace(Destination.Library(other.id)) },
-                icon = other.kind.icon, look = ButtonLook.ON_BOARD,
+                icon = other.kind.icon.takeIf { !compact }, look = ButtonLook.ON_BOARD,
             )
         }
-        ActionButton(
-            r.getString(R.string.menu_home),
-            {
-                scope.launch {
-                    // Whoever has come this far does not need the welcome again.
-                    graph.settings.update { it.copy(welcomed = true) }
-                    graph.navigator.go(Destination.Home)
-                }
-            },
-            icon = R.drawable.ic_home, look = ButtonLook.ON_BOARD,
-        )
+        val home: () -> Unit = {
+            scope.launch {
+                // Whoever has come this far does not need the welcome again.
+                graph.settings.update { it.copy(welcomed = true) }
+                graph.navigator.go(Destination.Home)
+            }
+        }
+        val name = r.getString(R.string.menu_home)
+        if (tight) {
+            val high = if (compact) 84.dp else 96.dp
+            IconButton(R.drawable.ic_home, name, home, width = high, height = high, iconSize = 40.dp, look = ButtonLook.ON_BOARD)
+        } else {
+            ActionButton(name, home, icon = R.drawable.ic_home, look = ButtonLook.ON_BOARD)
+        }
     }
 }
 

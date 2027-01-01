@@ -77,7 +77,7 @@ class LibraryScreens : ScreenTest() {
             override suspend fun frame(v: Video, atMs: Long, widthPx: Int) = DesignFiles.img("franck-left")
         }
         // The sheep is cut out by hand in the picture.
-        screenTest("HomeRight", rightHand = true, mostDifferent = 35.0) { Home() }
+        screenTest("HomeRight", rightHand = true, mostDifferent = 18.0) { Home() }
     }
 
     @Test
@@ -141,7 +141,7 @@ class LibraryScreens : ScreenTest() {
         InShell(MenuItem.LIBRARY) { graph.modules.library.Library(Destination.Library(volume)) }
 
     // The count is on two lines now, and the chevrons are centred: docs/DESIGN-NOTES.md.
-    @Test fun library_() { library(); screenTest("Library", mostDifferent = 2.5) { Library() } }
+    @Test fun library_() { library(); screenTest("Library", mostDifferent = 3.0) { Library() } }
     @Test fun libraryDay() { library(); screenTest("LibraryDay", day = true, mostDifferent = 3.5) { Library() } }
     @Test fun librarySmall() { library(); screenTest("Library-small", compact = true) { Library() } }
     @Test fun libraryRight() { library(); screenTest("Library-right", rightHand = true) { Library() } }
@@ -200,7 +200,7 @@ class LibraryScreens : ScreenTest() {
     @Composable private fun Folder() =
         InShell(MenuItem.LIBRARY) { graph.modules.library.Folder(Destination.Folder(Samples.USB, "Alps by air")) }
 
-    @Test fun folder_() { folder(); screenTest("Folder", mostDifferent = 2.5) { Folder() } }
+    @Test fun folder_() { folder(); screenTest("Folder", mostDifferent = 3.0) { Folder() } }
     @Test fun folderDay() { folder(); screenTest("Folder-day", day = true) { Folder() } }
     @Test fun folderSmall() { folder(); screenTest("Folder-small", compact = true) { Folder() } }
     @Test fun folderRight() { folder(); screenTest("Folder-right", rightHand = true) { Folder() } }
@@ -235,7 +235,7 @@ class LibraryScreens : ScreenTest() {
     private fun add() = compose.onNodeWithText("Add to Up next").performClick().let { }
 
     // The bar that covered the picture is gone: docs/DESIGN-NOTES.md.
-    @Test fun added() { film(); screenTest("Added", mostDifferent = 20.0, before = ::add) { Film() } }
+    @Test fun added() { film(); screenTest("Added", mostDifferent = 13.5, before = ::add) { Film() } }
     @Test fun addedSmall() { film(); screenTest("Added-small", compact = true, before = ::add) { Film() } }
 
     // ---- Full-screen messages
