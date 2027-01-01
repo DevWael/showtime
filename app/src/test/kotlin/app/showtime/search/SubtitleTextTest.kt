@@ -227,4 +227,20 @@ class SubtitleTextTest {
         spoiled[spoiled.size / 2] = 0xFF.toByte()
         assertTrue("one wrong byte is forgiven", SubtitleText.decode(spoiled).startsWith(simplified))
     }
+
+    @Test
+    fun aNumberThatIsSaid() {
+        fun time(n: Int) = "00:00:0$n,000 --> 00:00:0$n,500"
+        assertEquals("without numbers", listOf("1984", "Next"), texts("${time(1)}\n1984\n\n${time(2)}\nNext"))
+        assertEquals("nor empty lines", listOf("It was 1984", "Next"), texts("${time(1)}\nIt was\n1984\n${time(2)}\nNext"))
+        assertEquals("with both", listOf("1984", "7", "Next"), texts("1\n${time(1)}\n1984\n\n2\n${time(2)}\n7\n\n3\n${time(3)}\nNext"))
+        assertEquals("numbers without empty lines", listOf("1984", "Next"), texts("1\n${time(1)}\n1984\n2\n${time(2)}\nNext"))
+    }
+
+    @Test
+    fun anArrowThatIsSaid() {
+        fun entry(n: Int, text: String) = "$n\n00:00:0$n,000 --> 00:00:0$n,500\n$text\n\n"
+        assertEquals(listOf("Go from A --> B now", "Next"), texts(entry(1, "Go from\nA --> B\nnow") + entry(2, "Next")))
+        assertEquals(listOf("12:30 --> 14:00", "Next"), texts(entry(1, "12:30 --> 14:00") + entry(2, "Next")))
+    }
 }

@@ -25,6 +25,9 @@ object SubtitleText {
     }
 
     private val srtTime = Regex("""(\d{1,3}):(\d{1,2}):(\d{1,2})(?:[,.:](\d{1,3}))?\s*-{1,2}>\s*(\d{1,3}):(\d{1,2}):(\d{1,2})(?:[,.:](\d{1,3}))?""")
+
+    /** "00:00:xx --> ??". Not "A --> B", which someone may say. */
+    private val badTime = Regex("""^\d{1,3}:\d{1,2}:\S{0,20}\s*-{1,2}>""")
     private val digits = Regex("""\d{1,6}""")
     private const val MOST_WORDS = 20
 
@@ -34,12 +37,15 @@ object SubtitleText {
         var end = -1L
         val words = ArrayList<String>()
         var gap = false
+        // Files have numbers above the times, or none at all. The first time tells.
+        var numbered: Boolean? = null
+        var before = ""
         // Where in [words] the next one may have begun: a number behind an empty line.
         var number = -1
         fun finish(next: Boolean) {
-            // The last line was the number of the next one. At the end of the file there is no next one to be seen, but
+            // The last line was the number of the next one, and not a number someone says. At the end of the file there is no next one to be seen, but
             // a number behind an empty line is the start of one that was cut off.
-            if (next && words.isNotEmpty() && digits.matches(words.last())) words.removeAt(words.lastIndex)
+            if (next && words.isNotEmpty() && digits.matches(words.last()) && (numbered == true || number == words.lastIndex)) words.removeAt(words.lastIndex)
             if (!next && number >= 0) words.subList(number, words.size).clear()
             if (start >= 0) add(found, start, end, words)
             start = -1
@@ -54,13 +60,14 @@ object SubtitleText {
             val time = if ('>' in line) srtTime.find(line.take(200)) else null
             when {
                 time != null -> {
+                    if (numbered == null) numbered = digits.matches(before)
                     finish(next = true)
                     val n = time.groupValues
                     start = ms(n[1], n[2], n[3], n[4])
                     end = ms(n[5], n[6], n[7], n[8])
                 }
                 // A time that cannot be read. What it says is not part of the one before.
-                "-->" in line -> finish(next = true)
+                badTime.containsMatchIn(line.take(200)) -> finish(next = true)
                 // An empty line in the middle of what is said is still followed by the rest of it.
                 line.isEmpty() -> gap = true
                 start >= 0 && words.size < MOST_WORDS -> {
@@ -69,6 +76,7 @@ object SubtitleText {
                     words += line.take(LONGEST_LINE * 2)
                 }
             }
+            if (line.isNotEmpty()) before = line.take(20)
         }
         if (found.size < MOST_LINES) finish(next = false)
         return found
