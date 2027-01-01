@@ -33,12 +33,14 @@ import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.Volume
 import app.showtime.core.model.VolumeKind
 import app.showtime.core.nav.Destination
+import app.showtime.core.nav.MenuItem
 import app.showtime.core.nav.ShowtimeRoot
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeLibrary
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeVideoStore
 import app.showtime.testing.Samples
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -629,6 +631,29 @@ class LibraryFlowTest {
         graph.library.scan.value = ScanState.Done
         settle()
         assertEquals(Destination.Library(Samples.USB), here)
+    }
+
+    @Test
+    fun aFilmOpenedWhileTheListIsReadStaysOpen() {
+        for (reading in listOf(Destination.Reading(), Destination.Reading(Samples.USB))) {
+            graph.library.scan.value = ScanState.Reading(31, .5f, Samples.USB)
+            if (reading.volumeId == null) show(reading) else on(reading)
+            val list = CompletableDeferred<Unit>()
+            graph.library.listWaits = list
+            graph.library.scan.value = ScanState.Done
+            settle()
+            assertEquals("it waits for the list", reading, here)
+            on(Destination.Player(Samples.sintel.id))
+            list.complete(Unit)
+            settle()
+            assertEquals(Destination.Player(Samples.sintel.id), here)
+            graph.library.listWaits = null
+            compose.runOnUiThread { graph.navigator.back() }
+            settle()
+            assertEquals("the search is long over", if (reading.volumeId == null) Destination.Home else Destination.Library(Samples.USB), here)
+            compose.runOnUiThread { graph.navigator.goTo(MenuItem.HOME) }
+            settle()
+        }
     }
 
     private fun question() {

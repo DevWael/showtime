@@ -53,6 +53,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 
 class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
@@ -213,6 +214,10 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     val hidden = MutableStateFlow(emptySet<Long>())
     override fun videos(volumeId: String?) =
         kotlinx.coroutines.flow.combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
+            .onStart { listWaits?.await() }
+
+    /** Whoever asks for the list from now on gets it when this is done. */
+    var listWaits: kotlinx.coroutines.Deferred<Unit>? = null
 
     /** Drives this unit does not list. */
     val unseen = mutableSetOf<String>()

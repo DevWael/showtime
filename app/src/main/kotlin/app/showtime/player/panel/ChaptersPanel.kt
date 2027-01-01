@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +63,14 @@ fun ColumnScope.ChaptersPanel(ui: PlayerUi, film: FilmState, position: State<Lon
 
     var window by remember(chapters, rows) { mutableStateOf(ChapterWindow(0, rows, chapters.size).around(now)) }
     // The list holds still under a finger and slides once when it lets go.
-    LaunchedEffect(now, dragging, chapters, rows) { if (!dragging) window = window.showing(now) }
+    // A drag that is cancelled leaves it as it was, also when it had been turned to other rows.
+    var followed by remember(chapters, rows) { mutableIntStateOf(now) }
+    LaunchedEffect(now, dragging, chapters, rows) {
+        if (!dragging && now != followed) {
+            followed = now
+            window = window.showing(now)
+        }
+    }
     LaunchedEffect(window) { pictures.want(chapters.list.subList(window.first, window.last).map(::pictureOf)) }
 
     val top by animateFloatAsState(

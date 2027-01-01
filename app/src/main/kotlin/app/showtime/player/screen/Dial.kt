@@ -32,8 +32,10 @@ class Dial {
     private var spent: Key? = null
 
     @Composable
-    fun Follow(ui: PlayerUi, ended: Boolean) =
-        LaunchedEffect(ui.bars.shown, ui.panel == null, ended) {
+    fun Follow(ui: PlayerUi, ended: Boolean, unseen: Boolean) =
+        LaunchedEffect(ui.bars.shown, ui.panel == null, ui.volumeShown, ended, unseen) {
+            // Nothing in the player can have it before it is seen.
+            if (unseen) return@LaunchedEffect
             if (broughtByKey) {
                 broughtByKey = false
                 // They are not there before the next frame.
@@ -45,9 +47,11 @@ class Dial {
             }
         }
 
-    fun keys(ui: PlayerUi, ended: Boolean) = Modifier
+    /** [unseen]: nothing of the player can be seen yet, so a key does nothing. */
+    fun keys(ui: PlayerUi, ended: Boolean, unseen: Boolean) = Modifier
         .onPreviewKeyEvent { event ->
             if (event.key !in STEERING) return@onPreviewKeyEvent false
+            if (unseen) return@onPreviewKeyEvent true
             if (event.key == spent) {
                 if (event.type == KeyEventType.KeyUp) spent = null
                 return@onPreviewKeyEvent true
