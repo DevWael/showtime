@@ -65,6 +65,15 @@ class EngineChoiceTest {
     }
 
     @Test
+    fun `a file of a few bytes is for Media3 to complain about`() {
+        for (size in 0..12) {
+            assertEquals(Engine.MEDIA3, firstEngine("RIFFabcdAVI ".toByteArray().copyOf(size), true))
+            assertEquals(Engine.MEDIA3, EngineTurn("RIFF".toByteArray().copyOf(minOf(size, 4)), true).engine)
+        }
+        assertEquals(Engine.VLC, firstEngine("RIFFabcdWAVE".toByteArray(), true))
+    }
+
+    @Test
     fun `camera files begin in VLC only with wide packets`() {
         assertEquals(Engine.VLC, first(FilmKinds.ts(2_000, time = true)))
         assertEquals(Engine.MEDIA3, first(FilmKinds.ts(2_000)))

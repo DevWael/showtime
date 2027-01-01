@@ -3,6 +3,7 @@
 package app.showtime.player.vlc
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -81,11 +83,20 @@ class VlcPlayer(
     private val surface get() = screen?.surface ?: plain
 
     private var current: Opening? = null
+
+    /** What Media3 sees in the film. Null until it is known. */
     private var seen: SeenTracks? = null
+    private var listing: Job? = null
+
+    /** Media3 takes long. The film begins without its list, which comes later. */
+    private var goAhead = false
     private var found = VlcInside()
     private var tracks = FilmTracks.None
     private var reading: Job? = null
     private var readingTrack: Int? = null
+
+    /** What was picked by hand, in VLC's numbers, as the tracks can get other names while it plays. */
+    private var pickedSound: Int? = null
 
     /** The place, for the thread that reads the lines. */
     @Volatile private var spot: () -> Long = { 0 }
@@ -105,12 +116,21 @@ class VlcPlayer(
         /** What VLC was last asked to do. */
         var running = false
         var asked = false
-        var hadScreen = false
+
+        /** It has a screen, or has waited for one long enough. */
+        var mayBegin = false
         var started = false
         var full = false
         var pictures = 0
         var drawn = false
-        var seekTo: Long? = null
+
+        /** VLC fills up after it opens and after a jump, and gets the next jump only when it is done with that. */
+        var busy = true
+
+        /** It has begun with the jump it was asked for. What it told before that is old. */
+        var jumped = true
+        var next: Long? = null
+        var busySince = 0L
 
         /** When it began. */
         var since = 0L
@@ -181,11 +201,7 @@ class VlcPlayer(
                 clock.set(to)
                 if (now == STATE_ENDED) open()
             }
-            o.started -> jump(o, to)
-            else -> {
-                clock.set(to)
-                o.seekTo = to
-            }
+            else -> jump(o, to)
         }
     }
 
@@ -251,20 +267,39 @@ class VlcPlayer(
         thread.execute { openOnItsThread(o, start) }
         main.removeCallbacks(watch)
         main.postDelayed(watch, WATCH_MS)
-        if (seen == null) scope.launch {
-            val tracks = withTimeoutOrNull(LOOK_MS) { lines.tracks(uri) }
-            if (item?.localConfiguration?.uri != uri) return@launch
-            seen = tracks ?: SeenTracks()
-            showTracks()
-            current?.let(::settle)
-            invalidateState()
+        if (seen == null && listing == null) listing = scope.launch { list(uri) }
+    }
+
+    /**
+     * The film waits a moment for Media3's list. Until the app knows the tracks it says that the film is loading, and the
+     * sound that was remembered would only come after another one.
+     */
+    private suspend fun list(uri: Uri) = coroutineScope {
+        val tracks = async { lines.tracks(uri) }
+        seen = withTimeoutOrNull(SHORT_LOOK_MS) { tracks.await() }
+        if (seen == null) {
+            goAhead = true
+            listed()
+            seen = withTimeoutOrNull(LOOK_MS) { tracks.await() } ?: SeenTracks()
+            tracks.cancel()
         }
+        listed()
+    }
+
+    private fun listed() {
+        showTracks()
+        current?.let {
+            begin(it)
+            settle(it)
+        }
+        invalidateState()
     }
 
     private fun openOnItsThread(o: Opening, start: VlcStart) {
         var film: VlcFilm? = null
         val trouble = try {
             val library = if (o.gone) null else vlc.load(context)
+            if (library != null) files.awaitEarlier(o.file, EARLIER_MS) { !o.gone }
             when {
                 o.gone -> null
                 library == null -> CANNOT_START to null
@@ -291,10 +326,7 @@ class VlcPlayer(
             if (!o.gone) o.film = film
             o.gone
         }
-        if (late || film == null) {
-            film?.close()
-            o.file.close()
-        }
+        if (late || film == null) closeOnItsThread(film, o.file)
         if (!late) main.post { opened(o, trouble) }
     }
 
@@ -307,16 +339,21 @@ class VlcPlayer(
         }
         film.listen { if (o === current) happened(o, it) }
         val s = surface
-        if (s != null) show(o, s, screen?.width ?: 0, screen?.height ?: 0)
+        if (s != null) film.show(s, screen?.width ?: 0, screen?.height ?: 0)
         setVolume()
         val rate = speed.speed
         if (rate != 1f) o.tell { it.speed(rate) }
         // VLC leaves the picture out when it has nowhere to draw as it begins.
-        if (s != null) begin(o) else main.postDelayed({ if (o === current) begin(o) }, SCREEN_MS)
+        if (s != null) mayBegin(o) else main.postDelayed({ if (o === current) mayBegin(o) }, SCREEN_MS)
+    }
+
+    private fun mayBegin(o: Opening) {
+        o.mayBegin = true
+        begin(o)
     }
 
     private fun begin(o: Opening) {
-        if (o.asked) return
+        if (o.asked || !o.mayBegin || (seen == null && !goAhead)) return
         o.asked = true
         o.alive = SystemClock.elapsedRealtime()
         o.tell { it.play() }
@@ -329,21 +366,24 @@ class VlcPlayer(
         main.removeCallbacks(watch)
         clock.set(clock.place())
         clock.run(false)
+        o.file.leave()
         val film = synchronized(o) {
             o.gone = true
             o.film
         } ?: return // It has not opened yet, and closes itself.
         film.listen(null)
         film.hide()
-        thread.execute {
-            try {
-                film.close()
-            } catch (e: RuntimeException) {
-                // Nobody waits for this film any more.
-                Log.w("Showtime", "VLC did not close a film as it should", e)
-            } finally {
-                o.file.close()
-            }
+        thread.execute { closeOnItsThread(film, o.file) }
+    }
+
+    private fun closeOnItsThread(film: VlcFilm?, file: HeldFiles.HeldFile) {
+        try {
+            film?.close()
+        } catch (e: RuntimeException) {
+            // Nobody waits for this film any more.
+            Log.w("Showtime", "VLC did not close a film as it should", e)
+        } finally {
+            file.close()
         }
     }
 
@@ -366,8 +406,12 @@ class VlcPlayer(
         when (e) {
             VlcEvent.Playing -> if (!o.started) started(o)
             VlcEvent.Paused -> Unit
-            is VlcEvent.Buffering -> o.full = e.percent >= 100
-            is VlcEvent.Time -> if (clock.told(e.ms)) o.full = true
+            is VlcEvent.Buffering -> filling(o, e.percent)
+            is VlcEvent.Time -> if (o.jumped && o.next == null) {
+                // VLC tells no time while it fills up.
+                clock.told(e.ms)
+                filled(o)
+            }
             is VlcEvent.Length -> if (e.ms > 0) clock.lengthMs = e.ms
             is VlcEvent.Seekable -> canSeek = e.can
             is VlcEvent.Pictures -> {
@@ -387,8 +431,9 @@ class VlcPlayer(
     private fun started(o: Opening) {
         o.started = true
         o.since = SystemClock.elapsedRealtime()
-        o.seekTo?.let { jump(o, it) }
-        o.seekTo = null
+        o.busySince = o.since
+        // At once, or the first moments are heard in another language.
+        pickedSound?.let { id -> o.tell { it.pickSound(id) } }
         askTracks(o)
     }
 
@@ -396,8 +441,42 @@ class VlcPlayer(
         o.full = false
         o.alive = SystemClock.elapsedRealtime()
         clock.jump(to)
-        o.tell { it.seekTo(to) }
+        o.next = to
+        if (!o.busy) ask(o)
         settle(o)
+    }
+
+    /**
+     * One jump at a time. VLC begins each with a Buffering of 0, also while paused and also when it cannot jump (see
+     * INPUT_CONTROL_SET_TIME in its input.c, and EsOutChangePosition). So what comes after that is of this jump.
+     */
+    private fun ask(o: Opening) {
+        val to = o.next ?: return
+        o.next = null
+        o.busy = true
+        o.jumped = false
+        o.busySince = SystemClock.elapsedRealtime()
+        o.tell { it.seekTo(to) }
+    }
+
+    private fun filling(o: Opening, percent: Float) {
+        if (percent <= 0) o.jumped = true
+        if (percent < 100) o.full = false else if (o.jumped) filled(o)
+    }
+
+    private fun filled(o: Opening) {
+        o.busy = false
+        if (o.next != null) ask(o) else o.full = true
+    }
+
+    /** VLC does not do what it always does. Better a wrong time for a moment than a film that stands still. */
+    private fun waitNoLonger(o: Opening) {
+        val waited = SystemClock.elapsedRealtime() - o.busySince
+        if (!o.busy || waited < SLOW_JUMP_MS) return
+        if (o.next != null) return ask(o)
+        if (waited < LONGEST_JUMP_MS) return
+        o.jumped = true
+        if (!moves) filled(o)
     }
 
     /** Whether the film should be running right now. */
@@ -421,7 +500,7 @@ class VlcPlayer(
         // A drive that is pulled out looks like the end of the film to VLC.
         val early = length <= 0 || place < length - maxOf(END_MS, length / 50)
         if (!early) return atEnd()
-        ask(o) { readable -> if (readable) atEnd() else fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null) }
+        askDrive(o) { readable -> if (readable) atEnd() else fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null) }
     }
 
     private fun atEnd() {
@@ -431,7 +510,7 @@ class VlcPlayer(
         invalidateState()
     }
 
-    private fun broken(o: Opening) = ask(o) { readable ->
+    private fun broken(o: Opening) = askDrive(o) { readable ->
         fail(
             when {
                 !readable -> PlaybackException.ERROR_CODE_IO_UNSPECIFIED
@@ -443,7 +522,7 @@ class VlcPlayer(
     }
 
     /** VLC does not say what was wrong, so this looks whether the drive still gives the file. A drive that hangs counts as gone. */
-    private fun ask(o: Opening, then: (readable: Boolean) -> Unit) {
+    private fun askDrive(o: Opening, then: (readable: Boolean) -> Unit) {
         val uri = item?.localConfiguration?.uri ?: return
         val part = if (clock.lengthMs > 0) clock.place().toDouble() / clock.lengthMs else 0.0
         clock.run(false)
@@ -466,8 +545,12 @@ class VlcPlayer(
         if (!o.started) return
         if (tracks.all.isEmpty && pictureIsLate) showTracks()
         if (moves && quietFor > STALL_MS) return stuck(o)
-        // A jump VLC never confirmed, for instance in a film that cannot jump.
-        if (clock.jumping && !o.full && quietFor > VlcClock.LONGEST_JUMP_MS && !moves) o.full = true
+        if (tracks.all.isEmpty && SystemClock.elapsedRealtime() - o.since > NOTHING_MS) {
+            return askDrive(o) { readable ->
+                fail(if (readable) PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED else PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
+            }
+        }
+        waitNoLonger(o)
         // Without a decoder for the picture VLC simply plays the sound.
         val blind = tracks.hasPicture && o.pictures == 0 && surface != null && now == STATE_READY && moves
         o.blind = if (blind) o.blind + WATCH_MS else 0
@@ -475,7 +558,7 @@ class VlcPlayer(
         invalidateState()
     }
 
-    private fun stuck(o: Opening) = ask(o) { readable ->
+    private fun stuck(o: Opening) = askDrive(o) { readable ->
         fail(
             when {
                 !readable || o.started -> PlaybackException.ERROR_CODE_IO_UNSPECIFIED
@@ -555,13 +638,17 @@ class VlcPlayer(
      */
     private fun showTracks() {
         if (found.picture == null && (found.sounds.isEmpty() || !pictureIsLate)) return
-        tracks = FilmTracks.of(found, seen ?: return)
+        tracks = FilmTracks.of(found, seen ?: if (goAhead) SeenTracks() else return)
         pickSound()
         pickLines()
     }
 
     private fun forgetTracks() {
+        listing?.cancel()
+        listing = null
+        goAhead = false
         seen = null
+        pickedSound = null
         found = VlcInside()
         tracks = FilmTracks.None
         size = VideoSize.UNKNOWN
@@ -569,7 +656,8 @@ class VlcPlayer(
     }
 
     private fun pickSound() {
-        val id = tracks.soundFor(chosen) ?: return
+        tracks.pickedSound(chosen)?.let { pickedSound = it }
+        val id = pickedSound ?: tracks.soundFor(chosen) ?: return
         if (id == found.heard) return
         found = found.copy(heard = id)
         tracks = tracks.hearing(id)
@@ -595,18 +683,14 @@ class VlcPlayer(
     override fun screenCame(surface: Surface, width: Int, height: Int) {
         val o = current ?: return
         if (o.film == null) return
-        if (o.asked && !o.hadScreen) {
-            // It began without one, so VLC has given up on the picture.
+        if (o.asked) {
+            // VLC turns the picture off when its screen goes. Back on, it waits for the next whole picture, often ten
+            // seconds; and when the screen went only for a moment it does not even notice. Opened again it is there at once.
             open()
             return invalidateState()
         }
-        show(o, surface, width, height)
-        begin(o)
-    }
-
-    private fun show(o: Opening, surface: Surface, width: Int, height: Int) {
-        o.hadScreen = true
         o.film?.show(surface, width, height)
+        mayBegin(o)
     }
 
     override fun screenSized(width: Int, height: Int) {
@@ -675,7 +759,12 @@ class VlcPlayer(
         private const val QUIET = 0.2f
         private const val WATCH_MS = 500L
         private const val TRACKS_MS = 300L
-        private const val LOOK_MS = 4_000L
+        private const val SHORT_LOOK_MS = 1_000L
+        private const val LOOK_MS = 8_000L
+        private const val EARLIER_MS = 1_500L
+        private const val SLOW_JUMP_MS = 2_000L
+        private const val LONGEST_JUMP_MS = 6_000L
+        private const val NOTHING_MS = 15_000L
         private const val SCREEN_MS = 2_000L
         private const val ANSWER_MS = 4_000L
         private const val OPEN_MS = 25_000L

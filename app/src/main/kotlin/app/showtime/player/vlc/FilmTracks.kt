@@ -34,9 +34,11 @@ class FilmTracks private constructor(
     fun hearing(id: Int) = FilmTracks(picture, sounds, subtitles, id, shown)
     fun showing(subtitle: Int?) = if (subtitle == shown) this else FilmTracks(picture, sounds, subtitles, heard, subtitle)
 
-    /** The sound VLC has to play: what was picked, or else the language of the settings. Null leaves it as it is. */
+    /** The sound that was picked here. */
+    fun pickedSound(chosen: TrackSelectionParameters): Int? = sounds.find { (_, group) -> chosen.overrides[group] != null }?.first
+
+    /** The sound in the language of the settings. Null leaves it as it is. */
     fun soundFor(chosen: TrackSelectionParameters): Int? {
-        sounds.find { (_, group) -> chosen.overrides[group] != null }?.let { return it.first }
         for (language in chosen.preferredAudioLanguages) {
             val match = sounds.filter { (_, group) -> sameLanguage(group.getFormat(0).spoken, language) }
             if (match.isNotEmpty()) return (match.find { it.first == heard } ?: match.first()).first

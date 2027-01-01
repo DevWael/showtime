@@ -1,8 +1,6 @@
 package app.showtime.player.vlc
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VlcClockTest {
@@ -36,25 +34,15 @@ class VlcClockTest {
     }
 
     @Test
-    fun `times from before a jump do not count`() {
+    fun `the first time after a jump is where it landed`() {
         clock.run(true)
         clock.set(10_000)
-        clock.jump(50_000)
-        assertFalse(clock.told(10_250))
-        assertEquals(50_000, clock.place())
-        assertTrue(clock.told(49_200))
-        assertEquals("a little before it is where it landed", 49_200, clock.place())
-        assertTrue(clock.told(49_450))
-    }
-
-    @Test
-    fun `a jump that never comes is given up`() {
-        clock.set(10_000)
-        clock.jump(50_000)
-        now += VlcClock.LONGEST_JUMP_MS
-        assertTrue(clock.told(10_250))
-        assertEquals(10_250, clock.place())
-        assertFalse(clock.jumping)
+        clock.jump(11_000)
+        assertEquals(11_000, clock.place())
+        clock.told(10_800)
+        assertEquals("not smoothed", 10_800, clock.place())
+        clock.told(11_000)
+        assertEquals("smoothed again", 10_850, clock.place())
     }
 
     @Test

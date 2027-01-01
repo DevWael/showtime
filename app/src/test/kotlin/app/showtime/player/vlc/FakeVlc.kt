@@ -15,6 +15,7 @@ import androidx.media3.common.text.Cue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
 /** A VLC that only remembers what was asked of it. The test says what it answers. */
 class FakeVlc : VlcSource {
@@ -23,6 +24,7 @@ class FakeVlc : VlcSource {
     var starts = true
     var opens = true
     var loads = 0
+    var onOpen: (FakeVlcFilm) -> Unit = {}
     val film get() = films.last()
 
     override fun load(context: Context): VlcLibrary? {
@@ -32,7 +34,10 @@ class FakeVlc : VlcSource {
             override val audioSession = 77
             override fun open(file: ParcelFileDescriptor, start: VlcStart): VlcFilm {
                 check(opens) { "can't create MediaPlayer instance" }
-                return FakeVlcFilm(file, start).also { films += it }
+                return FakeVlcFilm(file, start).also {
+                    films += it
+                    onOpen(it)
+                }
             }
         }
     }
@@ -53,10 +58,23 @@ class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) :
     private val main = Handler(Looper.getMainLooper())
 
     /** As VLC does: from its own threads by way of the main thread. Silence counts also for what is on its way. */
-    fun say(vararg events: VlcEvent) {
+    fun say(vararg events: VlcEvent) = events.forEach { sayIn(0, it) }
+
+    private fun sayIn(ms: Long, e: VlcEvent) {
         val to = listener
-        events.forEach { e -> main.post { if (listener === to) to?.invoke(e) } }
+        main.postDelayed({
+            if (e is VlcEvent.Pictures) pictures = e.count
+            if (listener === to) to?.invoke(e)
+        }, ms)
     }
+
+    /**
+     * How many pictures it draws on, as libVLC's MediaPlayer keeps it: it hears of a change only when the event gets there,
+     * and turns the picture back on only when it knows of none. Then the picture waits for the next whole one in the film.
+     */
+    private var pictures = 0
+    private var off = false
+    val showsPicture get() = surface != null && !off && pictures > 0
 
     /** What VLC says when a film of this length begins. */
     fun begins(lengthMs: Long = 60_000, atMs: Long = start.atMs) = say(
@@ -71,6 +89,10 @@ class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) :
     override fun show(surface: Surface, width: Int, height: Int) {
         calls += "show"
         this.surface = surface
+        if (off && pictures == 0) {
+            off = false
+            sayIn(WHOLE_PICTURE_MS, VlcEvent.Pictures(1))
+        }
     }
 
     override fun resize(width: Int, height: Int) {
@@ -80,6 +102,10 @@ class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) :
     override fun hide() {
         calls += "hide"
         surface = null
+        if (pictures > 0) {
+            off = true
+            say(VlcEvent.Pictures(0))
+        }
     }
 
     override fun play() = add("play")
@@ -99,10 +125,21 @@ class FakeVlcFilm(private val file: ParcelFileDescriptor, val start: VlcStart) :
         calls += call
     }
 
+    /** Waits in [close], as with a decoder that takes its time. */
+    @Volatile var closesWhen: java.util.concurrent.CountDownLatch? = null
+
     override fun close() {
+        closesWhen?.await()
         check(surface == null) { "Closed with a surface" }
         fileWasOpen = file.fileDescriptor.valid()
         closed++
+        check(!closeThrows) { "can't get VLCObject instance" }
+    }
+
+    var closeThrows = false
+
+    private companion object {
+        const val WHOLE_PICTURE_MS = 10_000L
     }
 }
 
@@ -121,9 +158,14 @@ class Worker : Executor {
 }
 
 class FakeLines(var seen: SeenTracks = SeenTracks()) : FilmLines {
+    var takesMs = 0L
     val followed = mutableListOf<Int>()
     var following = 0
-    override suspend fun tracks(uri: Uri) = seen
+    override suspend fun tracks(uri: Uri): SeenTracks {
+        if (takesMs > 0) delay(takesMs)
+        return seen
+    }
+
     override suspend fun follow(uri: Uri, track: Int, format: Format, into: CueStore, placeMs: () -> Long) {
         followed += track
         following++

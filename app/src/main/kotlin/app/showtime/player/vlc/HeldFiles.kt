@@ -22,26 +22,37 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
 
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
-    private var held = 0
 
-    val count get() = lock.withLock { held }
+    /** In the order in which they were asked for. */
+    private val held = ArrayList<HeldFile>()
+
+    val count get() = lock.withLock { held.size }
 
     /** Counts from now on, also before it is really open: until it is closed a drive cannot go. */
-    fun hold(uri: Uri): HeldFile {
-        count(1)
-        return HeldFile { opener(uri) }
-    }
+    fun hold(uri: Uri): HeldFile = HeldFile { opener(uri) }.also { lock.withLock { held += it } }
 
-    /** True when everything is closed. Waits for it no longer than [ms]. */
-    fun awaitClosed(ms: Long): Boolean = lock.withLock {
+    /** True when everything that is on its way out is closed. Waits for it no longer than [ms]. */
+    fun awaitClosed(ms: Long): Boolean = await(ms, { true }) { held.none { it.leaving } }
+
+    /**
+     * True when VLC has closed every film from before this one. Until then it may have the only decoder of the unit, and
+     * the next film would do without. Waits no longer than [ms], and only while it is [wanted].
+     */
+    fun awaitEarlier(file: HeldFile, ms: Long, wanted: () -> Boolean): Boolean =
+        await(ms, wanted) { held.takeWhile { it !== file }.none { it.leaving } }
+
+    private fun await(ms: Long, wanted: () -> Boolean, done: () -> Boolean): Boolean = lock.withLock {
         var left = TimeUnit.MILLISECONDS.toNanos(ms)
-        while (held > 0 && left > 0) left = changed.awaitNanos(left)
-        held == 0
+        while (!done() && left > 0 && wanted()) {
+            val part = minOf(left, TimeUnit.MILLISECONDS.toNanos(LOOK_AGAIN_MS))
+            left -= part - changed.awaitNanos(part)
+        }
+        done()
     }
 
     /** Whether the drive still gives this file, tried at [part] of its length. Waits for the drive. */
     fun canRead(uri: Uri, part: Double): Boolean {
-        val file = hold(uri)
+        val file = hold(uri).apply { leave() }
         return try {
             val open = file.open()
             val at = ((open.statSize - TASTE) * part.coerceIn(0.0, 1.0)).toLong().coerceAtLeast(0)
@@ -57,18 +68,27 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
         }
     }
 
-    private fun count(by: Int) = lock.withLock {
-        held += by
-        changed.signalAll()
-    }
-
     /** One file. [close] may be called more than once; only the first counts. */
     inner class HeldFile internal constructor(private val opens: () -> ParcelFileDescriptor) {
         private var file: ParcelFileDescriptor? = null
         private var closed = false
 
+        /** Nobody wants it any more. It is closed as soon as VLC has let go of it. */
+        internal var leaving = false
+            private set
+
+        fun leave() = lock.withLock { leaving = true }
+
+        /** Every failure is an [IOException], except when Android does not allow it. */
         fun open(): ParcelFileDescriptor {
-            val new = opens()
+            val new = try {
+                opens()
+            } catch (e: SecurityException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // For a drive that is gone Android says such things as "Volume not found".
+                throw IOException(e)
+            }
             synchronized(this) {
                 if (!closed) {
                     file = new
@@ -90,12 +110,16 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
             } catch (_: IOException) {
                 // The drive is out. The file is gone with it.
             } finally {
-                count(-1)
+                lock.withLock {
+                    held -= this
+                    changed.signalAll()
+                }
             }
         }
     }
 
     private companion object {
         const val TASTE = 4096
+        const val LOOK_AGAIN_MS = 50L
     }
 }

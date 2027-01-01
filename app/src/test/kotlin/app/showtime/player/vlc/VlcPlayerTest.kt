@@ -28,6 +28,7 @@ import app.showtime.player.subtitles.subtitleTracks
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -52,7 +53,9 @@ class VlcPlayerTest {
     private val store = CueStore()
     private val opened = mutableListOf<ParcelFileDescriptor>()
     private var driveOut = false
+    private var opensWith: RuntimeException? = null
     private val files = HeldFiles { _ ->
+        opensWith?.let { throw it }
         if (driveOut) throw FileNotFoundException("No drive")
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).also { opened += it }
     }
@@ -239,6 +242,57 @@ class VlcPlayerTest {
     }
 
     @Test
+    fun `a step of one second is not confirmed by a time from before it`() {
+        playing()
+        goOn(5_000)
+        val to = player.currentPosition + 1_000
+        player.pause()
+        player.seekTo(to)
+        film.say(VlcEvent.Time(to - 1_000), VlcEvent.Buffering(100f), VlcEvent.Time(to - 750))
+        run()
+        assertEquals(to, player.currentPosition)
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        film.say(VlcEvent.Buffering(0f), VlcEvent.Buffering(60f), VlcEvent.Buffering(100f))
+        run()
+        assertEquals("also while paused, when VLC tells no time", Player.STATE_READY, player.playbackState)
+        assertEquals(to, player.currentPosition)
+    }
+
+    @Test
+    fun `jumps wait for one another, and only the last counts`() {
+        playing()
+        player.seekTo(10_000)
+        player.seekTo(11_000)
+        player.seekTo(12_000)
+        fun seeks() = film.calls.filter { it.startsWith("seek") }
+        assertEquals(listOf("seek 10000"), seeks())
+        film.say(VlcEvent.Buffering(0f), VlcEvent.Buffering(100f), VlcEvent.Time(10_000))
+        run()
+        assertEquals(listOf("seek 10000", "seek 12000"), seeks())
+        assertEquals(12_000, player.currentPosition)
+        assertEquals(Player.STATE_BUFFERING, player.playbackState)
+        film.say(VlcEvent.Buffering(0f), VlcEvent.Buffering(100f), VlcEvent.Time(12_000))
+        run()
+        assertTrue(player.isPlaying)
+        near(12_000, player.currentPosition)
+    }
+
+    @Test
+    fun `a jump VLC says nothing about does not stop the film for ever`() {
+        for (paused in listOf(false, true)) {
+            playing()
+            if (paused) player.pause()
+            player.seekTo(40_000)
+            player.seekTo(41_000)
+            goOn(9_500)
+            if (paused) run(1_000)
+            assertEquals("seek 41000", film.calls.last { it.startsWith("seek") })
+            assertEquals(Player.STATE_READY, player.playbackState)
+            assertNull(player.playerError)
+        }
+    }
+
+    @Test
     fun `ended closes the file, and from the start again opens it anew`() {
         playing(lengthMs = 20_000)
         goOn(19_000)
@@ -326,6 +380,23 @@ class VlcPlayerTest {
     }
 
     @Test
+    fun `a drive Android no longer knows is the drive and not VLC`() {
+        for (why in listOf(IllegalArgumentException("Volume not found"), IllegalStateException("Unknown volume"))) {
+            said.clear()
+            opensWith = why
+            open()
+            assertTrue("$said", "error ${PlaybackException.ERROR_CODE_IO_UNSPECIFIED}" in said)
+            opensWith = null
+        }
+        // And while it plays.
+        said.clear()
+        playing()
+        opensWith = IllegalArgumentException("Volume not found")
+        film.say(VlcEvent.Failed)
+        untilSaid("error ${PlaybackException.ERROR_CODE_IO_UNSPECIFIED}")
+    }
+
+    @Test
     fun `a file VLC can make nothing of`() {
         open()
         film.say(VlcEvent.Failed)
@@ -357,6 +428,19 @@ class VlcPlayerTest {
         assertNull(player.playerError)
         goOn(3_000)
         assertEquals(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, player.playerError?.errorCode)
+    }
+
+    @Test
+    fun `a film in which VLC finds nothing`() {
+        open()
+        film.inside = VlcInside()
+        film.say(VlcEvent.Length(60_000), VlcEvent.Playing, VlcEvent.Buffering(100f))
+        run()
+        repeat(64) {
+            film.say(VlcEvent.Time(it * 250L))
+            run(250)
+        }
+        untilSaid("error ${PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED}")
     }
 
     @Test
@@ -448,6 +532,61 @@ class VlcPlayerTest {
     }
 
     @Test
+    fun `released while VLC opens, a close that fails still closes the file`() {
+        worker.byItself = false
+        open()
+        vlc.onOpen = {
+            it.closeThrows = true
+            player.release()
+        }
+        worker.work()
+        assertEquals(1, film.closed)
+        assertEquals(0, files.count)
+    }
+
+    @Test
+    fun `the next film waits until VLC has closed the one before`() {
+        playing()
+        val first = film
+        val closes = CountDownLatch(1)
+        first.closesWhen = closes
+        worker.byItself = false
+        player.release()
+        val old = thread { worker.work() }
+        val next = VlcPlayer(context, vlc, files, lines, store)
+        next.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        next.prepare()
+        Thread.sleep(200)
+        assertEquals("the decoder is still taken", 1, vlc.films.size)
+        closes.countDown()
+        old.join()
+        repeat(200) { if (vlc.films.size < 2) Thread.sleep(5) }
+        assertEquals(2, vlc.films.size)
+        next.release()
+        assertTrue(files.awaitClosed(5_000))
+    }
+
+    @Test
+    fun `but not for ever`() {
+        playing()
+        val closes = CountDownLatch(1)
+        film.closesWhen = closes
+        worker.byItself = false
+        player.release()
+        val old = thread { worker.work() }
+        val next = VlcPlayer(context, vlc, files, lines, store)
+        next.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        next.prepare()
+        repeat(600) { if (vlc.films.size < 2) Thread.sleep(5) }
+        assertEquals(2, vlc.films.size)
+        next.release()
+        assertFalse("the first one is still there", files.awaitClosed(100))
+        closes.countDown()
+        old.join()
+        assertTrue(files.awaitClosed(5_000))
+    }
+
+    @Test
     fun `another film closes the one before`() {
         playing()
         val first = film
@@ -471,18 +610,66 @@ class VlcPlayerTest {
 
     // ---- The screen
 
+    private fun screenGoes() = view.surfaceTextureListener!!.onSurfaceTextureDestroyed(view.surfaceTexture!!)
+    private fun screenComes() = view.surfaceTextureListener!!.onSurfaceTextureAvailable(SurfaceTexture(false), 300, 200)
+    private fun draws() = view.surfaceTextureListener!!.onSurfaceTextureUpdated(view.surfaceTexture!!)
+
     @Test
-    fun `the screen goes and comes`() {
+    fun `the screen changes its size, and goes`() {
         playing()
         val before = film.surface!!
         view.surfaceTextureListener!!.onSurfaceTextureSizeChanged(view.surfaceTexture!!, 300, 200)
         assertEquals("resize 300 200", film.calls.last())
-        assertTrue(view.surfaceTextureListener!!.onSurfaceTextureDestroyed(view.surfaceTexture!!))
+        assertTrue(screenGoes())
         assertEquals("hide", film.calls.last())
         assertFalse(before.isValid)
-        view.surfaceTextureListener!!.onSurfaceTextureAvailable(SurfaceTexture(false), 300, 200)
-        assertEquals("show", film.calls.last())
-        assertEquals("it keeps playing", 1, film.calls.count { it == "play" })
+        // The sound goes on, for as long as nobody can see the film.
+        run(300)
+        goOn(20_000)
+        assertNull(player.playerError)
+        assertEquals(1, vlc.films.size)
+    }
+
+    private fun pictureComesBack(awayMs: Long) {
+        playing()
+        draws()
+        goOn(5_000)
+        val at = player.currentPosition
+        val before = film
+        screenGoes()
+        if (awayMs > 0) run(awayMs)
+        screenComes()
+        run()
+        assertEquals(1, before.closed)
+        assertNotSame(before, film)
+        near(at + awayMs, film.start.atMs)
+        assertEquals(1, before.calls.count { it == "play" })
+        said.clear()
+        film.begins()
+        run(500)
+        draws()
+        assertTrue("there is a picture", film.showsPicture)
+        assertTrue("and the app knows", "picture" in said)
+        goOn(20_000)
+        assertNull(player.playerError)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `a screen that is gone for a moment gets its picture back`() = pictureComesBack(0)
+
+    @Test
+    fun `a screen that comes back later gets it at once`() = pictureComesBack(1_000)
+
+    @Test
+    fun `a screen that comes back to a paused film leaves it paused`() {
+        playing()
+        player.pause()
+        screenGoes()
+        screenComes()
+        run()
+        assertTrue(film.start.paused)
+        assertFalse(player.playWhenReady)
     }
 
     @Test
@@ -610,6 +797,45 @@ class VlcPlayerTest {
         playing()
         assertEquals("it", film.start.language)
         assertEquals("sound 2", film.calls.last())
+    }
+
+    private fun sound(i: Int) {
+        val group = soundTracks(player.currentTracks)[i].inside!!
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group, 0)).build()
+    }
+
+    @Test
+    fun `nothing is heard until the tracks can be told`() {
+        lines.seen = SeenTracks(listOf(heard("7", "en"), heard("8", "it")))
+        lines.takesMs = 600
+        open()
+        assertFalse("play" in film.calls)
+        run(700)
+        assertEquals("play", film.calls.last())
+        film.begins()
+        run(500)
+        assertEquals(Player.STATE_READY, player.playbackState)
+        assertEquals(listOf("in:7", "in:8"), soundTracks(player.currentTracks).map { it.id })
+    }
+
+    @Test
+    fun `a slow list does not hold up the film, and a pick stays when it comes`() {
+        lines.seen = SeenTracks(listOf(heard("7", "en"), heard("8", "it")), listOf(text("3", "en")))
+        lines.takesMs = 4_000
+        open()
+        run(1_100)
+        assertEquals("play", film.calls.last())
+        film.begins()
+        run(500)
+        assertEquals(Player.STATE_READY, player.playbackState)
+        assertEquals(listOf("in:vlc:1", "in:vlc:2"), soundTracks(player.currentTracks).map { it.id })
+        sound(1)
+        run(3_000)
+        val now = soundTracks(player.currentTracks)
+        assertEquals(listOf("in:7", "in:8"), now.map { it.id })
+        assertEquals(1, subtitleTracks(player.currentTracks).size)
+        assertTrue(player.currentTracks.groups.single { it.mediaTrackGroup == now[1].inside }.isSelected)
+        assertEquals("sound 2", film.calls.last { it.startsWith("sound") })
     }
 
     @Test

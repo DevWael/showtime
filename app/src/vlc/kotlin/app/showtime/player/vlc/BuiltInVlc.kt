@@ -89,7 +89,12 @@ private class RealFilm(private val player: MediaPlayer, private val media: Media
     private var listener: ((VlcEvent) -> Unit)? = null
 
     init {
-        player.media = media
+        try {
+            player.media = media
+        } catch (e: RuntimeException) {
+            player.release()
+            throw e
+        }
     }
 
     // VLC hands its events to the main thread, and drops those still waiting when the listener goes.

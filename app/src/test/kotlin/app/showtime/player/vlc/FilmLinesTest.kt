@@ -105,6 +105,30 @@ class FilmLinesTest {
         work.cancelAndJoin()
     }
 
+    @Test
+    fun `a reader that trips over the film ends nothing but itself`() = runBlocking {
+        var trips = true
+        val usual = androidx.media3.datasource.DefaultDataSource.Factory(context)
+        val tripping = OpenFiles(context) {
+            val source = usual.createDataSource()
+            object : androidx.media3.datasource.DataSource by source {
+                override fun read(buffer: ByteArray, offset: Int, length: Int) =
+                    if (trips) throw IllegalStateException("odd file") else source.read(buffer, offset, length)
+
+                override fun getResponseHeaders() = source.responseHeaders
+            }
+        }
+        val reader = Media3Lines(context, tripping)
+        val store = CueStore().apply { follow(english) }
+        withTimeout(10_000) { reader.follow(dts, 0, english, store) { 0 } }
+        assertEquals(0, tripping.count)
+        trips = false
+        val work = CoroutineScope(Dispatchers.Default).launch { reader.follow(dts, 0, english, store) { 0 } }
+        until { store.says(1_500) == listOf("First") }
+        work.cancelAndJoin()
+        assertTrue("and being cancelled still counts as that", work.isCancelled)
+    }
+
     // ---- The files VLC holds
 
     private fun held(out: () -> Boolean = { false }) = HeldFiles { uri ->

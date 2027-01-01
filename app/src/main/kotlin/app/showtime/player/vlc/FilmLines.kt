@@ -23,6 +23,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutionException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -68,6 +69,11 @@ class Media3Lines(
         }
     } catch (_: ExecutionException) {
         SeenTracks()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) {
+        // A reader that trips over a broken file. VLC may well play it.
+        SeenTracks()
     }
 
     override suspend fun follow(uri: Uri, track: Int, format: Format, into: CueStore, placeMs: () -> Long) = withContext(io) {
@@ -111,6 +117,11 @@ class Media3Lines(
             } catch (_: IOException) {
                 // VLC itself will say what is wrong with the film.
                 if (wanted()) return@withContext
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                // Media3 trips over this file, and would again.
+                return@withContext
             } finally {
                 film.release()
             }
