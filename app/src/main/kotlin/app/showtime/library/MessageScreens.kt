@@ -125,7 +125,10 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
         if (!done && !going && graph.library.scan.value !is ScanState.NeedsFolder) graph.library.rescan()
         done = true
     }
-    LaunchedEffect(done, scan, skipped) {
+    // A film can be opened over this page. Then it waits until someone comes back to it.
+    val stack by graph.navigator.stack.collectAsStateWithLifecycle()
+    val onTop = stack.last().destination == d
+    LaunchedEffect(done, scan, skipped, onTop) {
         if (!done || graph.here != d) return@LaunchedEffect
         when (scan) {
             ScanState.Done -> graph.afterReading(d, skipped)
@@ -172,6 +175,8 @@ private suspend fun AppGraph.afterReading(d: Destination.Reading, skipped: Boole
     val first = !settings.settings.value.welcomed
     if (films.isNotEmpty() && first) settings.update { it.copy(welcomed = true) }
     val id = d.volumeId
+    // That took a moment, and another page may have been opened meanwhile.
+    if (here != d) return
     navigator.replace(
         when {
             films.isNotEmpty() && (first || id == null) -> Destination.Home
@@ -246,7 +251,7 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
             // The first search can end before the drive itself is known here. Its films still open Home then.
             val first = !graph.settings.settings.value.welcomed
             if (first) graph.settings.update { it.copy(welcomed = true) }
-            graph.navigator.replace(if (first) Destination.Home else Destination.Library(volume.id))
+            if (graph.here == d) graph.navigator.replace(if (first) Destination.Home else Destination.Library(volume.id))
         }
     }
     val files = graph.library.filesSeen(d.volumeId)

@@ -814,6 +814,23 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun aFilmOpenedWhileTheSearchEndsStaysOpen() {
+        graph.settings.settings.value = AppSettings()
+        graph.library.scan.value = ScanState.Reading(1, null, Samples.USB)
+        show(Destination.Reading())
+        val saving = kotlinx.coroutines.CompletableDeferred<Unit>()
+        graph.settings.saving = saving
+        graph.library.scan.value = ScanState.Done
+        settle()
+        on(Destination.Player(2))
+        saving.complete(Unit)
+        settle()
+        assertEquals(Destination.Player(2), here)
+        goBack()
+        assertEquals("the page below goes on then", listOf<Destination>(Destination.Home), way)
+    }
+
+    @Test
     fun homeWithTwoEmptyDrives() {
         start(emptyList(), Samples.volumes.map { it.copy(videoCount = 0) })
         compose.onNodeWithText("No videos\non these drives").assertExists()

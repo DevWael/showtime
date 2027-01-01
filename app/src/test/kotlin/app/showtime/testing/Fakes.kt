@@ -58,7 +58,13 @@ import kotlinx.coroutines.flow.update
 class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
     override val settings = MutableStateFlow(start)
     override val loaded = MutableStateFlow(true)
-    override suspend fun update(f: (AppSettings) -> AppSettings) = settings.update(f)
+
+    /** Saving takes until this is done. */
+    var saving: kotlinx.coroutines.Deferred<Unit>? = null
+    override suspend fun update(f: (AppSettings) -> AppSettings) {
+        saving?.await()
+        settings.update(f)
+    }
 }
 
 class FakeVideoStore(start: List<Video> = Samples.films) : VideoStore {
