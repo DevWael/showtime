@@ -18,7 +18,9 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.compositionContext
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 
 /** True when the unit's animations are switched off. Use the [Motion.Reduced] values then. */
 val LocalReducedMotion = staticCompositionLocalOf { false }
@@ -51,21 +53,20 @@ fun rememberReducedMotion(): State<Boolean> {
 @OptIn(ExperimentalComposeUiApi::class)
 fun View.keepShortFades(lifecycle: Lifecycle) {
     val context = context.applicationContext
+    val system = mutableFloatStateOf(animatorScale(context))
     val scale = object : MotionDurationScale {
-        private val system = mutableFloatStateOf(animatorScale(context))
         override val scaleFactor: Float get() = system.floatValue.let { if (it == 0f) 1f else it }
-
-        init {
-            context.contentResolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
-                false,
-                object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) {
-                        system.floatValue = animatorScale(context)
-                    }
-                },
-            )
+    }
+    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            system.floatValue = animatorScale(context)
         }
     }
+    context.contentResolver.registerContentObserver(
+        Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer,
+    )
+    lifecycle.addObserver(object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) = context.contentResolver.unregisterContentObserver(observer)
+    })
     compositionContext = createLifecycleAwareWindowRecomposer(scale, lifecycle)
 }

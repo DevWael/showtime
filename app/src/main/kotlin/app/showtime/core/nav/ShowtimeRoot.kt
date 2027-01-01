@@ -30,6 +30,7 @@ import app.showtime.core.ui.KeepBrightness
 import app.showtime.core.ui.LocalFilmBounds
 import app.showtime.core.ui.Motion
 import app.showtime.core.ui.StartScreen
+import app.showtime.core.ui.blockTouch
 import app.showtime.core.ui.guardTaps
 import app.showtime.core.ui.rememberReducedMotion
 import kotlinx.coroutines.flow.first
@@ -79,7 +80,7 @@ private fun Start(graph: AppGraph, loaded: Boolean) {
         done = true
     }
     val shown by animateFloatAsState(if (done) 0f else 1f, Motion.page.spec(), label = "start")
-    if (shown > 0f) StartScreen(Modifier.graphicsLayer { alpha = shown })
+    if (shown > 0f) StartScreen(Modifier.blockTouch(true).graphicsLayer { alpha = shown })
 }
 
 fun AppSettings.isDay(systemIsNight: Boolean) = when (dayNight) {
