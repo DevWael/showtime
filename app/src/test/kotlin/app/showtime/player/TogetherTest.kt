@@ -354,6 +354,8 @@ class TogetherTest {
         assertNull(session.player.value)
         tap("Resume")
         plays(lake.id, 15_500)
+        // No view here ever shows a picture, so the player comes when its time for that is up.
+        compose.mainClock.advanceTimeBy(4_000)
         tapLabel("Back")
         until("Home is back") { here == Destination.Home }
         tap("Start over")
