@@ -266,7 +266,9 @@ class FilmSession(
 
     /** One way out only, whatever else happens at the same moment, and never from a page that was opened meanwhile. */
     private inline fun leave(go: () -> Unit) {
-        if (leaving || graph.navigator.stack.value.last() != shown) return
+        val top = graph.navigator.stack.value.last()
+        // Before the settings are read there is a page on screen already, and Back works on it.
+        if (leaving || top.destination !is Destination.Player || top != (shown ?: top)) return
         leaving = true
         go()
     }
