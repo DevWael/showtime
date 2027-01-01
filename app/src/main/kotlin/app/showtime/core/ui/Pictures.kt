@@ -46,7 +46,7 @@ import app.showtime.core.nav.LocalAppGraph
 fun rememberPoster(video: Video, width: Dp): Painter? {
     val thumbnails = LocalAppGraph.current.thumbnails
     val px = with(LocalDensity.current) { width.roundToPx() }
-    return produceState<Painter?>(null, video.id, video.uri, px) {
+    return produceState<Painter?>(null, video.id, video.uri, video.available, px) {
         value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
     }.value
 }

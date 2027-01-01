@@ -15,6 +15,9 @@ sealed interface ScanState {
     data class NeedsFolder(val volume: Volume) : ScanState
 }
 
+/** What came of pointing at a folder in the system's picker. */
+enum class FolderAnswer { SAVED, CANCELLED, OTHER_DRIVE, FAILED }
+
 sealed interface DeleteResult {
     data object Deleted : DeleteResult
 

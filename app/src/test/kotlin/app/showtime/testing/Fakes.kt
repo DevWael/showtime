@@ -1,7 +1,9 @@
 package app.showtime.testing
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.room.Room
 import app.showtime.core.data.AddedToQueue
 import app.showtime.core.data.ShowtimeDatabase
@@ -23,6 +25,7 @@ import app.showtime.core.device.VoiceInput
 import app.showtime.core.device.VolumeControl
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.DeleteResult
+import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.PlayerState
 import app.showtime.core.model.QueueEntry
 import app.showtime.core.model.ScanState
@@ -30,6 +33,7 @@ import app.showtime.core.model.Seats
 import app.showtime.core.model.SpokenLine
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
+import app.showtime.core.model.VideoAccess
 import app.showtime.core.model.VoiceState
 import app.showtime.core.model.Volume
 import app.showtime.core.nav.AppGraph
@@ -184,10 +188,29 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
         if (deleteResult == DeleteResult.Deleted) store.remove(id)
         return deleteResult
     }
+
+    override val access = MutableStateFlow(VideoAccess.ALL)
+
+    /** What Android will say at the next look. Null: as before. */
+    var accessNext: VideoAccess? = null
+    override fun checkAccess() {
+        accessNext?.let { access.value = it }
+    }
+
+    var files: Int? = null
+    override fun filesSeen(volumeId: String) = files
+    var folderPicker: Intent? = null
+    override fun folderRequest(volumeId: String) = folderPicker
+    var folderAnswer = FolderAnswer.SAVED
+    val foldersUsed = mutableListOf<Uri?>()
+    override suspend fun useFolder(volumeId: String, folder: Uri?): FolderAnswer {
+        foldersUsed += folder
+        return if (folder == null) FolderAnswer.CANCELLED else folderAnswer
+    }
 }
 
 /** The pictures in design/img. */
-class FakeThumbnails : Thumbnails {
+open class FakeThumbnails : Thumbnails {
     override suspend fun poster(v: Video, widthPx: Int): Bitmap? = DesignFiles.img(Samples.picture(v.id))
     override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = poster(v, widthPx)
 }
@@ -238,7 +261,7 @@ class FakeAppGraph(override val context: Context) : AppGraph {
     override var seatAudio = FakeSeatAudio()
     override var ejector = FakeEjector()
     override var library = FakeLibrary(videos)
-    override var thumbnails = FakeThumbnails()
+    override var thumbnails: FakeThumbnails = FakeThumbnails()
     override var player = FakePlayerSession()
     override var voiceEffects = FakeVoiceEffects()
     override var spokenLines = FakeSpokenLines()
