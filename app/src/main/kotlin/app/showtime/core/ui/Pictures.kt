@@ -43,17 +43,26 @@ import androidx.compose.ui.unit.sp
 import app.showtime.R
 import app.showtime.core.model.Video
 import app.showtime.core.nav.LocalAppGraph
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** A film's picture, loaded in the background. Null until it is there, or when there is none. */
 @Composable
 fun rememberPoster(video: Video, width: Dp): Painter? {
-    val thumbnails = LocalAppGraph.current.thumbnails
+    val graph = LocalAppGraph.current
+    val thumbnails = graph.thumbnails
     val px = with(LocalDensity.current) { width.roundToPx() }
     // Keyed from outside: produceState alone would show the film before this one until the new picture is there.
     return key(video.id, video.uri, px) {
         // Once its drive is back a film without a picture can have one made.
         produceState<Painter?>(null, video.available) {
-            value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
+            while (true) {
+                value = thumbnails.poster(video, px)?.let { BitmapPainter(it.asImageBitmap()) }
+                if (value != null) break
+                delay(thumbnails.posterAgainIn(video) ?: break)
+                // A page under the player lives on. The film comes first.
+                graph.player.state.first { !it.playing }
+            }
         }.value
     }
 }

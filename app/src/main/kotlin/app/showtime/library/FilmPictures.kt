@@ -3,6 +3,7 @@ package app.showtime.library
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.core.graphics.get
 import app.showtime.core.data.Thumbnails
@@ -92,6 +93,40 @@ internal fun isBlack(picture: Bitmap): Boolean {
 }
 
 /**
+ * What gave no picture. Each is left alone for a while, longer every time, and in the end until its drive has been out:
+ * a slow drive gets another chance, and is not kept busy for ever.
+ */
+private class Misses(private val now: () -> Long) {
+    private class Miss(val volumeId: String, val times: Int, val until: Long)
+
+    private val all = ConcurrentHashMap<String, Miss>()
+
+    fun add(key: String, volumeId: String) {
+        val times = all[key]?.times ?: 0
+        all[key] = Miss(volumeId, times + 1, PAUSES_MS.getOrNull(times)?.let { now() + it } ?: NEVER)
+    }
+
+    /** How long to leave it alone. 0 when it can be tried, null when it is not tried again. */
+    fun left(key: String): Long? {
+        val until = all[key]?.until ?: return 0
+        return if (until == NEVER) null else (until - now()).coerceAtLeast(0)
+    }
+
+    operator fun contains(key: String) = all.containsKey(key)
+    fun isPaused(key: String) = left(key) != 0L
+    fun remove(key: String) {
+        all.remove(key)
+    }
+
+    fun forget(volumeId: String) = all.values.removeAll { it.volumeId == volumeId }
+
+    private companion object {
+        val PAUSES_MS = listOf(1, 5, 30).map { it * 60_000L }
+        const val NEVER = Long.MAX_VALUE
+    }
+}
+
+/**
  * Posters and frames. A poster is made once per version of a file and kept on disk, so films of a drive that is out
  * still have theirs. At most two are made at a time, never on the main thread.
  *
@@ -106,17 +141,21 @@ class FilmPictures(
     memoryBytes: Int = (Runtime.getRuntime().maxMemory() / 10).coerceAtMost(48L shl 20).toInt(),
     private val idleMs: Long = 4_000,
     private val work: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2),
-    /** A film that gives no picture in this time is left alone. */
+    /** A film that gives no picture in this time is left alone for a while. */
     private val limitMs: Long = 10_000,
     /** Frames under a dragging finger do not wait behind posters. */
     private val dragging: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    now: () -> Long = SystemClock::elapsedRealtime,
 ) : Thumbnails {
     private val memory = object : LruCache<String, Bitmap>(memoryBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val making = Array(16) { Mutex() }
-    /** Films without a picture to be had, and their drives. */
-    private val none = ConcurrentHashMap<String, String>()
+    /** Posters that could not be made. */
+    private val none = Misses(now)
+
+    /** What is being read, also when nobody waits for it any more. */
+    private val reading = ConcurrentHashMap.newKeySet<String>()
     private val atATime = Semaphore(2)
 
     override suspend fun poster(v: Video, widthPx: Int): Bitmap? = withContext(work) {
@@ -131,17 +170,39 @@ class FilmPictures(
         }
     }
 
+    override suspend fun posterAgainIn(v: Video): Long? = withContext(work) {
+        val key = stampOf(v)?.let(::name)
+        if (key != null && v.available && key in none) none.left(key) else null
+    }
+
     private suspend fun make(v: Video, key: String): Bitmap? {
-        if (!v.available || none.containsKey(key)) return null
+        if (!v.available || none.isPaused(key)) return null
+        if (key in reading) {
+            // The last try still hangs. Another one would only hang beside it.
+            none.add(key, v.volumeId)
+            return null
+        }
         val caller = currentCoroutineContext().job
         // Whoever no longer wants it still waits for its end: two at a time means two.
         val picture = atATime.withPermit {
             caller.ensureActive()
-            withContext(NonCancellable) { files.readInTime(scope, v.id, limitMs) { bestFrame(v, caller) } }
+            withContext(NonCancellable) { files.readInTime(scope, v.id, limitMs) { noted(key) { bestFrame(v, caller) } } }
         }
         currentCoroutineContext().ensureActive()
-        if (picture != null) saved.write(key, picture) else if (!files.isLeaving(v.volumeId)) none[key] = v.volumeId
+        if (picture != null) {
+            none.remove(key)
+            saved.write(key, picture)
+        } else if (!files.isLeaving(v.volumeId)) none.add(key, v.volumeId)
         return picture
+    }
+
+    private fun <T> noted(key: String, read: () -> T): T {
+        reading += key
+        try {
+            return read()
+        } finally {
+            reading -= key
+        }
     }
 
     private fun bestFrame(v: Video, caller: Job): Bitmap? =
@@ -168,8 +229,8 @@ class FilmPictures(
 
     private var open: Open? = null
 
-    /** Films that did not answer in time, and their drives. */
-    private val stuck = ConcurrentHashMap<Long, String>()
+    /** Films that did not answer in time. */
+    private val stuck = Misses(now)
     private var idle: Job? = null
 
     override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = withContext(dragging) {
@@ -178,13 +239,18 @@ class FilmPictures(
         if (!v.available) return@withContext place?.let { saved.read(it, widthPx) }
         one.withLock {
             currentCoroutineContext().ensureActive()
-            if (stuck.containsKey(v.id)) return@withLock null
+            val key = "frame/${v.id}"
+            if (stuck.isPaused(key)) return@withLock null
+            if (key in reading) {
+                stuck.add(key, v.volumeId)
+                return@withLock null
+            }
             idle?.cancel()
             if (open?.videoId != v.id) shut()
             val kept = open?.film
             var late = false
             val shot = withContext(NonCancellable) {
-                files.readInTime(scope, v.id, limitMs, onLate = { late = true }) {
+                files.readInTime(scope, v.id, limitMs, onLate = { late = true }) { noted(key) {
                     val film = kept ?: files.open(v.volumeId, v.id) { hold -> readers.open(v.uri, hold) }
                     var fine = false
                     try {
@@ -192,9 +258,9 @@ class FilmPictures(
                     } finally {
                         if (!fine) film.close()
                     }
-                }
+                } }
             }
-            if (late) stuck[v.id] = v.volumeId
+            if (late) stuck.add(key, v.volumeId) else if (shot != null) stuck.remove(key)
             // Without one the drive is going, or the film is broken. Start afresh next time.
             open = shot?.let { Open(v.id, v.volumeId, it.film) }
             val picture = shot?.picture
@@ -217,8 +283,8 @@ class FilmPictures(
 
     /** The drive is going; its files are shut already. */
     fun forget(volumeId: String) {
-        none.values.removeAll { it == volumeId }
-        stuck.values.removeAll { it == volumeId }
+        none.forget(volumeId)
+        stuck.forget(volumeId)
         scope.launch(dragging) { one.withLock { if (open?.volumeId == volumeId) shut() } }
     }
 

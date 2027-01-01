@@ -157,6 +157,28 @@ class LibraryFlowTest {
         compose.onNodeWithText("Resume").assertExists()
     }
 
+    @Test
+    fun aPictureThatComesLaterShowsWithoutLeavingThePage() {
+        var asked = 0
+        graph.thumbnails = object : app.showtime.testing.FakeThumbnails() {
+            override suspend fun poster(v: Video, widthPx: Int) = if (v.id == 2L && asked++ == 0) null else super.poster(v, widthPx)
+            override suspend fun posterAgainIn(v: Video) = 60_000L
+        }
+        start()
+        assertEquals(1, asked)
+        compose.mainClock.advanceTimeBy(59_000)
+        assertEquals(1, asked)
+        // Not while a film plays over it.
+        graph.player.state.value = app.showtime.core.model.PlayerState(playing = true)
+        compose.mainClock.advanceTimeBy(5_000)
+        assertEquals(1, asked)
+        graph.player.state.value = app.showtime.core.model.PlayerState()
+        settle()
+        assertEquals(2, asked)
+        compose.mainClock.advanceTimeBy(600_000)
+        assertEquals("it has its picture", 2, asked)
+    }
+
     // ---- Library
 
     private val many = List(14) { i -> Samples.spring.copy(id = 100L + i, title = "Film $i", addedAt = 1_000L - i) }

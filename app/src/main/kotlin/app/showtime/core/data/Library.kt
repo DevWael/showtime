@@ -55,6 +55,9 @@ private val FullAccess: StateFlow<VideoAccess> = MutableStateFlow(VideoAccess.AL
 interface Thumbnails {
     suspend fun poster(v: Video, widthPx: Int): Bitmap?
     suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap?
+
+    /** After [poster] gave nothing: how long until it is worth asking again. Null: not for now. */
+    suspend fun posterAgainIn(v: Video): Long? = null
 }
 
 /** Made by the search package. */
