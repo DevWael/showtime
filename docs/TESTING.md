@@ -185,7 +185,7 @@ If something goes wrong, note the number and go on. If you get lost, go to **Hom
 
 ### Pulling the drive out
 
-The drive has only copies on it, so you can do this safely.
+The drive has only copies on it, so you can do this safely. If the picture flashes black for a moment while a film plays, here or anywhere else, tell us.
 
 | Step | Do this | This should happen |
 |---|---|---|
@@ -262,7 +262,7 @@ You find the make, model and Android version in the unit's own settings, under "
 
 ## 7. For developers: what still needs an emulator or a real unit
 
-`tools/check.sh` covers logic, layout and screenshots in Robolectric. The cloud machines cannot run an emulator, so none of this has been tried. Robolectric stands in for Android itself: real dialogs, drives, decoders and timing are untested.
+`tools/check.sh` covers logic, layout and screenshots in Robolectric. Robolectric stands in for Android itself, so it says nothing about real dialogs, drives, decoders and timing. An Android 10 and an Android 15 emulator were used as well, but not for everything below. Real units are still untested.
 
 **Emulator, on API 29, 33 and the newest, at 1280 × 720 and at 1024 × 600**
 

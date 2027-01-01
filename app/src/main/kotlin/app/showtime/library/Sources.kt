@@ -8,6 +8,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import app.showtime.core.device.DriveFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.nio.file.DirectoryIteratorException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption
@@ -173,10 +175,11 @@ private class Child(
  *
  * @param children null for a folder that cannot be read.
  * @param hasAnything whether the first folder still has something in it.
+ * @param isGoing the drive is on its way out. Every folder that is read holds it for a moment.
  */
 private suspend fun walkThrough(
     first: String, children: suspend (String) -> List<Child>?, uriOf: (Child) -> String, hasAnything: suspend () -> Boolean,
-    onVideos: suspend (List<FoundVideo>) -> Unit,
+    isGoing: () -> Boolean, onVideos: suspend (List<FoundVideo>) -> Unit,
 ): Walk {
     val waiting = ArrayDeque(listOf(first))
     val seen = HashSet(waiting)
@@ -185,9 +188,10 @@ private suspend fun walkThrough(
     var nothing: Boolean? = null
     while (waiting.isNotEmpty()) {
         currentCoroutineContext().ensureActive()
-        val here = children(waiting.removeFirst())
+        val here = if (isGoing()) null else children(waiting.removeFirst())
         if (here == null) {
             complete = false
+            if (isGoing()) break
             continue
         }
         if (nothing == null) nothing = here.isEmpty()
@@ -220,10 +224,18 @@ private const val NO_MEDIA = ".nomedia"
  * Goes through a whole drive by its files. Only Android 10 lets us, with requestLegacyExternalStorage, and only there is
  * it needed: its index drops every film that Android cannot open itself (avi, wmv, rm), and nobody is told.
  */
-open class FileWalk(private val limitMs: Long = 10_000) {
+open class FileWalk(private val files: DriveFiles, private val limitMs: Long = 10_000) {
     // Apart, so that a test can play a drive that will not.
     open fun root(d: Drive): File? = d.storage.root()
-    open fun list(folder: File): Array<String>? = folder.list()
+    /** Null when it cannot be read. The folder is open meanwhile, and is shut with everything else when the drive goes. */
+    open fun list(volumeId: String, folder: File): Array<String>? = try {
+        files.open(volumeId) { Files.newDirectoryStream(folder.toPath()) }.whole { all -> all.map { it.fileName.toString() }.toTypedArray() }
+    } catch (_: IOException) {
+        null
+    } catch (_: DirectoryIteratorException) {
+        null
+    }
+
     open fun delete(file: File): Boolean = file.delete()
 
     private val threads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -238,7 +250,7 @@ open class FileWalk(private val limitMs: Long = 10_000) {
      * [look] calls `step` between two files. It throws when nobody waits any more.
      */
     private suspend fun <T : Any> ask(volumeId: String, look: (step: () -> Unit) -> T?): T? {
-        if (stuck[volumeId]?.isCompleted == false) return null
+        if (files.isGoing(volumeId) || stuck[volumeId]?.isCompleted == false) return null
         val steps = AtomicInteger()
         // Apart from the work, which can only end when the drive answers.
         val answer = CompletableDeferred<T?>()
@@ -248,6 +260,7 @@ open class FileWalk(private val limitMs: Long = 10_000) {
                 answer.complete(
                     look {
                         answer.ensureActive()
+                        check(!files.isGoing(volumeId)) { "The drive is going out" }
                         steps.incrementAndGet()
                     },
                 )
@@ -291,19 +304,20 @@ open class FileWalk(private val limitMs: Long = 10_000) {
             "",
             children = { folder ->
                 // An error is null here. No folder stays open.
-                val listed = ask(volumeId) { step -> childrenOf(root, folder, step) }
+                val listed = ask(volumeId) { step -> childrenOf(volumeId, root, folder, step) }
                 if (listed?.clear == true) read += folder else unclear = true
                 listed?.children
             },
             uriOf = { Uri.fromFile(File(root, it.path)).toString() },
             hasAnything = { hasAnything(volumeId, root) },
+            isGoing = { files.isGoing(volumeId) },
             onVideos = onVideos,
         )
         return walk.copy(complete = walk.complete && !unclear, read = read)
     }
 
-    private fun childrenOf(root: File, folder: String, step: () -> Unit): Listed? {
-        val names = list(if (folder.isEmpty()) root else File(root, folder)) ?: return null
+    private fun childrenOf(volumeId: String, root: File, folder: String, step: () -> Unit): Listed? {
+        val names = list(volumeId, if (folder.isEmpty()) root else File(root, folder)) ?: return null
         var clear = true
         val children = names.mapNotNull { name ->
             step()
@@ -328,8 +342,8 @@ open class FileWalk(private val limitMs: Long = 10_000) {
     }
 
     /** Null when it does not answer. */
-    suspend fun canList(volumeId: String, root: File): Boolean? = ask(volumeId) { list(root) != null }
-    suspend fun hasAnything(volumeId: String, root: File): Boolean = ask(volumeId) { !list(root).isNullOrEmpty() } == true
+    suspend fun canList(volumeId: String, root: File): Boolean? = ask(volumeId) { list(volumeId, root) != null }
+    suspend fun hasAnything(volumeId: String, root: File): Boolean = ask(volumeId) { !list(volumeId, root).isNullOrEmpty() } == true
 
     /** Null when it cannot be told. */
     suspend fun isThere(volumeId: String, file: File): Boolean? = ask(volumeId) { file.isThere() }
@@ -343,12 +357,13 @@ open class FileWalk(private val limitMs: Long = 10_000) {
 }
 
 /** Goes through a picked folder, for units whose index leaves the drive out. */
-class FolderWalk(private val resolver: ContentResolver) {
+class FolderWalk(private val resolver: ContentResolver, private val isGoing: (String) -> Boolean = { false }) {
     suspend fun walk(folder: PickedFolder, onVideos: suspend (List<FoundVideo>) -> Unit): Walk = walkThrough(
         DocumentsContract.getTreeDocumentId(folder.tree),
         children = { children(folder.tree, it) },
         uriOf = { DocumentsContract.buildDocumentUriUsingTree(folder.tree, it.id).toString() },
         hasAnything = { hasAnything(folder) },
+        isGoing = { isGoing(folder.volumeId) },
         onVideos = onVideos,
     )
 

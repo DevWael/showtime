@@ -2,6 +2,7 @@ package app.showtime.library
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.model.Video
 import app.showtime.testing.Samples
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class PicturesTest {
     @get:Rule val folder = TemporaryFolder()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val files = OpenFiles()
+    private val files = DriveFiles()
     private val opened = AtomicInteger()
     private val closed = AtomicInteger()
     private val film = Samples.spring
@@ -200,7 +201,7 @@ class PicturesTest {
     fun aDriveThatGoesShutsTheReader() = runBlocking {
         val p = pictures()
         p.frame(film, 1, 320)
-        files.close(film.volumeId)
+        files.cut(setOf(film.volumeId))
         p.forget(film.volumeId)
         assertEquals(1, closed.get())
         assertNull(p.frame(film, 2, 320))
@@ -303,7 +304,7 @@ class PicturesTest {
             }
         }.apply { start() }
         held.await()
-        files.close("usb")
+        files.cut(setOf("usb"))
         opening.join()
         assertTrue("$error", error is IOException)
         assertEquals(0, files.count)

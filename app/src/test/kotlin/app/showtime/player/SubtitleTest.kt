@@ -188,7 +188,7 @@ class SubtitleTest {
     @Test
     fun `reads only the stretch it was asked for, and never more than its limit`() = runBlocking {
         val drive = RealPlayer.Drive(context)
-        val files = OpenFiles(context, drive)
+        val files = OpenFiles(context, usual = drive)
         val film = sparse()
         val size = File(Uri.parse(film.uri).path!!).length()
         EarlierLines(files, Dispatchers.IO).fetch(film.uri, 0, 600_000_000, 610_000_000) { error("No line there") }
@@ -202,7 +202,7 @@ class SubtitleTest {
     @Test
     fun `stops in the middle when it is cancelled, and two never read at once`() = runBlocking {
         val drive = RealPlayer.Drive(context)
-        val files = OpenFiles(context, drive)
+        val files = OpenFiles(context, usual = drive)
         val lines = EarlierLines(files, Dispatchers.IO)
         val film = sparse()
         drive.readMs = 5

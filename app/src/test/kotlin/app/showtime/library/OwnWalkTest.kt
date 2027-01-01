@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import app.showtime.core.data.RoomQueueRepository
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.model.DeleteResult
 import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
@@ -605,6 +606,26 @@ class OwnWalkTest {
         assertEquals("no row of ours", listOf("b.vob" to FakeMediaProvider.NONE), unit.media.rows.map { it.name to it.kind })
         lookLater()
         assertEquals(setOf("c.avi"), unit.paths(ID))
+    }
+
+    @Test
+    fun nothingMoreIsOpenedOnADriveThatGoes() = runBlocking {
+        for (folder in listOf("A", "B", "C")) put("$folder/a.avi")
+        val files = DriveFiles()
+        val walk = FakeFiles(files)
+        // The sign comes while the first folder after the root is read.
+        walk.onList = { if (walk.listed.size == 2) files.cut(setOf(ID)) }
+        val found = ArrayList<String>()
+        val seen = walk.walk(ID, stick) { videos -> found += videos.map { it.path } }
+        assertFalse("not all of it", seen.complete)
+        assertEquals("the root and one folder", 2, walk.listed.size)
+        assertEquals(0, files.count)
+        assertEquals(emptyList<String>(), found)
+        // Back in, all of it is read again.
+        files.back(ID)
+        walk.onList = {}
+        assertTrue(walk.walk(ID, stick) { videos -> found += videos.map { it.path } }.complete)
+        assertEquals(setOf("A/a.avi", "B/a.avi", "C/a.avi"), found.toSet())
     }
 
     @Test

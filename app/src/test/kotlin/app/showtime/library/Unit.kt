@@ -26,6 +26,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.core.data.RoomVideoStore
 import app.showtime.core.data.ShowtimeDatabase
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.model.ScanState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -269,7 +270,7 @@ class FakeHeads : FileHeads {
 }
 
 /** The files of the drives as an app on Android 10 sees them. They are real, in folders of the test. */
-class FakeFiles : FileWalk(limitMs = 1_000) {
+class FakeFiles(files: DriveFiles) : FileWalk(files, limitMs = 1_000) {
     /** By drive. Any other one is where the system says, and there is nothing there. */
     val roots = java.util.concurrent.ConcurrentHashMap<String, File>()
 
@@ -284,11 +285,11 @@ class FakeFiles : FileWalk(limitMs = 1_000) {
     @Volatile var onList: (String) -> Unit = {}
 
     override fun root(d: Drive) = roots[d.id] ?: super.root(d)
-    override fun list(folder: File): Array<String>? {
+    override fun list(volumeId: String, folder: File): Array<String>? {
         listed += folder.path
         onList(folder.path)
         if (refused.any { folder.path.endsWith(it) }) return null
-        return super.list(folder)?.let { (it.toList() - leftOut.toSet() + added).toTypedArray() }
+        return super.list(volumeId, folder)?.let { (it.toList() - leftOut.toSet() + added).toTypedArray() }
     }
 
     override fun delete(file: File) = roots.any { (id, root) -> id in mayDelete && file.startsWith(root) } && super.delete(file)
@@ -302,8 +303,8 @@ class TestUnit(private val patience: Patience = quick) {
         Robolectric.buildContentProvider(FakeDocumentsProvider::class.java).create(DRIVES_AUTHORITY).get()
     val readers = FakeReaders()
     val heads = FakeHeads()
-    val files = OpenFiles()
-    val own = FakeFiles()
+    val files = DriveFiles()
+    val own = FakeFiles(files)
     val db = Room.inMemoryDatabaseBuilder(app, ShowtimeDatabase::class.java).build()
     var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val storage = shadowOf(app.getSystemService(StorageManager::class.java))
@@ -323,7 +324,7 @@ class TestUnit(private val patience: Patience = quick) {
 
     private fun marksFile() = HiddenFilms(marks) { today }
     var hidden = marksFile()
-    var store = RoomVideoStore(db.videos(), hidden = hidden.all)
+    var store = RoomVideoStore(db.videos(), hidden.all, files.going)
     private fun newLibrary() = RealLibrary(
         app, scope, db, store, files, readers, patience, heads, now = { System.nanoTime() / 1_000_000 + later },
         hidden = hidden, fileWalker = own,
@@ -336,7 +337,7 @@ class TestUnit(private val patience: Patience = quick) {
         scope.coroutineContext.job.cancelAndJoin()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         hidden = marksFile()
-        store = RoomVideoStore(db.videos(), hidden = hidden.all)
+        store = RoomVideoStore(db.videos(), hidden.all, files.going)
         library = newLibrary()
         library.start()
         await("the first scan after a start") { library.scan.value == ScanState.Done }

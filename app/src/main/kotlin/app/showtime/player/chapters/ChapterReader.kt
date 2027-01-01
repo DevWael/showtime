@@ -2,6 +2,7 @@ package app.showtime.player.chapters
 
 import android.content.Context
 import android.net.Uri
+import app.showtime.core.device.openUri
 import app.showtime.player.film.OpenFiles
 import java.io.FileInputStream
 import java.io.IOException
@@ -21,12 +22,12 @@ class ChapterReader(
     suspend fun read(uri: String): List<Chapter> = withContext(io) {
         try {
             files.counting {
-                context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { file ->
+                files.onDrives.openUri(context.contentResolver, Uri.parse(uri)).whole { file ->
                     FileInputStream(file.fileDescriptor).use { stream ->
                         MatroskaChapters(ChannelBytes(stream.channel)) { isActive }.read()
                     }
                 }
-            }.orEmpty()
+            }
         } catch (_: IOException) {
             emptyList()
         } catch (_: SecurityException) {

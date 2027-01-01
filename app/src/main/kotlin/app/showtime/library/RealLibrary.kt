@@ -24,6 +24,8 @@ import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.VideoView
 import app.showtime.core.data.VolumeRow
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.readInTime
 import app.showtime.core.model.DeleteResult
 import app.showtime.core.model.FolderAnswer
 import app.showtime.core.model.ScanState
@@ -109,7 +111,7 @@ class RealLibrary(
     private val scope: CoroutineScope,
     private val database: ShowtimeDatabase,
     private val store: VideoStore,
-    private val files: OpenFiles,
+    private val files: DriveFiles,
     private val readers: FilmReaders = SystemFilmReaders(context.contentResolver),
     private val patience: Patience = Patience(),
     private val heads: FileHeads = SystemFileHeads(context.contentResolver),
@@ -117,28 +119,32 @@ class RealLibrary(
     /** Films a scan did not find, or that Android does not let us see. They keep their row. */
     private val hidden: HiddenFilms,
     private val onLeaving: (String) -> Unit = {},
-    private val fileWalker: FileWalk = FileWalk(patience.readFilmMs),
+    private val fileWalker: FileWalk = FileWalk(files, patience.readFilmMs),
 ) : LibraryRepository {
     private val resolver: ContentResolver = context.contentResolver
     private val index = SystemIndex(resolver)
-    private val walker = FolderWalk(resolver)
+    private val walker = FolderWalk(resolver, files::isGoing)
     private val dao = database.volumes()
     private val notes = context.libraryNotes
-    private val drives = Drives(context, scope, now, onLeaving = ::left) { id, finished ->
-        if (finished) {
-            if (id == null) walkAgain() else due += id
-            ask()
-        }
-    }
+    private val drives = Drives(
+        context, scope, now, onLeaving = ::left,
+        onSystemScan = { id, finished ->
+            if (finished) {
+                if (id == null) walkAgain() else due += id
+                ask()
+            }
+        },
+        files = files,
+    )
 
     /** The store leaves out what [hidden] says. */
     override fun videos(volumeId: String?): Flow<List<Video>> = store.observe(volumeId)
 
     // Counted from the same list, so a tab never says more than there is.
     override val volumes: StateFlow<List<Volume>> = combine(
-        dao.observe(), videos(null).map { films -> films.groupingBy { it.volumeId }.eachCount() }.distinctUntilChanged(),
-    ) { rows, count ->
-        rows.map { Volume(it.id, it.kind, it.mounted, it.totalBytes, it.usedBytes, count[it.id] ?: 0, it.lastSeenAt) }
+        dao.observe(), videos(null).map { films -> films.groupingBy { it.volumeId }.eachCount() }.distinctUntilChanged(), files.going,
+    ) { rows, count, going ->
+        rows.map { Volume(it.id, it.kind, it.mounted && it.id !in going, it.totalBytes, it.usedBytes, count[it.id] ?: 0, it.lastSeenAt) }
     }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val scan = MutableStateFlow<ScanState>(ScanState.Idle)
@@ -224,7 +230,6 @@ class RealLibrary(
     }
 
     private suspend fun remember(list: List<Drive>) {
-        list.forEach { files.back(it.id) }
         database.withTransaction {
             val at = System.currentTimeMillis()
             for (d in list) dao.upsert(VolumeRow(d.id, d.kind, true, d.totalBytes, d.usedBytes, at))
@@ -232,10 +237,9 @@ class RealLibrary(
         }
     }
 
-    /** On a background thread, at the first sign that a drive goes. */
+    /** On a background thread, when a drive goes. Its files are being shut already. */
     private fun left(volumeId: String) {
         fileWalker.stop(volumeId)
-        files.close(volumeId)
         reading?.takeIf { it.first == volumeId }?.second?.cancel()
         seen -= volumeId
         closed -= volumeId

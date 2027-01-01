@@ -20,8 +20,10 @@ import app.showtime.core.data.Thumbnails
 import app.showtime.core.data.VideoRow
 import app.showtime.core.data.VideoStore
 import app.showtime.core.data.nextPlayable
+import app.showtime.core.device.DriveFiles
 import app.showtime.core.device.Ejector
 import app.showtime.core.device.LevelBefore
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.device.SeatAudio
 import app.showtime.core.device.VoiceEffects
@@ -52,7 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 
@@ -68,16 +70,21 @@ class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
     }
 }
 
-class FakeVideoStore(start: List<Video> = Samples.films) : VideoStore {
+class FakeVideoStore(
+    start: List<Video> = Samples.films,
+    /** Drives on their way out, as the real one takes them from `DriveFiles`. */
+    private val going: kotlinx.coroutines.flow.StateFlow<Set<String>> = NothingGoing,
+) : VideoStore {
     val films = MutableStateFlow(start)
     val choices = mutableMapOf<Long, TrackChoice>()
     val upserts = mutableListOf<Pair<String, List<VideoRow>>>()
 
     override fun observe(volumeId: String?): Flow<List<Video>> =
-        films.map { list -> list.filter { volumeId == null || it.volumeId == volumeId } }
+        combine(films, going) { list, out -> list.filter { volumeId == null || it.volumeId == volumeId }.map { it.without(out) } }
 
-    override fun observeOne(id: Long) = films.map { list -> list.find { it.id == id } }
-    override suspend fun find(id: Long) = films.value.find { it.id == id }
+    override fun observeOne(id: Long) = combine(films, going) { list, out -> list.find { it.id == id }?.without(out) }
+    override suspend fun find(id: Long) = films.value.find { it.id == id }?.without(going.value)
+    private fun Video.without(out: Set<String>) = if (volumeId in out) copy(available = false) else this
     override suspend fun upsert(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean) {
         upserts += volumeId to rows
     }
@@ -219,7 +226,7 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
     /** Films Android does not show while only some are chosen. */
     val hidden = MutableStateFlow(emptySet<Long>())
     override fun videos(volumeId: String?) =
-        kotlinx.coroutines.flow.combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
+        combine(store.observe(volumeId), hidden) { films, away -> films.filter { it.id !in away } }
             .onStart { listWaits?.await() }
 
     /** Whoever asks for the list from now on gets it when this is done. */
@@ -328,6 +335,7 @@ class FakeAppGraph(override val context: Context) : AppGraph {
     override val database: ShowtimeDatabase by lazy {
         Room.inMemoryDatabaseBuilder(context, ShowtimeDatabase::class.java).allowMainThreadQueries().build()
     }
+    override val driveFiles = DriveFiles()
     override var volume = FakeVolumeControl()
     override var seatAudio = FakeSeatAudio()
     override var ejector = FakeEjector()
