@@ -1,22 +1,40 @@
 package app.showtime.player
 
+import android.graphics.Bitmap
+import androidx.activity.addCallback
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import app.showtime.core.data.Thumbnails
 import app.showtime.core.model.PictureFit
 import app.showtime.core.model.SubtitleSize
+import app.showtime.core.model.Video
 import app.showtime.core.ui.guardTaps
 import app.showtime.player.chapters.Chapters
+import app.showtime.player.film.Ending
+import app.showtime.player.screen.FilmSurface
 import app.showtime.player.screen.Panel
 import app.showtime.player.screen.PlayerScreen
 import app.showtime.player.screen.PlayerUi
@@ -25,7 +43,10 @@ import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeSeatAudio
 import app.showtime.testing.FakeVoiceEffects
 import app.showtime.testing.FakeVolumeControl
+import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,22 +55,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Real fingers on the real player screen. */
+@OptIn(ExperimentalTestApi::class)
 class PlayerTouchTest : ScreenTest() {
     private val film = FakeFilm()
     private lateinit var ui: PlayerUi
+    private lateinit var inputMode: InputModeManager
     private val settings get() = graph.settings.settings.value
 
-    private fun show(compact: Boolean = false, rightHand: Boolean = false, reduced: Boolean = false, guarded: Boolean = false) =
+    private fun show(
+        compact: Boolean = false, rightHand: Boolean = false, reduced: Boolean = false, guarded: Boolean = false,
+        surface: FilmSurface = { _, _, _ -> },
+    ) =
         screenTest("touch/player", compact = compact, rightHand = rightHand, reducedMotion = reduced) {
             ui = rememberPlayerUi(film)
+            inputMode = LocalInputModeManager.current
             Box(if (guarded) androidx.compose.ui.Modifier.guardTaps(graph.tapGuard) else androidx.compose.ui.Modifier) {
-                PlayerScreen(film, ui) { _, _, _ -> }
+                PlayerScreen(film, ui, surface)
             }
             androidx.compose.runtime.SideEffect { compose.mainClock.autoAdvance = false }
         }
 
     private fun pass(ms: Long = 600) {
         compose.waitForIdle()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(ms))
         compose.mainClock.advanceTimeBy(ms)
         compose.waitForIdle()
     }
@@ -87,6 +115,7 @@ class PlayerTouchTest : ScreenTest() {
         show()
         compose.onNodeWithTag("screen").performTouchInput { click(Offset(640f, 300f)) }
         pass(40)
+        assertFalse("Not read out either", there("Pause"))
         tap(80, 660)
         assertTrue("Not paused: ${film.calls}", film.calls.isEmpty())
         assertTrue(ui.bars.shown)
@@ -329,5 +358,278 @@ class PlayerTouchTest : ScreenTest() {
         tap(350, 150)
         assertNull(ui.panel)
         assertTrue(there("Pause"))
+    }
+
+    // ---- The end page lies over everything
+
+    private fun finish() {
+        film.film.value = film.film.value.copy(playing = false, ending = Ending(Samples.spring, 8))
+        pass()
+    }
+
+    @Test
+    fun `nothing under the end page can be touched or is read out`() {
+        show()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        finish()
+        assertNull(ui.panel)
+        for (name in listOf("Pause", "Play", "Close", "Position in the film", "Play on", "Close the panel", "Mute")) assertFalse(name, there(name))
+        for ((x, y) in listOf(300 to 457, 700 to 680, 180 to 672, 640 to 300)) tap(x, y)
+        assertEquals(emptyList<String>(), film.calls)
+        assertNull(ui.panel)
+        compose.onNodeWithText("Play now").performClick()
+        pass()
+        assertEquals(listOf("next"), film.calls)
+    }
+
+    @Test
+    fun `Back on the end page is not for a panel nobody sees`() {
+        var left = 0
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.addCallback { left++ } }
+        show()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        finish()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, left)
+    }
+
+    @Test
+    fun `a finger up the end page does not change the volume`() {
+        show()
+        finish()
+        compose.onNodeWithTag("screen").performTouchInput {
+            down(Offset(640f, 400f))
+            repeat(20) { moveBy(Offset(0f, -10f)) }
+            up()
+        }
+        pass()
+        assertEquals(45, graph.volume.level.value)
+    }
+
+    @Test
+    fun `Back closes a panel first`() {
+        show()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        pass()
+        assertNull(ui.panel)
+        assertTrue("Not the film", film.calls.isEmpty())
+    }
+
+    @Test
+    fun `a panel on its way out is not read out`() {
+        show()
+        compose.runOnUiThread { ui.open(Panel.PICTURE) }
+        pass()
+        assertTrue(says("Fill screen") && there("Close"))
+        compose.runOnUiThread { ui.close() }
+        pass(40)
+        assertFalse(says("Fill screen") || there("Close"))
+    }
+
+    @Test
+    fun `the screen stays on while it plays and not longer`() {
+        show()
+        fun on(v: android.view.View): Boolean = v.keepScreenOn || (v is android.view.ViewGroup && (0 until v.childCount).any { on(v.getChildAt(it)) })
+        val window = compose.activity.window.decorView
+        assertTrue(on(window))
+        compose.runOnUiThread { film.pause() }
+        pass()
+        assertFalse(on(window))
+        compose.runOnUiThread { film.play() }
+        pass()
+        assertTrue(on(window))
+        finish()
+        assertFalse(on(window))
+    }
+
+    // ---- Without a length
+
+    @Test
+    fun `a film that does not say how long it is`() {
+        film.film.value = film.film.value.copy(durationMs = 0, chapters = Chapters.None, canJump = false)
+        film.positionMs.value = 600_000
+        show()
+        assertFalse(there("Position in the film"))
+        assertFalse("0:00 left", compose.onAllNodesWithText("left", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        press("Forward 30 seconds")
+        press("Back 10 seconds")
+        assertTrue(film.calls.isEmpty())
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        assertFalse(there("Position in the film"))
+    }
+
+    // ---- A dial or keyboard
+
+    private fun key(k: Key) {
+        compose.onRoot().performKeyInput { pressKey(k) }
+        pass()
+    }
+
+    private fun focused() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull {
+        it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull() ?: it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+    }
+
+    private fun dial() = compose.runOnUiThread { inputMode.requestInputMode(InputMode.Keyboard) }
+
+    @Test
+    fun `a dial brings the controls back, and its first turn does nothing else`() {
+        show()
+        dial()
+        tap(640, 300)
+        assertFalse(ui.bars.shown)
+        key(Key.DirectionCenter)
+        assertTrue(ui.bars.shown)
+        assertTrue("${film.calls}", film.calls.isEmpty())
+        assertEquals(listOf("Pause"), focused())
+        key(Key.DirectionCenter)
+        assertEquals(listOf("pause"), film.calls)
+    }
+
+    @Test
+    fun `turning the dial keeps the controls there`() {
+        show()
+        dial()
+        repeat(4) {
+            pass(3_000)
+            key(if (it % 2 == 0) Key.DirectionRight else Key.DirectionLeft)
+        }
+        assertTrue(ui.bars.shown)
+        assertEquals("On something that can be seen", 1, focused().size)
+        pass(6_000)
+        assertFalse(ui.bars.shown)
+    }
+
+    @Test
+    fun `a dial works beside a panel and on the end page`() {
+        show()
+        dial()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        key(Key.DirectionRight)
+        assertEquals("On something that can be seen", 1, focused().size)
+        finish()
+        key(Key.DirectionRight)
+        assertEquals(listOf("Play now"), focused())
+        key(Key.DirectionCenter)
+        assertEquals(listOf("next"), film.calls)
+    }
+
+    @Test
+    fun `the volume keys of the unit are left alone`() {
+        show()
+        dial()
+        tap(640, 300)
+        key(Key.VolumeUp)
+        assertFalse(ui.bars.shown)
+    }
+
+    // ---- What is drawn
+
+    private fun picture(): Bitmap {
+        val file = java.io.File.createTempFile("screen", ".png").apply { deleteOnExit() }
+        compose.onNodeWithTag("screen").captureRoboImage(file.path)
+        return android.graphics.BitmapFactory.decodeFile(file.path)
+    }
+
+    @Test
+    fun `Dim at night takes some light from the film and can be turned off`() {
+        graph.settings.settings.value = settings.copy(dimAtNight = true)
+        show { _, _, place -> Box(place.background(androidx.compose.ui.graphics.Color.White)) }
+        fun light() = android.graphics.Color.red(picture().getPixel(200, 300))
+        pass()
+        assertTrue("Light: ${light()}", light() in 195..210)
+        compose.runOnUiThread { graph.settings.settings.value = settings.copy(dimAtNight = false) }
+        pass()
+        assertEquals(255, light())
+    }
+
+    @Test
+    fun `the ring has as much left as there are seconds`() {
+        show()
+        fun red(degrees: Int, seconds: Int): Boolean {
+            val ring = compose.onNodeWithContentDescription("$seconds second", substring = true).fetchSemanticsNode().boundsInRoot
+            val angle = Math.toRadians(degrees.toDouble())
+            val x = ring.center.x + 48 * kotlin.math.sin(angle)
+            val y = ring.center.y - 48 * kotlin.math.cos(angle)
+            val pixel = picture().getPixel(x.toInt(), y.toInt())
+            return android.graphics.Color.red(pixel) > 2 * android.graphics.Color.blue(pixel)
+        }
+        for ((seconds, ends) in listOf(8 to 288, 3 to 108)) {
+            film.film.value = film.film.value.copy(playing = false, ending = Ending(Samples.spring, seconds))
+            pass(1_000)
+            assertTrue("$seconds: from the top on", red(20, seconds))
+            assertTrue("$seconds: up to $ends", red(ends - 10, seconds))
+            assertFalse("$seconds: and no further", red(ends + 20, seconds))
+            assertFalse("$seconds: nor at the end", red(340, seconds))
+        }
+    }
+
+    @Test
+    fun `the arrow of Audio track stands at the end of its row on a right-hand drive unit too`() {
+        show(rightHand = true)
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        fun left(words: String) = compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(left("Audio track") < left("English"))
+    }
+
+    // ---- Pictures of the film before
+
+    private class SlowPictures(private val picture: () -> Bitmap?) : Thumbnails {
+        var waiting = 0
+        override suspend fun poster(v: Video, widthPx: Int): Bitmap? = null
+        override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = picture() ?: try {
+            waiting++
+            awaitCancellation()
+        } finally {
+            waiting--
+        }
+    }
+
+    @Test
+    fun `work on pictures of a film ends with the film`() {
+        val pictures = SlowPictures { null }
+        graph.thumbnails = pictures
+        show()
+        compose.runOnUiThread { ui.open(Panel.CHAPTERS) }
+        pass()
+        compose.runOnUiThread { ui.seek.grab(0.6f) }
+        pass(100)
+        assertEquals("One for the panel, one under the finger", 2, pictures.waiting)
+        compose.runOnUiThread {
+            ui.seek.cancel()
+            film.film.value = film.film.value.copy(video = Samples.spring)
+            ui.newFilm()
+            ui.close()
+        }
+        pass(1_000)
+        assertEquals(0, pictures.waiting)
+    }
+
+    @Test
+    fun `dragging in the next film does not show the one before`() {
+        val red = Bitmap.createBitmap(64, 27, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }
+        var now: Bitmap? = red
+        graph.thumbnails = SlowPictures { now }
+        graph.settings.settings.value = settings.copy(dimAtNight = false)
+        show()
+        fun middle() = picture().getPixel(200, 300)
+        compose.runOnUiThread { ui.seek.grab(0.6f) }
+        pass()
+        assertEquals(android.graphics.Color.RED, middle())
+        now = null
+        compose.runOnUiThread {
+            ui.release()
+            film.film.value = film.film.value.copy(video = Samples.spring)
+        }
+        pass(2_000)
+        compose.runOnUiThread { ui.seek.grab(0.3f) }
+        pass()
+        assertFalse(android.graphics.Color.RED == middle())
     }
 }

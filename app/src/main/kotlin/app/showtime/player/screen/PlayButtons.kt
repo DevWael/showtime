@@ -15,6 +15,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -27,6 +29,7 @@ import app.showtime.R
 import app.showtime.core.data.nextPlayable
 import app.showtime.core.model.Video
 import app.showtime.core.nav.LocalAppGraph
+import app.showtime.player.film.FilmState
 import app.showtime.core.ui.Icon
 import app.showtime.core.ui.IconButton
 import app.showtime.core.ui.LeftToRight
@@ -54,19 +57,19 @@ class ButtonSizes(
 
 /** Play stays nearest the driver. The others keep their order on either side. */
 @Composable
-fun PlayButtons(ui: PlayerUi, playing: Boolean, sizes: ButtonSizes, modifier: Modifier = Modifier) {
+fun PlayButtons(ui: PlayerUi, film: FilmState, play: FocusRequester, sizes: ButtonSizes, modifier: Modifier = Modifier) {
     val next = LocalAppGraph.current.queue.entries.collectAsStateWithLifecycle().value.nextPlayable?.video
     Row(modifier, Arrangement.spacedBy(sizes.gap)) {
-        PlayPause(ui, playing, sizes)
+        PlayPause(ui, film.playing, sizes, Modifier.focusRequester(play))
         LeftToRight {
             Row(horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
                 IconButton(
                     R.drawable.ic_back_10, stringResource(R.string.player_back_10), { ui.skip(-10) },
-                    width = sizes.skip, height = sizes.height, radius = sizes.radius, iconSize = sizes.skipIcon,
+                    width = sizes.skip, height = sizes.height, radius = sizes.radius, iconSize = sizes.skipIcon, enabled = film.canJump,
                 )
                 IconButton(
                     R.drawable.ic_forward_30, stringResource(R.string.player_forward_30), { ui.skip(30) },
-                    width = sizes.skip, height = sizes.height, radius = sizes.radius, iconSize = sizes.skipIcon,
+                    width = sizes.skip, height = sizes.height, radius = sizes.radius, iconSize = sizes.skipIcon, enabled = film.canJump,
                 )
                 NextFilm(next, ui.control::playNext, sizes)
             }
@@ -75,10 +78,10 @@ fun PlayButtons(ui: PlayerUi, playing: Boolean, sizes: ButtonSizes, modifier: Mo
 }
 
 @Composable
-private fun PlayPause(ui: PlayerUi, playing: Boolean, sizes: ButtonSizes) {
+private fun PlayPause(ui: PlayerUi, playing: Boolean, sizes: ButtonSizes, modifier: Modifier) {
     val c = Showtime.colors
     Box(
-        Modifier
+        modifier
             .size(sizes.play, sizes.height)
             .press(ui::toggle, sizes.playRadius, stringResource(if (playing) R.string.player_pause else R.string.player_play))
             .background(c.red, RoundedCornerShape(sizes.playRadius)),

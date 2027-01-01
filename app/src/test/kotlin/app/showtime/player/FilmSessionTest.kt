@@ -4,8 +4,11 @@ package app.showtime.player
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import app.showtime.core.model.RepeatMode
+import app.showtime.core.model.SubtitlesOn
 import app.showtime.core.model.TrackChoice
 import app.showtime.core.model.Video
 import app.showtime.core.model.WhenCarStarts
@@ -15,6 +18,7 @@ import app.showtime.player.TestMedia.Mark
 import app.showtime.player.TestMedia.Spoken
 import app.showtime.testing.Samples
 import java.io.File
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,7 +41,16 @@ class FilmSessionTest {
     private val one = RealPlayer.film(1, TestMedia.mkv(LENGTH, TestMedia.chapters(listOf(Mark(0, "Start"), Mark(20_000, "Middle")))), LENGTH)
     private val two = RealPlayer.film(2, TestMedia.mkv(LENGTH), LENGTH)
     private val three = RealPlayer.film(3, TestMedia.mkv(LENGTH), LENGTH, volume = Samples.SD)
+
+    /** Too long to be read in one go, so its file is open while it plays. */
+    private val long by lazy { RealPlayer.film(4, TestMedia.mkv(300_000), 300_000) }
     private lateinit var on: RealPlayer
+
+    private fun openLong() {
+        on.drive.closeMs = 200
+        on.open(4, 10_000)
+        assertEquals(1, on.files.count)
+    }
 
     private fun unit(vararg waiting: Video, films: List<Video> = listOf(one, two, three)) = RealPlayer(films, waiting.toList()).also { on = it }
 
@@ -139,26 +152,26 @@ class FilmSessionTest {
 
     @Test
     fun `leaving closes the player and the file`() {
-        unit().begin()
-        on.open(1)
+        unit(films = listOf(long)).begin()
+        openLong()
         val player = on.player!!
         on.graph.navigator.back()
         on.until("the file is closed") { on.files.count == 0 }
         assertNull(on.player)
-        assertTrue(player.isReleased)
+        assertTrue((player as ExoPlayer).isReleased)
         assertNull(on.session.state.value.videoId)
     }
 
     @Test
     fun `taking a drive out saves, closes the file before it returns, and leaves the film`() {
-        unit().begin()
-        on.open(1, 10_000)
+        unit(films = listOf(long, two)).begin()
+        openLong()
         on.session.releaseVolume(Samples.USB)
         // No waiting in between: the drive is unmounted right after this call.
         assertEquals(0, on.files.count)
         assertNull(on.player)
         on.run(40)
-        near(10_000, on.stored(1).positionMs)
+        near(10_000, on.stored(4).positionMs)
         assertEquals(Destination.Home, on.page)
         on.open(2)
         assertTrue(on.player!!.isPlaying)
@@ -175,12 +188,12 @@ class FilmSessionTest {
 
     @Test
     fun `going away lets go of everything, coming back stays paused at the same place`() {
-        unit().begin()
-        on.open(1, 10_000)
+        unit(films = listOf(long)).begin()
+        openLong()
         on.session.toBack()
         on.until("the file is closed") { on.files.count == 0 }
         assertNull(on.player)
-        near(10_000, on.stored(1).positionMs)
+        near(10_000, on.stored(4).positionMs)
         on.run(5_000)
         on.session.toFront()
         on.until("it is back") { on.film.visible }
@@ -320,6 +333,7 @@ class FilmSessionTest {
     @Test
     fun `the countdown goes on after the app was away`() {
         unit(two).begin()
+        settings { it.copy(whenCarStarts = WhenCarStarts.START_PLAYING) }
         toTheEnd()
         on.until("the end") { on.film.ending != null }
         on.run(2_000)
@@ -599,8 +613,340 @@ class FilmSessionTest {
         on.session.playNext()
         on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
         assertNotSame(first, on.player)
-        assertTrue(first.isReleased)
+        assertTrue((first as ExoPlayer).isReleased)
         assertSame(on.made.last(), on.player)
         assertTrue(on.film.chapters.isEmpty)
+    }
+
+    // ---- After the process was killed
+
+    private fun restored(f: (app.showtime.core.model.AppSettings) -> app.showtime.core.model.AppSettings, film: Video = one) {
+        unit(films = listOf(film))
+        on.graph.settings.loaded.value = false
+        // The app is in front before the settings are read, and the player was the last page.
+        on.session.start()
+        on.graph.navigator.go(Destination.Player(1))
+        on.session.toFront()
+        on.run(500)
+        assertEquals("Nothing opens with settings nobody has read", 0, on.made.size)
+        settings(f)
+        on.graph.settings.loaded.value = true
+        on.until("it is there") { on.film.visible }
+        on.run(500)
+    }
+
+    @Test
+    fun `after the process was killed it stays paused, if that is the setting`() {
+        restored({ it })
+        assertFalse(on.player!!.isPlaying)
+        assertFalse(on.film.playing)
+    }
+
+    @Test
+    fun `or plays on, in the chosen language`() {
+        restored({ it.copy(whenCarStarts = WhenCarStarts.START_PLAYING, audioLanguage = "it", subtitlesOn = SubtitlesOn.WHEN_I_ASK) }, talking())
+        assertTrue(on.player!!.isPlaying)
+        assertEquals(listOf("it"), on.player!!.trackSelectionParameters.preferredAudioLanguages)
+        assertNull(on.film.subtitle)
+    }
+
+    @Test
+    fun `a film the viewer opens plays, whatever happens when the car starts`() {
+        unit().begin()
+        on.open(1)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    // ---- Lines fetched from before a place
+
+    /** One line at the start and then nothing, as in a track for the foreign words only. */
+    private fun sparse(lengthMs: Long) =
+        RealPlayer.film(4, TestMedia.mkv(lengthMs, subtitles = mapOf("eng" to listOf(Spoken(500, 1_000, "Hello")))), lengthMs)
+
+    @Test
+    fun `a track with few lines does not make it read the whole film`() {
+        val film = sparse(900_000)
+        unit(films = listOf(film)).begin()
+        on.open(4, 1_000)
+        on.session.pause()
+        on.run(3_000)
+        on.session.seekTo(200_000)
+        on.run(3_000)
+        val size = File(android.net.Uri.parse(film.uri).path!!).length()
+        // The player itself keeps less than a minute ahead, twice.
+        assertTrue("${on.drive.bytes.get()} of $size", on.drive.bytes.get() < size / 3)
+    }
+
+    @Test
+    fun `taking the drive out does not wait for lines that are being fetched`() {
+        unit(films = listOf(sparse(600_000)))
+        on.begin()
+        on.open(4, 300_000)
+        on.drive.readMs = 30
+        on.session.moveSubtitles(9_000)
+        on.session.seekTo(400_000)
+        on.run(600)
+        val before = System.nanoTime()
+        on.session.releaseVolume(Samples.USB)
+        val took = (System.nanoTime() - before) / 1_000_000
+        assertEquals(0, on.files.count)
+        assertTrue("$took ms", took < 500)
+    }
+
+    @Test
+    fun `a file that will not close does not hold up the app`() {
+        unit(films = listOf(long)).begin()
+        openLong()
+        on.drive.closeMs = 3_000
+        val before = System.nanoTime()
+        on.session.releaseVolume(Samples.USB)
+        val took = (System.nanoTime() - before) / 1_000_000
+        assertTrue("$took ms", took < 800)
+        on.run(40)
+        assertEquals("It leaves the film all the same", Destination.Home, on.page)
+    }
+
+    @Test
+    fun `old lines are thrown away`() {
+        val lines = (0L until 300_000 step 1_000).map { Spoken(it, 900, "$it") }
+        unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(300_000, subtitles = mapOf("eng" to lines)), 300_000))).begin()
+        on.open(4)
+        on.until("a line") { on.lines.isNotEmpty() }
+        on.session.seekTo(200_000)
+        on.until("the line there") { on.lines == listOf("200000") }
+        on.run(1_000)
+        assertTrue(on.inside.at(5_500_000).isEmpty())
+    }
+
+    // ---- The end page, when things change under it
+
+    private fun atTheEnd(vararg waiting: Video, f: (app.showtime.core.model.AppSettings) -> app.showtime.core.model.AppSettings = { it }) {
+        unit(*waiting).begin()
+        settings(f)
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+    }
+
+    private fun pullOut(volume: String) {
+        on.drive.out = volume == Samples.USB
+        on.graph.videos.films.value = on.graph.videos.films.value.map { if (it.volumeId == volume) it.copy(available = false) else it }
+        val waiting = on.graph.queue.entries
+        waiting.value = waiting.value.map { e -> if (e.video.volumeId == volume) e.copy(video = e.video.copy(available = false)) else e }
+    }
+
+    @Test
+    fun `the drive of the finished film may go, the next one plays from another`() {
+        atTheEnd(three)
+        pullOut(Samples.USB)
+        on.run(3_000)
+        assertTrue("${on.page}", on.page is Destination.Player)
+        on.until("the next film plays") { on.film.video?.id == 3L }
+    }
+
+    @Test
+    fun `the drive of the next film goes, and the one after it takes its place`() {
+        atTheEnd(three, two) { it.copy(playOneAfterAnother = false) }
+        pullOut(Samples.SD)
+        on.run(200)
+        assertEquals(2L, on.film.ending!!.next.id)
+        assertNull("It still waits for a tap", on.film.ending!!.seconds)
+        pullOut(Samples.USB)
+        on.run(200)
+        assertEquals("Nothing is left", Destination.QueueEnd(1), on.page)
+    }
+
+    @Test
+    fun `repeat all does not promise a film that is out`() {
+        atTheEnd { it.copy(repeat = RepeatMode.ALL) }
+        assertEquals(1L, on.film.ending!!.next.id)
+        pullOut(Samples.USB)
+        on.run(1_200)
+        assertEquals(Destination.QueueEnd(1), on.page)
+    }
+
+    @Test
+    fun `coming back to the end page with Stay paused waits for a tap`() {
+        atTheEnd(two)
+        on.run(2_000)
+        on.session.toBack()
+        on.run(1_000)
+        on.session.toFront()
+        on.run(20_000)
+        assertEquals(1L, on.film.video!!.id)
+        assertNull(on.film.ending!!.seconds)
+        on.session.playNext()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+    }
+
+    @Test
+    fun `going away and back twice at once does not make the seconds run`() {
+        atTheEnd(two) { it.copy(whenCarStarts = WhenCarStarts.START_PLAYING) }
+        on.run(100)
+        repeat(3) {
+            on.session.toBack()
+            on.run(40)
+            on.session.toFront()
+            on.run(40)
+        }
+        val before = on.film.ending!!.seconds!!
+        on.run(3_100)
+        assertEquals(before - 3, on.film.ending!!.seconds)
+    }
+
+    // ---- Faults
+
+    @Test
+    fun `a fault from outside passes, a second one at once does not, a later one does again`() {
+        unit().begin()
+        on.open(1)
+        on.fault = PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        on.until("the fault") { on.fault == null }
+        on.run(100)
+        on.until("it plays again") { on.player?.isPlaying == true }
+        on.run(11_000)
+        on.fault = PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        on.until("the fault") { on.fault == null }
+        on.run(100)
+        on.until("it plays again") { on.player?.isPlaying == true }
+        on.run(1_000)
+        on.fault = PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        on.until("it gives up") { on.page is Destination.CantPlay }
+    }
+
+    @Test
+    fun `a decoder that is taken, for a reversing camera, gets a second try a little later`() {
+        unit().begin()
+        on.fault = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("the fault") { on.made.lastOrNull()?.playerError != null }
+        on.run(500)
+        assertNotNull("Not at once", on.player?.playerError)
+        on.until("it plays") { on.player?.isPlaying == true }
+        on.fault = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        on.until("it gives up") { on.page is Destination.CantPlay }
+        assertEquals(Destination.CantPlay(1, CantPlayReason.UNKNOWN_KIND), on.page)
+    }
+
+    @Test
+    fun `a film Android no longer lets us read is not a crash`() {
+        unit(films = listOf(talking()))
+        on.graph.videos.choices[1] = TrackChoice(1, subtitleOffsetMs = 5_000)
+        on.begin()
+        on.open(1)
+        on.drive.forbidden = true
+        on.session.seekTo(30_000)
+        on.run(1_500)
+        on.graph.navigator.back()
+        on.run(100)
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("it gives up") { on.page is Destination.CantPlay }
+        assertNull(runBlocking { on.files.head(one.uri, 10) })
+        on.drive.forbidden = false
+        assertEquals(0, on.files.count)
+    }
+
+    // ---- A film that does not say how long it is
+
+    @Test
+    fun `without a length there is no jump back to the start`() {
+        val film = RealPlayer.film(4, FilmKinds.ts(LENGTH, clock = false), 0, "a.ts").copy(durationMs = 0)
+        unit(films = listOf(film)).begin()
+        on.open(4)
+        on.until("it has played") { on.place > 3_000 }
+        assertEquals(0, on.film.durationMs)
+        assertFalse("Media3 can only start this one again", on.film.canJump)
+        assertTrue(on.place > 3_000)
+    }
+
+    // ---- A tap in Up next on the film that is already there
+
+    /** What Up next does: the film leaves the list and starts from the beginning. */
+    private fun tapInUpNext(id: Long) {
+        on.graph.queue.entries.value.find { it.video.id == id }?.let { runBlocking { on.graph.queue.remove(it.entryId) } }
+        on.graph.navigator.replace(Destination.Player(id, 0))
+    }
+
+    private fun playsFromTheStart() {
+        on.until("it starts again") { on.film.ending == null && on.player?.isPlaying == true && on.place < 2_000 }
+        on.run(200)
+        assertEquals(Destination.Player(1, 0), on.page)
+        assertTrue("saved ${on.stored(1).positionMs}", on.stored(1).positionMs < 2_500)
+        assertEquals(1L, on.film.video?.id)
+    }
+
+    @Test
+    fun `the same film tapped in Up next starts again, every time`() {
+        unit(one, one, one).begin()
+        on.open(1, 10_000)
+        repeat(3) {
+            tapInUpNext(1)
+            playsFromTheStart()
+            on.session.seekTo(20_000)
+            on.run(100)
+            near(20_000, on.stored(1).positionMs)
+        }
+        assertEquals(0, on.graph.queue.entries.value.size)
+        assertEquals("Home and the film", 2, on.graph.navigator.stack.value.size)
+    }
+
+    @Test
+    fun `also when it is paused`() {
+        unit(one, one).begin()
+        on.open(1, 0)
+        on.session.seekTo(20_000)
+        on.session.pause()
+        on.run(100)
+        tapInUpNext(1)
+        playsFromTheStart()
+        on.graph.navigator.back()
+        on.run(100)
+        assertTrue("saved ${on.stored(1).positionMs}", on.stored(1).positionMs < 2_500)
+    }
+
+    @Test
+    fun `also on the end page, and when nothing else waits`() {
+        unit(one).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        on.until("it is over") { on.film.ending != null }
+        tapInUpNext(1)
+        playsFromTheStart()
+        on.run(12_000)
+        assertEquals("No countdown from before", Destination.Player(1, 0), on.page)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    @Test
+    fun `the end page does not take away what was tapped when the list tells of it late`() {
+        unit(one).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        on.until("it is over") { on.film.ending != null }
+        val entry = on.graph.queue.entries.value.single()
+        // The page has changed and the session has not been told yet.
+        on.graph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            on.graph.navigator.replace(Destination.Player(1, 0))
+            on.graph.queue.remove(entry.entryId)
+        }
+        playsFromTheStart()
+    }
+
+    @Test
+    fun `also in the moment in which it ends`() {
+        unit(two).begin()
+        on.open(1, 0)
+        on.session.seekTo(LENGTH - 500)
+        var tapped = false
+        on.player!!.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state != ExoPlayer.STATE_ENDED || tapped) return
+                tapped = true
+                on.graph.navigator.replace(Destination.Player(1, 0))
+            }
+        })
+        on.until("it ended") { tapped }
+        playsFromTheStart()
+        on.run(1_000)
+        assertNull(on.film.ending)
     }
 }

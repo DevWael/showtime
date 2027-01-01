@@ -22,6 +22,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,7 +63,7 @@ private val SHADES = listOf(0f to 1f, .4f to 1f, .46f to .9f, .54f to .68f, .62f
 
 /** The film is over and the next one waits. It lies on a film picture, so it looks the same day and night. */
 @Composable
-fun EndedPage(ending: Ending, onPlay: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
+fun EndedPage(ending: Ending, play: FocusRequester, onPlay: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
     val compact = Showtime.compact
     val turned = Showtime.rightHand
     val name = stringResource(R.string.player_up_next)
@@ -99,8 +101,8 @@ fun EndedPage(ending: Ending, onPlay: () -> Unit, onStop: () -> Unit, modifier: 
             )
             Spacer(Modifier.height(if (compact) 28.dp else 40.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Answer(stringResource(R.string.player_play_now), R.drawable.ic_play, true, onPlay)
-                Answer(stringResource(R.string.player_stop_here), R.drawable.ic_close, false, onStop)
+                Answer(stringResource(R.string.player_play_now), R.drawable.ic_play, true, onPlay, Modifier.focusRequester(play))
+                Answer(stringResource(R.string.player_stop_here), R.drawable.ic_close, false, onStop, Modifier)
             }
         }
     }
@@ -122,14 +124,14 @@ private fun Title(title: String, largest: Int) {
 private fun Double.em() = androidx.compose.ui.unit.TextUnit(toFloat(), androidx.compose.ui.unit.TextUnitType.Em)
 
 @Composable
-private fun Answer(words: String, icon: Int, first: Boolean, onClick: () -> Unit) {
+private fun Answer(words: String, icon: Int, first: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val c = NightColors
     val compact = Showtime.compact
     val radius = if (first) 34.dp else 30.dp
     CompositionLocalProvider(LocalInk provides if (first) c.onRed else c.ink) {
         LeftToRight {
             Row(
-                Modifier
+                modifier
                     .size(if (first) (if (compact) 280.dp else 320.dp) else (if (compact) 260.dp else 280.dp), if (compact) 100.dp else 120.dp)
                     .press(onClick, radius)
                     .background(if (first) c.red else c.s2, RoundedCornerShape(radius))

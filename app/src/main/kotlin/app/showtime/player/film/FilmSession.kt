@@ -2,6 +2,7 @@
 
 package app.showtime.player.film
 
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,7 +14,6 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import app.showtime.core.device.PlayerSession
 import app.showtime.core.model.AppSettings
 import app.showtime.core.model.PlayerState
@@ -24,6 +24,7 @@ import app.showtime.core.model.WhenCarStarts
 import app.showtime.core.nav.AppGraph
 import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
+import app.showtime.core.nav.StackEntry
 import app.showtime.player.chapters.ChapterReader
 import app.showtime.player.chapters.Chapters
 import app.showtime.player.chapters.Chapter
@@ -61,15 +62,15 @@ class FilmSession(
     private val sound: FilmSound,
     private val files: OpenFiles = OpenFiles(graph.context),
     private val players: Players = RealPlayers,
-    private val chapterReader: ChapterReader = ChapterReader(graph.context),
-    private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context),
+    private val chapterReader: ChapterReader = ChapterReader(graph.context, files),
+    private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context, files),
     private val earlierLines: EarlierLines = EarlierLines(files),
 ) : PlayerSession, FilmControl {
     override val state = MutableStateFlow(PlayerState())
     override val film = MutableStateFlow(FilmState())
     override val positionMs = MutableStateFlow(0L)
     override val lines = MutableStateFlow<List<Cue>>(emptyList())
-    override val player = MutableStateFlow<ExoPlayer?>(null)
+    override val player = MutableStateFlow<Player?>(null)
 
     private val scope = CoroutineScope(graph.scope.coroutineContext + SupervisorJob(graph.scope.coroutineContext[Job]))
 
@@ -79,7 +80,7 @@ class FilmSession(
 
     private val settings: AppSettings get() = graph.settings.settings.value
     private var inFront = false
-    private var shown: Destination.Player? = null
+    private var shown: StackEntry? = null
 
     /** The viewer wants it to play. Stays true while it is held, in the background, or stopped by a broken drive. */
     private var wanted = true
@@ -100,15 +101,27 @@ class FilmSession(
 
     /** Once, when the app starts. */
     fun start() {
-        scope.launch { graph.navigator.stack.collect { show(it.last().destination as? Destination.Player) } }
-        scope.launch { graph.settings.settings.collect(::applySettings) }
+        scope.launch {
+            // A film opened with settings nobody has read yet would play when it should not, or in the wrong language.
+            graph.settings.loaded.first { it }
+            launch { graph.settings.settings.collect(::applySettings) }
+            // Nobody can have opened a film before that, so one that is there already was open when the app was last killed.
+            var fromBefore = true
+            graph.navigator.stack.collect {
+                show(it.last(), fromBefore)
+                fromBefore = false
+            }
+        }
     }
 
     fun toFront() {
         if (inFront) return
         inFront = true
         val video = film.value.video ?: return
-        if (film.value.ending != null) return countDown()
+        if (film.value.ending != null) {
+            if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) film.update { it.copy(ending = it.ending?.copy(seconds = null)) }
+            return waitForNext()
+        }
         // The car was started, or the viewer came back from another app.
         if (settings.whenCarStarts == WhenCarStarts.STAY_PAUSED) wanted = false
         if (player.value == null) open(video.id, positionMs.value)
@@ -121,14 +134,16 @@ class FilmSession(
         closePlayer()
     }
 
-    private fun show(d: Destination.Player?) {
+    private fun show(entry: StackEntry, fromBefore: Boolean) {
         val before = shown
-        shown = d
+        val d = entry.destination as? Destination.Player
+        // The entry, as the same film may be asked for from its start twice in a row.
+        shown = entry.takeIf { d != null }
         if (d == null) {
             if (before != null) close()
             return
         }
-        if (d == before) return
+        if (entry == before) return
         val same = film.value.video?.id == d.videoId && film.value.ending == null
         if (same && d.startMs == null) return
         if (same && d.startMs != null && player.value != null) {
@@ -136,8 +151,8 @@ class FilmSession(
             return play()
         }
         close()
-        // Opened before the app is in front means: it was there when the unit was switched off.
-        wanted = inFront || settings.whenCarStarts == WhenCarStarts.START_PLAYING
+        // Opened before the app is in front means the same: it was there when the unit was switched off.
+        wanted = (inFront && !fromBefore) || settings.whenCarStarts == WhenCarStarts.START_PLAYING
         open(d.videoId, d.startMs)
     }
 
@@ -174,10 +189,12 @@ class FilmSession(
 
     private fun load(video: Video, at: Long) {
         closePlayer()
-        val p = players.make(graph.context, files, inside)
+        // The one place where the player for a film is made. Everything after this line sees only a Player.
+        val made = players.make(graph.context, files, inside)
+        sound.follow(made)
+        val p: Player = made
         player.value = p
         p.addListener(Events(p))
-        sound.follow(p)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(settings.audioLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -188,6 +205,7 @@ class FilmSession(
         p.prepare()
 
         filmScope.launch { watchDrive(video.id) }
+        filmScope.launch { watchOpening(p) }
         filmScope.launch { tick() }
         if (foundChapters.isEmpty()) filmScope.launch {
             val found = chapterReader.read(video.uri)
@@ -220,9 +238,10 @@ class FilmSession(
         gap?.cancel()
         gapDue = false
         work.cancelChildren()
+        files.cutOff()
         sound.letGo()
         p.release()
-        inside.clear()
+        inside.follow(null)
         fromFile = null
         lines.value = emptyList()
         film.update { it.copy(visible = false) }
@@ -232,14 +251,17 @@ class FilmSession(
     override fun releaseVolume(volumeId: String) {
         if (film.value.video?.volumeId != volumeId) return
         close()
-        files.awaitClosed(CLOSE_MS)
+        // Every reader has been cut off, so this takes no longer than one read. A drive that does not even answer that is
+        // stuck, and waiting on would only freeze the app with it: the drive is then taken out with a file still open, and
+        // it is for the ejector to say that it did not work.
+        if (!files.awaitClosed(CLOSE_MS)) Log.w(TAG, "The drive goes with ${files.count} files still open")
         // Nothing may ask for the film again while its drive is on the way out.
         if (shown != null) leave { graph.navigator.back() }
     }
 
-    /** One way out only, whatever else happens at the same moment. */
+    /** One way out only, whatever else happens at the same moment, and never from a page that was opened meanwhile. */
     private inline fun leave(go: () -> Unit) {
-        if (leaving || graph.navigator.stack.value.last().destination !is Destination.Player) return
+        if (leaving || graph.navigator.stack.value.last() != shown) return
         leaving = true
         go()
     }
@@ -309,13 +331,15 @@ class FilmSession(
         scope.launch {
             graph.videos.markWatched(video.id)
             if (film.value.video?.id != video.id) return@launch
+            // The viewer started it again in this very moment.
+            if (player.value.let { it != null && it.playbackState != Player.STATE_ENDED }) return@launch
             when (val next = after(video)) {
                 WhatNext.Again -> again()
                 WhatNext.Nothing -> leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
                 is WhatNext.Film -> {
                     film.update { it.copy(ending = Ending(next.video, if (next.byItself) COUNT_FROM else null)) }
                     graph.tapGuard.viewChanged()
-                    countDown()
+                    waitForNext()
                 }
             }
         }
@@ -330,26 +354,42 @@ class FilmSession(
         play()
     }
 
-    private fun countDown() {
-        if (film.value.ending?.seconds == null) return
-        filmScope.launch {
-            while (true) {
+    /** Only ever one of these, however often the app comes and goes. */
+    private var waiting: Job? = null
+
+    /** Keeps the promise on the end page true while the list and the drives change, and counts the seconds. */
+    private fun waitForNext() {
+        waiting?.cancel()
+        waiting = filmScope.launch {
+            launch { graph.queue.entries.collect { checkNext() } }
+            film.value.video?.let { video ->
+                launch {
+                    graph.videos.observeOne(video.id).collect { now ->
+                        film.update { f -> if (f.ending != null) f.copy(video = now ?: f.video?.copy(available = false)) else f }
+                        checkNext()
+                    }
+                }
+            }
+            while (film.value.ending?.seconds != null) {
                 delay(1_000)
                 // While the app is away nobody sees the seconds go by.
                 if (!inFront) return@launch
-                val video = film.value.video ?: return@launch
-                val seconds = (film.value.ending?.seconds ?: return@launch) - 1
-                // The list can change meanwhile, for instance because its drive came out.
-                val next = after(video)
-                if (next !is WhatNext.Film) {
-                    return@launch leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
-                }
-                if (seconds <= 0) {
+                val left = (film.value.ending?.seconds ?: return@launch) - 1
+                if (left <= 0) {
                     scope.launch { goOn() }
                     return@launch
                 }
-                film.update { it.copy(ending = Ending(next.video, seconds)) }
+                film.update { f -> f.copy(ending = f.ending?.copy(seconds = left)) }
             }
+        }
+    }
+
+    private fun checkNext() {
+        val video = film.value.video ?: return
+        if (film.value.ending == null) return
+        when (val next = after(video)) {
+            is WhatNext.Film -> film.update { f -> f.copy(ending = f.ending?.copy(next = next.video)) }
+            else -> leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
         }
     }
 
@@ -359,6 +399,8 @@ class FilmSession(
         val video = film.value.video ?: return
         if (goingOn) return
         goingOn = true
+        // From here on the list changes because of us.
+        waiting?.cancel()
         try {
             if (settings.repeat == RepeatMode.ALL) graph.queue.add(video.id)
             val next = graph.queue.takeNext()
@@ -374,6 +416,7 @@ class FilmSession(
 
     // ---- When something is wrong
 
+    /** Every film that will not play ends up here, and nowhere else. */
     private fun cantPlay(reason: CantPlayReason) {
         val video = film.value.video ?: return
         savePlace()
@@ -391,14 +434,31 @@ class FilmSession(
 
     private suspend fun watchDrive(videoId: Long) {
         graph.videos.observeOne(videoId).first { it != null && !it.available }
-        unplugged()
+        // Once it is over, what counts is the drive of the next one.
+        if (film.value.ending == null) unplugged()
     }
 
-    private fun failed(p: ExoPlayer, error: PlaybackException) {
+    /** Some files are read to the end, or for ever, in search of something to play. */
+    private suspend fun watchOpening(p: Player) {
+        delay(OPENING_MS)
+        if (player.value === p && p.currentTracks.isEmpty) cantPlay(CantPlayReason.UNKNOWN_KIND)
+    }
+
+    private fun failed(p: Player, error: PlaybackException) {
         val video = film.value.video ?: return
+        if (film.value.ending != null) return
         positionMs.value = placeIn(p)
-        when (val problem = problemOf(error, video)) {
+        if (!error.isAboutTheFile()) return failed(p, error, video, null)
+        filmScope.launch { failed(p, error, video, files.head(video.uri, HEAD_BYTES)) }
+    }
+
+    private fun failed(p: Player, error: PlaybackException, video: Video, head: ByteArray?) {
+        when (val problem = problemOf(error, video, head)) {
             is Problem.Hopeless -> cantPlay(problem.reason)
+            is Problem.Taken -> if (retried) cantPlay(problem.reason) else filmScope.launch {
+                delay(TAKEN_MS)
+                again(p)
+            }
             Problem.Passing -> if (retried) cantPlay(CantPlayReason.DAMAGED) else again(p)
             Problem.Unreadable -> filmScope.launch {
                 // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
@@ -418,7 +478,7 @@ class FilmSession(
         }
     }
 
-    private fun again(p: ExoPlayer) {
+    private fun again(p: Player) {
         retried = true
         goodSaves = 0
         if (player.value === p) p.prepare()
@@ -426,17 +486,21 @@ class FilmSession(
 
     // ---- What the player says
 
-    private inner class Events(private val p: ExoPlayer) : Player.Listener {
+    private inner class Events(private val p: Player) : Player.Listener {
         private val current get() = player.value === p
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (!current) return
+            val started = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
+            // It was recognised, but nothing in it is of a kind we know.
+            if (started && p.currentTracks.isEmpty) return cantPlay(CantPlayReason.UNKNOWN_KIND)
             if (playbackState == Player.STATE_READY) {
                 val length = p.duration
                 if (length != C.TIME_UNSET && length != film.value.durationMs) {
                     film.update { it.copy(durationMs = length) }
                     chapters(foundChapters)
                 }
+                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
                 report()
             }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
@@ -519,6 +583,7 @@ class FilmSession(
         }
         film.update { it.copy(subtitle = track) }
         fromFile = null
+        inside.follow(track?.inside?.getFormat(0))
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, track?.inside == null)
@@ -560,14 +625,15 @@ class FilmSession(
         gapDue = gapDue || always
         val f = film.value
         val track = f.subtitle ?: return
-        if (track.inside == null || (f.subtitleOffsetMs <= 0 && !gapDue)) return
+        val format = track.inside?.getFormat(0) ?: return
+        if (f.subtitleOffsetMs <= 0 && !gapDue) return
         val uri = f.video?.uri ?: return
         val index = f.subtitles.indexOf(track)
         gap = filmScope.launch {
             delay(GAP_REST_MS)
             val toUs = (player.value ?: return@launch).currentPosition * 1_000
             val fromUs = toUs - f.subtitleOffsetMs.coerceAtLeast(0) * 1_000 - LONG_LINE_US
-            earlierLines.fetch(uri, index, fromUs, toUs, inside::add)
+            earlierLines.fetch(uri, index, fromUs, toUs) { inside.add(it, format) }
             gapDue = false
         }
     }
@@ -601,7 +667,7 @@ class FilmSession(
         if (now != lines.value) lines.value = now
     }
 
-    private fun placeIn(p: ExoPlayer) = when {
+    private fun placeIn(p: Player) = when {
         film.value.ending != null -> positionMs.value
         p.playbackState == Player.STATE_ENDED -> film.value.durationMs
         else -> p.currentPosition.coerceAtLeast(0)
@@ -638,8 +704,13 @@ class FilmSession(
     private companion object {
         const val TICK_MS = 50L
         const val COUNT_FROM = 10
-        const val CLOSE_MS = 1_500L
+        const val TAG = "FilmSession"
+        const val CLOSE_MS = 400L
+        const val TAKEN_MS = 1_500L
         const val DRIVE_NEWS_MS = 3_000L
+
+        /** Far longer than a slow drive needs to wake up and a large film to open. */
+        const val OPENING_MS = 30_000L
         const val GAP_REST_MS = 300L
         const val LONG_LINE_US = 10_000_000L
 

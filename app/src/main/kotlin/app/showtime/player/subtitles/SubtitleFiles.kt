@@ -5,17 +5,23 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import app.showtime.player.film.OpenFiles
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 /**
  * Finds the subtitle files next to a film. How depends on how the film was found: as a plain file, in a folder the viewer
  * opened for us, or in the list Android keeps. Where Android does not let us look, there are simply none.
  */
-class SubtitleFiles(private val context: Context, private val io: CoroutineDispatcher = Dispatchers.IO) {
+class SubtitleFiles(
+    private val context: Context,
+    private val files: OpenFiles = OpenFiles(context),
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     suspend fun find(filmUri: String, fileName: String): List<SubtitleFile> = withContext(io) {
         val uri = Uri.parse(filmUri)
         quietly(emptyList()) {
@@ -30,10 +36,10 @@ class SubtitleFiles(private val context: Context, private val io: CoroutineDispa
 
     suspend fun read(file: SubtitleFile): CueStore? = withContext(io) {
         quietly(null) {
-            context.contentResolver.openInputStream(Uri.parse(file.uri))?.use { stream ->
-                val data = stream.readNBytesUpTo(SubtitleText.MAX_BYTES + 1)
-                if (data.size > SubtitleText.MAX_BYTES) null else SubtitleText.parse(file.name, data)
+            val data = files.counting {
+                context.contentResolver.openInputStream(Uri.parse(file.uri))?.use { it.readNBytesUpTo(SubtitleText.MAX_BYTES + 1) { isActive } }
             }
+            if (data == null || data.size > SubtitleText.MAX_BYTES) null else SubtitleText.parse(file.name, data)
         }
     }
 
@@ -97,10 +103,10 @@ class SubtitleFiles(private val context: Context, private val io: CoroutineDispa
 }
 
 /** `InputStream.readNBytes` only came with Android 13. */
-internal fun java.io.InputStream.readNBytesUpTo(most: Int): ByteArray {
+internal fun java.io.InputStream.readNBytesUpTo(most: Int, stillWanted: () -> Boolean = { true }): ByteArray {
     val out = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(16 * 1024)
-    while (out.size() < most) {
+    while (out.size() < most && stillWanted()) {
         val got = read(buffer, 0, minOf(buffer.size, most - out.size()))
         if (got < 0) break
         out.write(buffer, 0, got)

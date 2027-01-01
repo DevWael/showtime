@@ -87,10 +87,13 @@ fun ColumnScope.SoundPanel(ui: PlayerUi, film: FilmState) {
             add(
                 SoundRow(if (compact) 76 else 80) {
                     val now = named(film.sounds).find { t -> t.track == film.sound }
-                    ValueRow(
-                        stringResource(R.string.player_audio_track), now?.let { t -> trackName(t) }.orEmpty(),
-                        { ui.open(Panel.AUDIO_TRACK) }, it, height = if (compact) 76.dp else 80.dp,
-                    )
+                    // As on the cards: whatever ends in an arrow reads from left to right on either side of the car.
+                    LeftToRight {
+                        ValueRow(
+                            stringResource(R.string.player_audio_track), now?.let { t -> trackName(t) }.orEmpty(),
+                            { ui.open(Panel.AUDIO_TRACK) }, it, height = if (compact) 76.dp else 80.dp,
+                        )
+                    }
                 },
             )
         }

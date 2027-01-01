@@ -4,6 +4,7 @@ package app.showtime.player.subtitles
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.text.CuesWithTiming
@@ -33,10 +34,21 @@ class CueStore {
         version++
     }
 
+    /** The track inside the film whose lines are wanted. */
+    private var track: Format? = null
+
+    /** Lines of any other track are not taken from now on, however late they come. Null forgets everything. */
     @Synchronized
-    fun clear() {
-        if (lines.isNotEmpty()) version++
-        lines.clear()
+    fun follow(track: Format?) {
+        if (track != null && track == this.track) return
+        this.track = track
+        open(track?.cueReplacementBehavior == Format.CUE_REPLACEMENT_BEHAVIOR_REPLACE)
+    }
+
+    /** From the player and from [EarlierLines], in any order. */
+    @Synchronized
+    fun add(cues: CuesWithTiming, from: Format) {
+        if (from == track) add(cues)
     }
 
     fun add(cues: CuesWithTiming) {

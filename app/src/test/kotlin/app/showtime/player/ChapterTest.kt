@@ -149,7 +149,7 @@ class ChapterTest {
     @Test
     fun `reads a file by its address, and a missing one gives nothing`() = runBlocking {
         val file = File.createTempFile("film", ".mkv").apply { writeBytes(TestMedia.mkv(12_000, TestMedia.chapters(MARKS))) }
-        val reader = ChapterReader(ApplicationProvider.getApplicationContext(), Dispatchers.Unconfined)
+        val reader = ChapterReader(ApplicationProvider.getApplicationContext(), io = Dispatchers.Unconfined)
         assertEquals(FOUND, reader.read(Uri.fromFile(file).toString()))
         file.delete()
         assertEquals(emptyList<Chapter>(), reader.read(Uri.fromFile(file).toString()))
@@ -179,6 +179,14 @@ class ChapterTest {
     fun `a damaged Nero list does not stop the film`() {
         val list = TestMedia.chpl(MARKS)
         assertEquals(emptyList<Chapter>(), mp4(TestMedia.mp4(12_000, nero = TestMedia.box("chpl", list.copyOfRange(8, 40)))))
+    }
+
+    /** Media3 reads these names before the film itself and does not go on without them. Not ours to mend from outside. */
+    @Test
+    fun `a QuickTime chapter track outside the file stops Media3 itself`() {
+        val whole = TestMedia.mp4(12_000, quickTime = MARKS)
+        val cut = whole.copyOf(whole.size - 10)
+        assertThrows(java.io.EOFException::class.java) { samples(androidx.media3.extractor.mp4.Mp4Extractor(DefaultSubtitleParserFactory()), cut) }
     }
 
     @Test

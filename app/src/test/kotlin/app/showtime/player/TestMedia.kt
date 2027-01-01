@@ -24,8 +24,8 @@ object TestMedia {
     /** Always eight bytes, so the length of a part does not depend on what is in it. */
     private fun size(n: Long): ByteArray = ByteBuffer.allocate(8).putLong(n or (1L shl 56)).array()
 
-    private fun join(parts: Iterable<ByteArray>) = ByteArrayOutputStream().apply { parts.forEach(::write) }.toByteArray()
-    private fun join(vararg parts: ByteArray) = join(parts.asIterable())
+    internal fun join(parts: Iterable<ByteArray>) = ByteArrayOutputStream().apply { parts.forEach(::write) }.toByteArray()
+    internal fun join(vararg parts: ByteArray) = join(parts.asIterable())
 
     private fun atom(m: Mark): ByteArray = element(
         0xB6,
@@ -117,7 +117,7 @@ object TestMedia {
         byteArrayOf((0x80 or track).toByte(), (offset shr 8).toByte(), offset.toByte(), if (key) 0x80.toByte() else 0) + data
 
     /** The start of a real AC-3 frame: 48 kHz, 192 kbit/s, stereo. */
-    private val AC3 = byteArrayOf(0x0B, 0x77, 0, 0, 0x14, 0x40, 0x43, 0xE1.toByte()) + ByteArray(760)
+    internal val AC3 = byteArrayOf(0x0B, 0x77, 0, 0, 0x14, 0x40, 0x43, 0xE1.toByte()) + ByteArray(760)
 
     // ---- mp4
 
@@ -126,8 +126,8 @@ object TestMedia {
         return ByteBuffer.allocate(8 + inside.size).putInt(8 + inside.size).put(type.toByteArray(Charsets.ISO_8859_1)).put(inside).array()
     }
 
-    private fun ints(vararg n: Int) = ByteBuffer.allocate(4 * n.size).apply { n.forEach(::putInt) }.array()
-    private fun shorts(vararg n: Int) = ByteBuffer.allocate(2 * n.size).apply { n.forEach { putShort(it.toShort()) } }.array()
+    internal fun ints(vararg n: Int) = ByteBuffer.allocate(4 * n.size).apply { n.forEach(::putInt) }.array()
+    internal fun shorts(vararg n: Int) = ByteBuffer.allocate(2 * n.size).apply { n.forEach { putShort(it.toShort()) } }.array()
 
     /** Nero chapters, as ffmpeg and HandBrake write them. */
     fun chpl(marks: List<Mark>): ByteArray = box(

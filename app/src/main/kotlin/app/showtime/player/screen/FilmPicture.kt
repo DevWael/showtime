@@ -102,6 +102,8 @@ fun FilmPicture(
     dim: Float,
     preview: Bitmap?,
     previewing: Boolean,
+    /** The film of the preview. */
+    film: Any?,
 ) {
     val reduced = LocalReducedMotion.current
     val dark by animateFloatAsState(
@@ -120,9 +122,10 @@ fun FilmPicture(
         if (previewing) Motion.dragEnds.copy(ms = 0).spec() else Motion.dragEnds.copy(after = 200).spec(),
         label = "preview",
     )
-    var last by remember { mutableStateOf<Bitmap?>(null) }
+    var last by remember(film) { mutableStateOf<Bitmap?>(null) }
     if (preview != null) last = preview
-    LaunchedEffect(previewing) { if (!previewing && preview == null && over == 0f) last = null }
+    val gone = !previewing && over == 0f
+    LaunchedEffect(gone) { if (gone) last = null }
 
     Box(Modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(

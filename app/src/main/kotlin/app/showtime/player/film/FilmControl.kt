@@ -31,6 +31,8 @@ data class FilmState(
     /** Above zero shows the lines later. */
     val subtitleOffsetMs: Long = 0,
     val ending: Ending? = null,
+    /** False for the rare film that says neither how long it is nor where anything is: it only plays from the start. */
+    val canJump: Boolean = true,
 )
 
 /** The film and everything that can be done with it. The screen knows only this; tests put in one of their own. */

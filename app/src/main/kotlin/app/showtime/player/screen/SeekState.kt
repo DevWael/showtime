@@ -118,8 +118,8 @@ class SeekState(private val film: Film) {
 
     private fun at(fraction: Float) = (fraction.coerceIn(0f, 1f) * film.durationMs).toLong().coerceAtMost(lastMoment())
 
-    /** Landing on the end itself would end the film under the finger. */
-    private fun lastMoment() = (film.durationMs - 500).coerceAtLeast(0)
+    /** Landing on the end itself would end the film under the finger. Without a length there is no end to keep away from. */
+    private fun lastMoment() = if (film.durationMs > 0) (film.durationMs - 500).coerceAtLeast(0) else Long.MAX_VALUE
 }
 
 /** "+2:26", "−0:10". */
