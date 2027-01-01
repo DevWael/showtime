@@ -461,6 +461,76 @@ class FilmSessionTest {
         assertEquals(0, on.made.size)
     }
 
+    // ---- Files that are shut under it
+
+    /** What happens at the first sign, on the thread that hears it. */
+    private fun cut() = Thread { on.graph.driveFiles.cut(setOf(Samples.USB)) }.run { start(); join() }
+
+    @Test
+    fun `the film's file is shut under it, and the place is kept`() {
+        unit(films = listOf(long, two)).begin()
+        on.open(4, 10_000)
+        assertEquals("it is being read", 1, on.graph.driveFiles.count)
+        on.run(1_000)
+        val at = on.place
+        cut()
+        assertEquals(0, on.graph.driveFiles.count)
+        on.until("it says so", mostMs = 500) { on.page is Destination.Unplugged }
+        near(at, (on.page as Destination.Unplugged).positionMs)
+        near(at, on.stored(4).positionMs)
+        assertFalse("it did not end", on.stored(4).watched)
+        assertNull(on.player)
+        // It stayed after all.
+        on.graph.driveFiles.back(Samples.USB)
+        on.graph.navigator.replace(Destination.Player(4, (on.page as Destination.Unplugged).positionMs))
+        on.until("it plays on") { on.player?.isPlaying == true }
+        near(at, on.place)
+    }
+
+    @Test
+    fun `also with a finger on the bar, and then the time is where the film was`() {
+        unit(films = listOf(long)).begin()
+        on.open(4, 10_000)
+        on.session.hold()
+        on.run(300)
+        val at = on.place
+        cut()
+        on.until("it says so", mostMs = 500) { on.page is Destination.Unplugged }
+        near(at, (on.page as Destination.Unplugged).positionMs, 50)
+        near(at, on.stored(4).positionMs, 50)
+    }
+
+    @Test
+    fun `a fault after the cut is never the film's`() {
+        for (fault in listOf(null, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)) {
+            on = RealPlayer(listOf(long), told = false).begin()
+            on.open(4, 10_000)
+            cut()
+            on.fault = fault
+            // Without a fault the player reads on, and is refused.
+            if (fault == null) on.session.seekTo(200_000)
+            on.until("$fault: it says so") { on.page !is Destination.Player }
+            assertTrue("$fault: ${on.page}", on.page is Destination.Unplugged)
+            near(if (fault == null) 200_000 else 10_000, (on.page as Destination.Unplugged).positionMs, 1_000)
+            assertFalse(on.stored(4).watched)
+            on.end()
+        }
+    }
+
+    @Test
+    fun `a file that is shut in the middle of a read is a fault, not the end of the film`() {
+        on = RealPlayer(listOf(long), told = false).begin()
+        on.open(4, 10_000)
+        on.drive.readMs = 50
+        on.session.seekTo(200_000)
+        on.run(100)
+        cut()
+        on.until("reading failed") { on.page !is Destination.Player }
+        assertTrue("${on.page}", on.page is Destination.Unplugged)
+        assertFalse(on.stored(4).watched)
+        near(200_000, on.stored(4).positionMs, 1_000)
+    }
+
     // ---- Speed and sound
 
     @Test

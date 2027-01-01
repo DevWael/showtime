@@ -514,6 +514,11 @@ class VlcPlayer(
     }
 
     private fun ended(o: Opening) {
+        // Its drive is going. To VLC every read that fails is the end.
+        if (o.file.isCut) {
+            fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
+            return invalidateState()
+        }
         // VLC was at the end before it heard of the jump.
         if (o.next != null || !o.jumped) return openAgain()
         val length = clock.lengthMs

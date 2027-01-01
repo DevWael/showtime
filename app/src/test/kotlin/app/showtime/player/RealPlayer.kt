@@ -13,7 +13,6 @@ import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
@@ -23,8 +22,11 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.test.utils.FakeAudioRenderer
 import androidx.media3.test.utils.FakeVideoRenderer
 import androidx.test.core.app.ApplicationProvider
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.model.Video
 import app.showtime.core.nav.Destination
+import app.showtime.player.film.DriveSource
 import app.showtime.player.film.FilmExtractors
 import app.showtime.player.film.FilmSession
 import app.showtime.player.film.OpenFiles
@@ -46,6 +48,7 @@ import app.showtime.core.model.QueueEntry
 import java.io.File
 import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.cancel
@@ -56,12 +59,21 @@ import org.robolectric.Shadows.shadowOf
  * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
  * files, readers, seeking, track choice and time are Media3's own.
  */
-class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList(), vlc: VlcSource = NoVlc) {
+class RealPlayer(
+    films: List<Video>,
+    waiting: List<Video> = emptyList(),
+    /** False: the player learns of a drive that goes from the faults it makes alone. */
+    told: Boolean = true,
+    vlc: VlcSource = NoVlc,
+) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
-    val drive = Drive(context)
-    val files = OpenFiles(context, drive)
+    val drive = Drive(context, graph.driveFiles)
+    val files = OpenFiles(context, graph.driveFiles, drive)
     val made = mutableListOf<ExoPlayer>()
+
+    /** The files of VLC that were shut under it. */
+    val shut = CopyOnWriteArrayList<ParcelFileDescriptor>()
 
     /** How often the drive had been asked for a film when Media3's player was made, for each of [made]. */
     val readBefore = mutableListOf<Int>()
@@ -108,11 +120,11 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList(), vlc: Vl
     }
 
     init {
-        graph.videos = FakeVideoStore(films)
+        graph.videos = FakeVideoStore(films, if (told) graph.driveFiles.going else NothingGoing)
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
-    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(drive::file))) }
+    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(graph.driveFiles, { shut += it }, drive::file))) }
     val film get() = session.film.value
     val player get() = session.player.value
     val page get() = graph.navigator.stack.value.last().destination
@@ -156,8 +168,8 @@ class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList(), vlc: Vl
     }
 
     /** The drive the films are on. Pull it out with [out]. */
-    class Drive(context: Context) : DataSource.Factory {
-        private val usual = DefaultDataSource.Factory(context)
+    class Drive(context: Context, files: DriveFiles = DriveFiles()) : DataSource.Factory {
+        private val usual = DriveSource.Factory(context, files)
         private fun takes(ms: Long) {
             val until = System.nanoTime() + ms * 1_000_000
             while (System.nanoTime() < until) Thread.onSpinWait()

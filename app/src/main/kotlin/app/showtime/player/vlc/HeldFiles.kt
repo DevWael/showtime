@@ -5,6 +5,9 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.volumeOf
+import java.io.Closeable
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -15,9 +18,14 @@ import kotlin.concurrent.withLock
  * The files VLC has open, like [app.showtime.player.film.OpenFiles] for Media3. VLC reads from a file the app opened for
  * it, so the app needs no path and knows when its drive can go.
  */
-class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
-    constructor(context: Context) : this(
-        { uri -> context.contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException("$uri") },
+class HeldFiles(
+    /** Shuts them at once when their drive goes. */
+    private val onDrives: DriveFiles = DriveFiles(),
+    private val cover: (ParcelFileDescriptor) -> Unit = ::coverWithCopies,
+    private val opener: (Uri) -> ParcelFileDescriptor,
+) {
+    constructor(context: Context, onDrives: DriveFiles) : this(
+        onDrives, opener = { uri -> context.contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException("$uri") },
     )
 
     private val lock = ReentrantLock()
@@ -29,7 +37,7 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
     val count get() = lock.withLock { held.size }
 
     /** Counts from now on, also before it is really open: until it is closed a drive cannot go. */
-    fun hold(uri: Uri): HeldFile = HeldFile { opener(uri) }.also { lock.withLock { held += it } }
+    fun hold(uri: Uri): HeldFile = HeldFile(uri).also { lock.withLock { held += it } }
 
     /** True when everything that is on its way out is closed. Waits for it no longer than [ms]. */
     fun awaitClosed(ms: Long): Boolean = await(ms, { true }) { held.none { it.leaving } }
@@ -68,22 +76,73 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
         }
     }
 
+    /**
+     * What VLC reads from. VLC makes a copy of the descriptor, in its own time, and keeps it until it has stopped. So when
+     * the drive goes, both are turned into a file that is not on it, and ours is closed only after VLC is done: until then
+     * its number must not become another file, which VLC would then copy.
+     */
+    private inner class Shared(val file: ParcelFileDescriptor) : Closeable {
+        private var over = false
+        @Volatile var cut = false
+            private set
+
+        /** The drive goes. */
+        @Synchronized
+        override fun close() {
+            if (over || cut) return
+            cut = true
+            cover(file)
+        }
+
+        @Synchronized
+        fun finish() {
+            if (over) return
+            over = true
+            file.close()
+        }
+    }
+
+    /** For [DriveFiles]: VLC stops in its own time, as the player has it do. */
+    private class Reader : Closeable {
+        override fun close() = Unit
+    }
+
     /** One file. [close] may be called more than once; only the first counts. */
-    inner class HeldFile internal constructor(private val opens: () -> ParcelFileDescriptor) {
-        private var file: ParcelFileDescriptor? = null
+    inner class HeldFile internal constructor(private val uri: Uri) {
+        private var file: Shared? = null
+        private var entry: Closeable? = null
         private var closed = false
 
         /** Nobody wants it any more. It is closed as soon as VLC has let go of it. */
         internal var leaving = false
             private set
 
+        /** Its drive went, or is going. To VLC that looks like the end of the film. */
+        val isCut: Boolean get() = synchronized(this) { file }?.cut == true
+
         fun leave() = lock.withLock { leaving = true }
 
         /** Every failure is an [IOException], except when Android does not allow it. */
         fun open(): ParcelFileDescriptor {
-            val new = try {
-                opens()
+            var new: Shared? = null
+            try {
+                val held = onDrives.open(volumeOf(uri)) { hold ->
+                    hold(Shared(opener(uri)).also { new = it })
+                    Reader()
+                }
+                synchronized(this) {
+                    if (!closed) {
+                        file = new
+                        entry = held
+                        return new!!.file
+                    }
+                }
+                new?.finish()
+                held.close()
             } catch (e: SecurityException) {
+                throw e
+            } catch (e: IOException) {
+                new?.finish()
                 throw e
             } catch (e: IllegalArgumentException) {
                 // "Volume not found", for a drive that is gone. As in OpenFiles.
@@ -91,13 +150,6 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
             } catch (e: RuntimeException) {
                 throw IOException(e)
             }
-            synchronized(this) {
-                if (!closed) {
-                    file = new
-                    return new
-                }
-            }
-            new.close()
             throw IOException("Closed already")
         }
 
@@ -108,7 +160,8 @@ class HeldFiles(private val opener: (Uri) -> ParcelFileDescriptor) {
                 file
             }
             try {
-                old?.close()
+                old?.finish()
+                entry?.close()
             } catch (_: IOException) {
                 // The drive is out. The file is gone with it.
             } finally {

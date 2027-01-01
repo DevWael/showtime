@@ -145,7 +145,7 @@ fun pickedFolder(tree: Uri): PickedFolder? {
 data class Walk(val files: Int, val complete: Boolean, val nothing: Boolean)
 
 /** Goes through a picked folder, one folder at a time, for units whose index leaves the drive out. */
-class FolderWalk(private val resolver: ContentResolver) {
+class FolderWalk(private val resolver: ContentResolver, private val isGoing: (String) -> Boolean = { false }) {
     suspend fun walk(folder: PickedFolder, onVideos: suspend (List<FoundVideo>) -> Unit): Walk {
         val waiting = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(folder.tree)))
         val seen = HashSet(waiting)
@@ -154,9 +154,11 @@ class FolderWalk(private val resolver: ContentResolver) {
         var nothing: Boolean? = null
         while (waiting.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
-            val here = children(folder.tree, waiting.removeFirst())
+            // Every folder that is read holds the drive for a moment.
+            val here = if (isGoing(folder.volumeId)) null else children(folder.tree, waiting.removeFirst())
             if (here == null) {
                 complete = false
+                if (isGoing(folder.volumeId)) break
                 continue
             }
             if (nothing == null) nothing = here.isEmpty()

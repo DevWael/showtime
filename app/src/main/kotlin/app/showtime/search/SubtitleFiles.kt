@@ -9,6 +9,9 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
+import app.showtime.core.device.DriveFiles
+import app.showtime.core.device.filesIn
+import app.showtime.core.device.volumeOf
 import java.io.File
 import java.util.Locale
 
@@ -37,7 +40,7 @@ data class SubtitleFile(
  *
  * Call it off the main thread.
  */
-class SubtitleFiles(private val context: Context) {
+class SubtitleFiles(private val context: Context, private val onDrives: DriveFiles = DriveFiles()) {
     private val resolver: ContentResolver get() = context.contentResolver
     private var lastFolder: Triple<Uri, Long, List<Found>>? = null
 
@@ -47,6 +50,7 @@ class SubtitleFiles(private val context: Context) {
      */
     fun besides(film: Uri): List<SubtitleFile>? = try {
         when {
+            onDrives.isGoing(volumeOf(film)) -> null
             film.scheme == ContentResolver.SCHEME_FILE -> File(film.path.orEmpty()).let { file ->
                 if (file.exists()) pick(file.name, inFolder(file.parentFile)) else null
             }
@@ -104,7 +108,8 @@ class SubtitleFiles(private val context: Context) {
     }
 
     private fun inFolder(folder: File?): List<Found> = folder
-        ?.listFiles { file -> SubtitleNames.isSubtitle(file.name) }.orEmpty()
+        ?.let(onDrives::filesIn).orEmpty()
+        .filter { SubtitleNames.isSubtitle(it.name) }
         .take(MOST_FILES)
         .filter { it.canRead() }
         .map { Found(Uri.fromFile(it), it.name, it.length(), it.lastModified()) }

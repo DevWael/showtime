@@ -66,7 +66,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class FilmSession(
     private val graph: AppGraph,
     private val sound: FilmSound,
-    private val files: OpenFiles = OpenFiles(graph.context),
+    private val files: OpenFiles = OpenFiles(graph.context, graph.driveFiles),
     private val players: Players = RealPlayers,
     private val chapterReader: ChapterReader = ChapterReader(graph.context, files),
     private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context, files),
@@ -490,9 +490,13 @@ class FilmSession(
         }
     }
 
+    /** Its files were shut under it, so whatever goes wrong now says nothing about the film. */
+    private val driveGoes get() = film.value.video?.volumeId in graph.driveFiles.going.value
+
     /** Every film that will not play ends up here, and nowhere else. */
     private fun cantPlay(reason: CantPlayReason) {
         val video = film.value.video ?: return
+        if (driveGoes) return unplugged()
         savePlace()
         closePlayer()
         leave { graph.navigator.replace(Destination.CantPlay(video.id, reason)) }
@@ -523,6 +527,7 @@ class FilmSession(
     private fun failed(p: Player, error: PlaybackException) {
         val video = film.value.video ?: return
         if (film.value.ending != null) return
+        if (driveGoes) return unplugged()
         positionMs.value = placeIn(p)
         if (!error.isAboutTheFile()) return failed(p, error, video, null)
         filmScope.launch { failed(p, error, video, files.head(video.uri, HEAD_BYTES)) }

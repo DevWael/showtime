@@ -10,8 +10,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
+import app.showtime.core.device.DriveFiles
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
@@ -24,7 +24,12 @@ import kotlinx.coroutines.withContext
  * Opens films and what lies beside them, and knows which are still open: the player closes a file a moment after it was
  * told to, and until then a drive cannot be taken out.
  */
-class OpenFiles(context: Context, private val usual: DataSource.Factory = DefaultDataSource.Factory(context)) : DataSource.Factory {
+class OpenFiles(
+    context: Context,
+    /** Shuts all of it at once when a drive goes. */
+    val onDrives: DriveFiles = DriveFiles(),
+    private val usual: DataSource.Factory = DriveSource.Factory(context, onDrives),
+) : DataSource.Factory {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var open = 0
@@ -54,7 +59,7 @@ class OpenFiles(context: Context, private val usual: DataSource.Factory = Defaul
         }
     }
 
-    /** For a file that is read without a [DataSource]. */
+    /** For a file that is read without a [DataSource]. Open it through [onDrives]. */
     fun <T> counting(read: () -> T): T {
         count(1)
         try {

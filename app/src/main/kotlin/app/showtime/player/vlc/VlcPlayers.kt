@@ -21,7 +21,7 @@ class VlcPlayers(
     private val context: Context,
     private val files: OpenFiles,
     private val source: VlcSource = BuiltInVlc,
-    private val held: HeldFiles = HeldFiles(context),
+    private val held: HeldFiles = HeldFiles(context, files.onDrives),
     private val lines: FilmLines = Media3Lines(context, files),
 ) {
     /** For a drive that may hang: nobody waits for what is left behind here. */

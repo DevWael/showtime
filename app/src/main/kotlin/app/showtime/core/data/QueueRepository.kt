@@ -1,5 +1,6 @@
 package app.showtime.core.data
 
+import app.showtime.core.device.NothingGoing
 import app.showtime.core.model.QueueEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -68,9 +69,10 @@ class RoomQueueRepository(
     private val dao: QueueDao,
     scope: CoroutineScope,
     private val hidden: HiddenFilmPaths = NothingHidden,
+    private val going: StateFlow<Set<String>> = NothingGoing,
 ) : QueueRepository {
-    override val entries: StateFlow<List<QueueEntry>> = combine(dao.observe(), hidden.filterNotNull()) { rows, away ->
-        rows.filterNot { away.hides(it.video) }.map { QueueEntry(it.entryId, it.video.toVideo()) }
+    override val entries: StateFlow<List<QueueEntry>> = combine(dao.observe(), hidden.filterNotNull(), going) { rows, away, out ->
+        rows.filterNot { away.hides(it.video) }.map { QueueEntry(it.entryId, it.video.toVideo(out)) }
     }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -153,7 +155,7 @@ class RoomQueueRepository(
         var first: Long? = null
         val away = hidden.filterNotNull().first()
         dao.edit { rows ->
-            val films = videoIds.distinct().filter { id -> dao.film(id)?.let { it.mounted && !away.hides(it) } == true }
+            val films = videoIds.distinct().filter { id -> dao.film(id)?.let { it.canPlay(going.value) && !away.hides(it) } == true }
             first = films.firstOrNull() ?: return@edit
             val before = rows.associateBy { it.videoId }
             rows.removeAll { it.videoId in films }
@@ -168,9 +170,9 @@ class RoomQueueRepository(
         var next: QueueEntry? = null
         val away = hidden.filterNotNull().first()
         dao.edit { rows ->
-            val view = dao.views().firstOrNull { it.video.mounted && !away.hides(it.video) } ?: return@edit
+            val view = dao.views().firstOrNull { it.video.canPlay(going.value) && !away.hides(it.video) } ?: return@edit
             rows.removeAll { it.entryId == view.entryId }
-            next = QueueEntry(view.entryId, view.video.toVideo())
+            next = QueueEntry(view.entryId, view.video.toVideo(going.value))
         }
         return next
     }

@@ -306,6 +306,49 @@ class VlcSessionTest {
         assertEquals(VlcStart(atMs = at), vlc.film.start)
     }
 
+    /** What happens at the first sign, on the thread that hears it. */
+    private fun cut() = Thread { on.graph.driveFiles.cut(setOf(Samples.USB)) }.run { start(); join() }
+
+    @Test
+    fun `VLC's file is shut at the first sign, and ours is closed only after VLC is done`() {
+        playing()
+        goOn(3_000)
+        val closes = CountDownLatch(1)
+        vlc.film.closesWhen = closes
+        cut()
+        assertEquals("with its copies, and without waiting for VLC", 1, on.shut.size)
+        assertEquals(0, on.graph.driveFiles.count)
+        on.until("it says so", mostMs = 500) { on.page is Destination.Unplugged }
+        near(15_500, (on.page as Destination.Unplugged).positionMs, by = 1_500)
+        assertTrue("its number stays taken", on.shut.single().fileDescriptor.valid())
+        closes.countDown()
+        on.until("VLC is done") { vlc.film.closed == 1 && !on.shut.single().fileDescriptor.valid() }
+        assertTrue(vlc.film.late.isEmpty())
+        // And back.
+        val at = (on.page as Destination.Unplugged).positionMs
+        on.graph.driveFiles.back(Samples.USB)
+        on.graph.navigator.replace(Destination.Player(1, at))
+        untilVlc(2)
+        assertEquals(at, vlc.film.start.atMs)
+    }
+
+    @Test
+    fun `a film cut off in its last seconds has not ended`() {
+        on = RealPlayer(listOf(wmv()), told = false, vlc = vlc)
+        on.begin()
+        on.graph.navigator.go(Destination.Player(1, LENGTH - 6_000))
+        gently("there is a player") { on.session.player.value is VlcPlayer }
+        on.session.player.value!!.setVideoTextureView(view)
+        untilVlc()
+        begins()
+        cut()
+        // VLC takes it for the end.
+        vlc.film.say(VlcEvent.Ended)
+        on.until("it says so") { on.page !is Destination.Player }
+        assertTrue("${on.page}", on.page is Destination.Unplugged)
+        assertFalse(on.stored(1).watched)
+    }
+
     @Test
     fun `a drive that goes while VLC opens`() {
         unit(wmv())
