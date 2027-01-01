@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,11 +139,11 @@ private fun PageFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Lis
                 available = film.available,
             ) {
                 val up = if (film.progress > 0f) 24.dp else 14.dp
-                PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).offset(10.dp, -up), available = film.available)
+                PlayMark(Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(10.dp, -up), available = film.available)
             }
             Column(Modifier.weight(1f)) {
                 Words(film.title, type(36, 44, 650), maxLines = 1, fitDownTo = 28.sp)
-                Words(words.detail(film), ShowtimeType.bigDetail, color = Showtime.colors.dim, maxLines = 1)
+                Words(words.detail(film.copy(watched = false)), ShowtimeType.bigDetail, color = Showtime.colors.dim, maxLines = 1)
             }
         }
         RowButtons(model, row, rows, if (compact) 84.dp else 92.dp, 96.dp, 28.dp, 48.dp, ButtonLook.ON_CARD)

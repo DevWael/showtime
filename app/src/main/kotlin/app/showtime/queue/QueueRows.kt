@@ -115,7 +115,10 @@ internal class QueueRows(
         // Its place among those which are here now, not among those of back then.
         val index = here().indexOfFirst { it.entryId == entryId }
         change {
-            if (videos.find(row.video.id) != null) queue.putBack(TakenOff(entryId, row.video.id, index))
+            // The film itself may be gone by now.
+            if (!queue.putBack(TakenOff(entryId, row.video.id, index))) {
+                shown.update { list -> list.filterNot { it.entryId == entryId } }
+            }
         }
     }
 

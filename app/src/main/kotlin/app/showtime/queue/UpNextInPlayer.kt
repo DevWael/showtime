@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.showtime.R
@@ -122,14 +124,14 @@ private fun PanelFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Li
                 available = film.available,
             ) {
                 val up = if (film.progress > 0f) 20.dp else 6.dp
-                PlayMark(Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).offset(6.dp, -up), 40.dp, film.available)
+                PlayMark(Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).absoluteOffset(6.dp, -up), 40.dp, film.available)
             }
             Column(Modifier.weight(1f)) {
                 // A short name large on one line, a longer one on two.
                 val short = film.title.length <= 8
                 if (short) Words(film.title, type(32, 38, 650), maxLines = 1, fitDownTo = 24.sp)
-                else Words(film.title, type(24, 26, 650), maxLines = 2)
-                Words(words.detail(film), type(24, 28, tabular = true), color = Showtime.colors.dim, maxLines = 1)
+                else Words(film.title, type(24, 26, 650), maxLines = 2, align = TextAlign.End)
+                Words(words.detail(film.copy(watched = false)), type(24, 28, tabular = true), color = Showtime.colors.dim, maxLines = 1)
             }
         }
     }
@@ -139,7 +141,7 @@ private fun PanelFilm(graph: AppGraph, model: QueueRows, row: QueueRow, rows: Li
 private fun Undo(row: QueueRow, onUndo: () -> Unit) =
     Row(Modifier.fillMaxSize(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
         SmallButton(
-            stringResource(R.string.queue_undo), onUndo, Modifier.width(164.dp), R.drawable.ic_undo, ButtonLook.LIGHT,
+            stringResource(R.string.queue_undo), onUndo, icon = R.drawable.ic_undo, look = ButtonLook.LIGHT, gap = 8.dp,
             label = stringResource(R.string.queue_undo_film, row.video.title),
         )
         Words(
