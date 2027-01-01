@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -25,7 +26,12 @@ class Frames(
     /** By their place in the film. Compose sees every change. */
     private val ready = mutableStateMapOf<Long, Bitmap>()
     private val order = ArrayDeque<Long>()
-    private val failed = HashSet<Long>()
+    /** How often a place gave no picture. */
+    private val failed = HashMap<Long, Int>()
+
+    /** Places that gave none a moment ago. */
+    private val resting = HashSet<Long>()
+    private val rested = Channel<Unit>(Channel.CONFLATED)
     private val wishes = Channel<List<Long>>(Channel.CONFLATED)
     private var job: Job? = null
 
@@ -49,20 +55,36 @@ class Frames(
         ready.clear()
         order.clear()
         failed.clear()
+        resting.clear()
     }
 
     private suspend fun work() {
         var wanted = wishes.receive()
         while (true) {
-            val next = wanted.firstOrNull { it !in ready && it !in failed }
+            val next = wanted.firstOrNull { it !in ready && it !in resting }
             if (next == null) {
-                wanted = wishes.receive()
+                select {
+                    wishes.onReceive { wanted = it }
+                    rested.onReceive {}
+                }
                 continue
             }
             val picture = withTimeoutOrNull(SLOWEST_MS) { load(next) }
-            if (picture == null) failed += next else keep(next, picture)
+            if (picture == null) missed(next) else keep(next, picture)
             delay(restMs)
             wishes.tryReceive().getOrNull()?.let { wanted = it }
+        }
+    }
+
+    /** A slow drive or a busy unit gets another chance, after the places that have had none yet. */
+    private fun missed(ms: Long) {
+        val times = (failed[ms] ?: 0) + 1
+        failed[ms] = times
+        resting += ms
+        if (times < TRIES) scope.launch {
+            delay(AGAIN_MS)
+            resting -= ms
+            rested.trySend(Unit)
         }
     }
 
@@ -73,7 +95,13 @@ class Frames(
     }
 
     private companion object {
-        const val SLOWEST_MS = 3_000L
+        /**
+         * Longer than [app.showtime.library.FilmPictures] tries. To open an mkv can take 6 seconds, and to give up sooner
+         * only throws its picture away: the reading goes on to its end.
+         */
+        const val SLOWEST_MS = 12_000L
+        const val AGAIN_MS = 30_000L
+        const val TRIES = 3
     }
 }
 
