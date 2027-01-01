@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import app.showtime.core.model.AppSettings
+import app.showtime.core.model.DayNight
 import app.showtime.core.model.DriverSide
 import app.showtime.core.nav.Destination
 import app.showtime.core.nav.ShowtimeRoot
@@ -80,25 +81,26 @@ class FilmFlightTest {
         assertEquals(!inFilm, flight.playerGone)
     }
 
-    private fun picture(name: String) = compose.onRoot().captureRoboImage("build/screens/motion/$name.png")
+    private fun picture(name: String) = compose.onRoot().captureRoboImage("build/screens/Motion-$name.png")
 
     @Test
     fun homeGrowsIntoTheFilmAndBack() {
-        start()
+        start(AppSettings(dayNight = DayNight.NIGHT)) // As in the strips of the design.
         compose.onNodeWithText("Resume").performClick()
         pass(32)
         assertEquals(0f, flight.flying!!, 0.01f)
-        pass(64)
+        pass(96)
         assertEquals("words first", 1f, flight.title.value, 0f)
-        assertTrue("the film has set off", flight.flying!! in 0.01f..0.3f)
+        assertTrue("the film has set off", flight.flying!! in 0.01f..0.5f)
+        assertTrue("the dusk goes after them", flight.backdrop.value in 0.2f..0.5f)
         assertTrue("menu and cards leave: ${parts()}", flight.pageFade.value > 0.6f && flight.page.value in 0.3f..0.95f)
         picture("open-100")
         pass(96)
         assertEquals(1f, flight.page.value, 0f)
-        assertTrue("controls follow", flight.controls.value in 0f..0.7f)
+        assertTrue("controls follow", flight.controls.value in 0.01f..0.95f)
         picture("open-200")
         pass(96)
-        assertTrue(flight.subtitle.value in 0f..0.5f)
+        assertTrue(flight.subtitle.value in 0.01f..0.5f)
         picture("open-300")
         atRest(inFilm = true)
         assertEquals(Destination.Player(1), here.last())
@@ -107,13 +109,16 @@ class FilmFlightTest {
         assertEquals(1f, flight.flying!!, 0.01f)
         pass(96)
         assertEquals("menu and cards wait", 1f, flight.pageFade.value, 0f)
+        assertEquals("and the black behind the film stays for them", 1f, flight.backdrop.value, 0f)
         picture("close-100")
         pass(96)
         assertTrue(flight.pageFade.value < 1f && flight.controls.value == 0f && flight.title.value == 1f)
-        picture("close-200")
-        pass(96)
+        pass(64)
+        picture("close-250")
+        pass(32)
         assertTrue("the shade comes before the words", flight.shade.value < 1f && flight.title.value == 1f)
-        picture("close-300")
+        pass(112)
+        picture("close-400")
         atRest(inFilm = false)
         compose.onNodeWithText("Resume").assertExists()
     }

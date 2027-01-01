@@ -74,7 +74,7 @@ class FilmFlight(inFilm: Boolean = false) {
 
     /** Where the picture is: in its card, or filling the screen. */
     val film = Part(Motion.HomeToFilm.film, Motion.FilmToHome.film)
-    val backdrop = Part(Motion.HomeToFilm.backdrop, Motion.HomeToFilm.backdrop)
+    val backdrop = Part(Motion.HomeToFilm.backdrop, Motion.FilmToHome.backdrop)
     val title = Part(Motion.HomeToFilm.title, Motion.FilmToHome.title)
     val shade = Part(Motion.HomeToFilm.shade, Motion.FilmToHome.shade)
     val frame = Part(Motion.HomeToFilm.frame, Motion.FilmToHome.frame)
