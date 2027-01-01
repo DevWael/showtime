@@ -799,6 +799,21 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun filmsThatShowUpJustAfterTheFirstSearchOpenHome() {
+        graph.videos = FakeVideoStore(emptyList())
+        // The drive itself is not known yet when the search is done.
+        graph.library = FakeLibrary(graph.videos, emptyList())
+        graph.settings.settings.value = AppSettings()
+        show(Destination.Reading(BUILT_IN))
+        assertEquals(Destination.EmptyDrive(BUILT_IN), here)
+        graph.videos.films.value = listOf(Samples.spring.copy(volumeId = BUILT_IN))
+        graph.library.volumes.value = listOf(Samples.tablet.copy(id = BUILT_IN, videoCount = 1))
+        settle()
+        assertEquals(listOf<Destination>(Destination.Home), way)
+        assertTrue(graph.settings.settings.value.welcomed)
+    }
+
+    @Test
     fun homeWithTwoEmptyDrives() {
         start(emptyList(), Samples.volumes.map { it.copy(videoCount = 0) })
         compose.onNodeWithText("No videos\non these drives").assertExists()

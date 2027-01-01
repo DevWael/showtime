@@ -242,7 +242,12 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
     LaunchedEffect(volume?.mounted, (volume?.videoCount ?: 0) > 0) {
         if (volume == null || graph.here != d) return@LaunchedEffect
         if (!volume.mounted) graph.navigator.replace(Destination.Home)
-        else if (volume.videoCount > 0) graph.navigator.replace(Destination.Library(volume.id))
+        else if (volume.videoCount > 0) {
+            // The first search can end before the drive itself is known here. Its films still open Home then.
+            val first = !graph.settings.settings.value.welcomed
+            if (first) graph.settings.update { it.copy(welcomed = true) }
+            graph.navigator.replace(if (first) Destination.Home else Destination.Library(volume.id))
+        }
     }
     val files = graph.library.filesSeen(d.volumeId)
     val chosenOnly = access == VideoAccess.SELECTED
