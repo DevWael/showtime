@@ -139,6 +139,8 @@ fun SeekBar(ui: PlayerUi, position: State<Long>, chapters: Chapters, durationMs:
                         try {
                             while (!done) {
                                 val finger = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                // Android took the finger away: nobody let go.
+                                if (!finger.pressed && finger.isConsumed) break
                                 finger.consume()
                                 if (finger.pressed) {
                                     seek.move(finger.position.x / size.width, finger.position.y < -60.dp.toPx())

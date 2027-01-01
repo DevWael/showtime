@@ -48,13 +48,13 @@ import kotlin.math.abs
 private class StripPlaces(compact: Boolean, width: Dp, rightHand: Boolean) {
     val picture = if (compact) 124.dp else 182.dp
     val side = if (compact) 24.dp else 32.dp
-    val second = if (compact) 96.dp else 112.dp
+    val second = if (compact) 88.dp else 112.dp
     val beside = if (compact) 10.dp else 12.dp
     val fromEdge = (if (compact) 24.dp else 34.dp) + second + beside + picture + NEAR + picture / 2
 
     /** The centre of the middle picture. The driver's side is for Back and Undo. */
     val middle = if (rightHand) fromEdge else width - fromEdge
-    val undo = if (compact) 216.dp else 252.dp
+    val undo = if (compact) 248.dp else 252.dp
     val back = if (compact) 84.dp else 92.dp
 
     companion object {
@@ -133,10 +133,10 @@ private fun Undo(ui: PlayerUi, jump: Jump, modifier: Modifier) {
                 .press({ ui.seek.undo(); ui.touched() }, 26.dp)
                 .background(c.ink, RoundedCornerShape(26.dp))
                 .padding(horizontal = 10.dp),
-            Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             Alignment.CenterVertically,
         ) {
-            Icon(R.drawable.ic_undo, 40.dp)
+            Icon(R.drawable.ic_undo, if (Showtime.compact) 34.dp else 36.dp)
             Words(stringResource(R.string.player_undo_to, clock(jump.fromMs)), type(29, 36, 700, tabular = true), maxLines = 1, fitDownTo = 24.sp)
         }
     }

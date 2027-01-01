@@ -33,7 +33,8 @@ class Frames(
 
     /** The most urgent first. Takes the place of every earlier wish. */
     fun want(places: List<Long>) {
-        wishes.trySend(places)
+        // No more than are kept, or the last would push out the first and it would never be done.
+        wishes.trySend(places.take(most))
         if (job == null) job = scope.launch { work() }
     }
 

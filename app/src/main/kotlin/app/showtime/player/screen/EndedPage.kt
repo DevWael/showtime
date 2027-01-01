@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -132,7 +133,7 @@ private fun Answer(words: String, icon: Int, first: Boolean, onClick: () -> Unit
                     .size(if (first) (if (compact) 280.dp else 320.dp) else (if (compact) 260.dp else 280.dp), if (compact) 100.dp else 120.dp)
                     .press(onClick, radius)
                     .background(if (first) c.red else c.s2, RoundedCornerShape(radius))
-                    .padding(start = if (first) 20.dp else 30.dp, end = 32.dp),
+                    .padding(start = if (first) 20.dp else 22.dp, end = if (first) 32.dp else 24.dp),
                 Arrangement.spacedBy(if (first) 8.dp else 14.dp, Alignment.CenterHorizontally),
                 Alignment.CenterVertically,
             ) {
@@ -146,7 +147,7 @@ private fun Answer(words: String, icon: Int, first: Boolean, onClick: () -> Unit
 /** A ring that loses a tenth every second. */
 @Composable
 private fun Countdown(seconds: Int) {
-    val says = stringResource(R.string.player_seconds_to_next, seconds)
+    val says = pluralStringResource(R.plurals.player_seconds_to_next, seconds, seconds)
     Box(
         Modifier.size(112.dp).semantics { contentDescription = says }.drawBehind {
             val line = RING_LINE.dp.toPx()

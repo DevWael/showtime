@@ -226,11 +226,13 @@ fun VolumePill(ui: PlayerUi, film: Rect, height: Float) {
                     if (now > 0) drawRoundRect(c.bg, Offset((size.width - bar.width) / 2, y), bar, CornerRadius(bar.height / 2))
                 },
         ) {
-            val onFill = now > 82
+            // Loud enough for the fill to reach the number: then it goes below the end of the fill.
+            val onFill = now > 76
+            val numberAt = if (onFill) PILL * (1 - now / 100f) + 26 else 32f
             Words(
                 now.toString(),
                 heading(if (now == 100) 60 else 72, 80, 750, tabular = true),
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().offset(y = 32.dp).silent(),
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().offset(y = numberAt.dp).silent(),
                 color = if (onFill) c.bg else c.ink,
                 maxLines = 1,
                 align = TextAlign.Center,

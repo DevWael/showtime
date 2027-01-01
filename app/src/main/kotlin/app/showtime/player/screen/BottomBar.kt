@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -102,7 +103,7 @@ private fun UnderFinger(ui: PlayerUi, film: FilmState) {
         Words(
             clock(drag.atMs),
             heading(if (compact) 64 else 80, 76, 750, tabular = true),
-            Modifier.widthIn(max = if (compact) 240.dp else 280.dp),
+            Modifier.offset(y = (-4).dp).widthIn(max = if (compact) 240.dp else 280.dp),
             maxLines = 1,
             fitDownTo = 40.sp,
         )
@@ -116,7 +117,8 @@ private fun RowScope.Where(film: FilmState, drag: Drag) = Column(Modifier.weight
         val name = film.chapters.list[index].title ?: stringResource(R.string.player_chapter, index + 1)
         Words(name, type(31, 40, 700), Modifier.fillMaxWidth(), maxLines = 1, fitDownTo = 24.sp)
     }
-    Words(
+    // Slid up: nothing has moved.
+    if (!drag.away) Words(
         distance(drag.movedMs),
         if (index >= 0) type(29, 36, 600, tabular = true) else type(34, 42, 600, tabular = true),
         Modifier.fillMaxWidth(),

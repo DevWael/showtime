@@ -94,7 +94,9 @@ class FilmSession(
     private var fromFile: CueStore? = null
     private var fromFiles: List<Track> = emptyList()
     private var gap: Job? = null
+    private var gapDue = false
     private var ticks = 0
+    private var goodSaves = 0
 
     /** Once, when the app starts. */
     fun start() {
@@ -216,6 +218,7 @@ class FilmSession(
         player.value = null
         held = false
         gap?.cancel()
+        gapDue = false
         work.cancelChildren()
         sound.letGo()
         p.release()
@@ -417,6 +420,7 @@ class FilmSession(
 
     private fun again(p: ExoPlayer) {
         retried = true
+        goodSaves = 0
         if (player.value === p) p.prepare()
     }
 
@@ -552,9 +556,11 @@ class FilmSession(
     /** See [EarlierLines]. */
     private fun fillGap(always: Boolean = false) {
         gap?.cancel()
+        // A jump right after another language was picked must not lose what the pick asked for.
+        gapDue = gapDue || always
         val f = film.value
         val track = f.subtitle ?: return
-        if (track.inside == null || (f.subtitleOffsetMs <= 0 && !always)) return
+        if (track.inside == null || (f.subtitleOffsetMs <= 0 && !gapDue)) return
         val uri = f.video?.uri ?: return
         val index = f.subtitles.indexOf(track)
         gap = filmScope.launch {
@@ -562,6 +568,7 @@ class FilmSession(
             val toUs = (player.value ?: return@launch).currentPosition * 1_000
             val fromUs = toUs - f.subtitleOffsetMs.coerceAtLeast(0) * 1_000 - LONG_LINE_US
             earlierLines.fetch(uri, index, fromUs, toUs, inside::add)
+            gapDue = false
         }
     }
 
@@ -574,7 +581,11 @@ class FilmSession(
                 positionMs.value = placeIn(p)
             }
             if (ticks % 20 == 0) report()
-            if (ticks % 100 == 0 && p.isPlaying) savePlace()
+            if (ticks % 100 == 0 && p.isPlaying) {
+                savePlace()
+                // It got past whatever was wrong, so a later fault gets its own second try.
+                if (++goodSaves > 1) retried = false
+            }
             showLines()
             delay(TICK_MS)
         }
@@ -621,6 +632,7 @@ class FilmSession(
         sound.apply(s)
         val p = player.value ?: return
         if (p.playbackParameters != speedOf(s)) p.playbackParameters = speedOf(s)
+        report()
     }
 
     private companion object {

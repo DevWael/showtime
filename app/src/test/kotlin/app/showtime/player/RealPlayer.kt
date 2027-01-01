@@ -1,0 +1,188 @@
+@file:OptIn(UnstableApi::class)
+
+package app.showtime.player
+
+import android.content.Context
+import android.net.Uri
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.util.Clock
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.RendererCapabilities
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.test.utils.FakeAudioRenderer
+import androidx.media3.test.utils.FakeVideoRenderer
+import androidx.test.core.app.ApplicationProvider
+import app.showtime.core.model.Video
+import app.showtime.core.nav.Destination
+import app.showtime.player.film.FilmExtractors
+import app.showtime.player.film.FilmSession
+import app.showtime.player.film.OpenFiles
+import app.showtime.player.film.Players
+import app.showtime.player.sound.Effect
+import app.showtime.player.sound.Effects
+import app.showtime.player.sound.FilmSound
+import app.showtime.player.subtitles.CueRenderer
+import app.showtime.testing.FakeAppGraph
+import app.showtime.testing.FakeQueue
+import app.showtime.testing.FakeVideoStore
+import app.showtime.testing.Samples
+import app.showtime.core.model.QueueEntry
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.update
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
+ * files, readers, seeking, track choice and time are Media3's own.
+ */
+class RealPlayer(films: List<Video>, waiting: List<Video> = emptyList()) {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val graph = FakeAppGraph(context)
+    val drive = Drive(context)
+    val files = OpenFiles(context, drive)
+    val made = mutableListOf<ExoPlayer>()
+    val effects = RecordedEffects()
+
+    /** Kinds of film the unit has no decoder for. */
+    var unsupported = emptySet<String>()
+    private val players = Players { context, files, inside ->
+        val renderers = RenderersFactory { handler, video, audio, _, _ ->
+            val clock = Clock.DEFAULT.createHandler(handler.looper, null)
+            fun can(format: Format, usual: Int) =
+                if (format.sampleMimeType in unsupported) RendererCapabilities.create(C.FORMAT_UNSUPPORTED_SUBTYPE) else usual
+            arrayOf<Renderer>(
+                object : FakeVideoRenderer(clock, video) {
+                    override fun supportsFormat(format: Format) = can(format, super.supportsFormat(format))
+                },
+                object : FakeAudioRenderer(clock, audio) {
+                    override fun supportsFormat(format: Format) = can(format, super.supportsFormat(format))
+                },
+                CueRenderer(inside),
+            )
+        }
+        ExoPlayer.Builder(context, renderers, DefaultMediaSourceFactory(files, FilmExtractors())).build().also {
+            made += it
+            // Without somewhere to draw there is no first picture.
+            it.setVideoSurface(android.view.Surface(android.graphics.SurfaceTexture(0)))
+        }
+    }
+
+    init {
+        graph.videos = FakeVideoStore(films)
+        graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
+    }
+
+    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players) }
+    val film get() = session.film.value
+    val player get() = session.player.value
+    val page get() = graph.navigator.stack.value.last().destination
+    val place get() = player?.currentPosition ?: session.positionMs.value
+    val lines get() = session.lines.value.map { it.text.toString() }
+
+    fun begin() = apply {
+        session.start()
+        session.toFront()
+        run(20)
+    }
+
+    fun open(id: Long, startMs: Long? = null) {
+        graph.navigator.go(Destination.Player(id, startMs))
+        until("the film is there") { film.visible && player?.playbackState == ExoPlayer.STATE_READY }
+    }
+
+    fun stored(id: Long) = graph.videos.films.value.single { it.id == id }
+    fun change(id: Long, f: (Video) -> Video) = graph.videos.films.update { all -> all.map { if (it.id == id) f(it) else it } }
+
+    /** Lets time go by. The pause is for the player's own threads, which really run. */
+    fun run(ms: Long) {
+        repeat((ms / STEP).toInt().coerceAtLeast(1)) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP))
+            Thread.sleep(1)
+        }
+    }
+
+    fun until(what: String, mostMs: Long = 60_000, done: () -> Boolean) {
+        var left = mostMs
+        while (!done()) {
+            check(left > 0) { "Waited in vain until $what. Film: $film, page: $page, error: ${player?.playerError}" }
+            run(STEP)
+            left -= STEP
+        }
+    }
+
+    fun end() {
+        session.toBack()
+        graph.scope.cancel()
+    }
+
+    /** The drive the films are on. Pull it out with [out]. */
+    class Drive(context: Context) : DataSource.Factory {
+        private val usual = DefaultDataSource.Factory(context)
+
+        @Volatile var out = false
+        override fun createDataSource(): DataSource {
+            val source = usual.createDataSource()
+            return object : DataSource by source {
+                override fun open(dataSpec: DataSpec): Long {
+                    if (out) throw IOException("No drive")
+                    return source.open(dataSpec)
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (out) throw IOException("No drive")
+                    return source.read(buffer, offset, length)
+                }
+
+                override fun getResponseHeaders() = source.responseHeaders
+            }
+        }
+    }
+
+    companion object {
+        private const val STEP = 20L
+
+        /** A film of its own in a folder of its own. */
+        fun film(id: Long, data: ByteArray, lengthMs: Long, name: String = "Film_$id.mkv", volume: String = Samples.USB): Video {
+            val folder = File.createTempFile("films", "").apply { delete(); mkdirs(); deleteOnExit() }
+            val file = File(folder, name).apply { writeBytes(data); deleteOnExit() }
+            return Samples.lake.copy(
+                id = id, title = "Film $id", fileName = name, uri = Uri.fromFile(file).toString(), durationMs = lengthMs,
+                volumeId = volume, positionMs = 0, watched = false, width = 1920, height = 804,
+            )
+        }
+    }
+}
+
+class RecordedEffects : Effects {
+    data class One(val session: Int, var clearer: Boolean = false, var soften: Boolean = false, var released: Boolean = false)
+
+    val all = mutableListOf<One>()
+    var fails = false
+    override fun on(session: Int): Effect {
+        if (fails) throw UnsupportedOperationException()
+        val one = One(session).also { all += it }
+        return object : Effect {
+            override fun set(clearerVoices: Boolean, softenLoud: Boolean) {
+                if (fails) throw IllegalStateException()
+                one.clearer = clearerVoices
+                one.soften = softenLoud
+            }
+
+            override fun release() {
+                one.released = true
+            }
+        }
+    }
+}

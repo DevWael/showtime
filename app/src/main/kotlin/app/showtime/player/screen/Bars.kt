@@ -41,6 +41,9 @@ data class ChapterWindow(val first: Int, val rows: Int, val total: Int) {
     val hasLater get() = first < furthest
     fun earlier() = copy(first = (first - rows).coerceAtLeast(0))
     fun later() = copy(first = (first + rows).coerceAtMost(furthest))
+
+    /** When the list opens: what plays in the middle, so the way back and on are both in view. */
+    fun around(index: Int) = copy(first = (index - rows / 2).coerceIn(0, furthest))
     fun showing(index: Int) = copy(
         first = when {
             index < 0 -> first

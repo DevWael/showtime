@@ -1,0 +1,606 @@
+@file:OptIn(UnstableApi::class)
+
+package app.showtime.player
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import app.showtime.core.model.RepeatMode
+import app.showtime.core.model.TrackChoice
+import app.showtime.core.model.Video
+import app.showtime.core.model.WhenCarStarts
+import app.showtime.core.nav.CantPlayReason
+import app.showtime.core.nav.Destination
+import app.showtime.player.TestMedia.Mark
+import app.showtime.player.TestMedia.Spoken
+import app.showtime.testing.Samples
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private const val LENGTH = 40_000L
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [29, 33, 36])
+class FilmSessionTest {
+    private val one = RealPlayer.film(1, TestMedia.mkv(LENGTH, TestMedia.chapters(listOf(Mark(0, "Start"), Mark(20_000, "Middle")))), LENGTH)
+    private val two = RealPlayer.film(2, TestMedia.mkv(LENGTH), LENGTH)
+    private val three = RealPlayer.film(3, TestMedia.mkv(LENGTH), LENGTH, volume = Samples.SD)
+    private lateinit var on: RealPlayer
+
+    private fun unit(vararg waiting: Video, films: List<Video> = listOf(one, two, three)) = RealPlayer(films, waiting.toList()).also { on = it }
+
+    @After
+    fun end() = on.end()
+
+    private fun near(expected: Long, actual: Long, by: Long = 400) = assertTrue("$actual is not near $expected", actual in expected - by..expected + by)
+
+    private fun settings(f: (app.showtime.core.model.AppSettings) -> app.showtime.core.model.AppSettings) = runBlocking { on.graph.settings.update(f) }
+
+    // ---- Opening, and where it starts
+
+    @Test
+    fun `there is no player until a film opens, and one while it plays`() {
+        unit().begin()
+        on.run(500)
+        assertEquals(0, on.made.size)
+        on.open(1)
+        assertEquals(1, on.made.size)
+        assertTrue(on.player!!.isPlaying)
+        assertEquals(listOf("Start", "Middle"), on.film.chapters.list.map { it.title })
+        assertEquals(LENGTH, on.film.durationMs)
+    }
+
+    @Test
+    fun `carries on from the saved place`() {
+        unit(films = listOf(one.copy(positionMs = 12_000))).begin()
+        on.open(1)
+        near(12_000, on.place)
+    }
+
+    @Test
+    fun `a place asked for wins over the saved one`() {
+        unit(films = listOf(one.copy(positionMs = 12_000))).begin()
+        on.open(1, 25_000)
+        near(25_000, on.place)
+    }
+
+    @Test
+    fun `a film left at its very end starts again`() {
+        unit(films = listOf(one.copy(positionMs = LENGTH - 1_000))).begin()
+        on.open(1)
+        near(0, on.place)
+    }
+
+    @Test
+    fun `another place in the same film jumps without opening it again`() {
+        unit().begin()
+        on.open(1)
+        on.session.pause()
+        on.graph.navigator.replace(Destination.Player(1, 30_000))
+        on.until("it plays there") { on.place >= 30_000 && on.player!!.isPlaying }
+        assertEquals(1, on.made.size)
+    }
+
+    @Test
+    fun `a film that is no longer in the list goes back`() {
+        unit().begin()
+        on.graph.navigator.go(Destination.Player(99))
+        on.run(200)
+        assertEquals(Destination.Home, on.page)
+        assertEquals(0, on.made.size)
+    }
+
+    // ---- Saving the place
+
+    @Test
+    fun `saves the place when paused, jumping, leaving, and by itself`() {
+        unit().begin()
+        on.open(1)
+        on.until("it has played") { on.place > 2_000 }
+        on.session.pause()
+        on.run(40)
+        near(on.place, on.stored(1).positionMs)
+        on.session.seekTo(15_000)
+        on.run(40)
+        near(15_000, on.stored(1).positionMs)
+        on.session.play()
+        on.run(10_500)
+        // Every five seconds.
+        assertTrue("saved ${on.stored(1).positionMs}", on.stored(1).positionMs > 19_500)
+        val before = on.place
+        on.graph.navigator.back()
+        on.run(40)
+        near(before, on.stored(1).positionMs)
+    }
+
+    @Test
+    fun `leaving at the very end counts as watched`() {
+        unit().begin()
+        on.open(1, LENGTH - 2_500)
+        on.graph.navigator.back()
+        on.run(40)
+        assertTrue(on.stored(1).watched)
+        assertEquals(0, on.stored(1).positionMs)
+    }
+
+    // ---- Letting go
+
+    @Test
+    fun `leaving closes the player and the file`() {
+        unit().begin()
+        on.open(1)
+        val player = on.player!!
+        on.graph.navigator.back()
+        on.until("the file is closed") { on.files.count == 0 }
+        assertNull(on.player)
+        assertTrue(player.isReleased)
+        assertNull(on.session.state.value.videoId)
+    }
+
+    @Test
+    fun `taking a drive out saves, closes the file before it returns, and leaves the film`() {
+        unit().begin()
+        on.open(1, 10_000)
+        on.session.releaseVolume(Samples.USB)
+        // No waiting in between: the drive is unmounted right after this call.
+        assertEquals(0, on.files.count)
+        assertNull(on.player)
+        on.run(40)
+        near(10_000, on.stored(1).positionMs)
+        assertEquals(Destination.Home, on.page)
+        on.open(2)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    @Test
+    fun `another drive does not concern the film`() {
+        unit().begin()
+        on.open(1)
+        on.session.releaseVolume(Samples.SD)
+        on.run(100)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    @Test
+    fun `going away lets go of everything, coming back stays paused at the same place`() {
+        unit().begin()
+        on.open(1, 10_000)
+        on.session.toBack()
+        on.until("the file is closed") { on.files.count == 0 }
+        assertNull(on.player)
+        near(10_000, on.stored(1).positionMs)
+        on.run(5_000)
+        on.session.toFront()
+        on.until("it is back") { on.film.visible }
+        on.run(500)
+        assertFalse(on.player!!.isPlaying)
+        assertFalse(on.film.playing)
+        near(10_000, on.place)
+        assertEquals(2, on.made.size)
+    }
+
+    @Test
+    fun `coming back plays on when the settings say so`() {
+        unit().begin()
+        settings { it.copy(whenCarStarts = WhenCarStarts.START_PLAYING) }
+        on.open(1, 10_000)
+        on.session.toBack()
+        on.session.toFront()
+        on.until("it plays") { on.player?.isPlaying == true }
+        near(10_000, on.place)
+    }
+
+    @Test
+    fun `but not a film the viewer had paused`() {
+        unit().begin()
+        settings { it.copy(whenCarStarts = WhenCarStarts.START_PLAYING) }
+        on.open(1, 10_000)
+        on.session.pause()
+        on.session.toBack()
+        on.session.toFront()
+        on.until("it is back") { on.film.visible }
+        on.run(500)
+        assertFalse(on.player!!.isPlaying)
+    }
+
+    @Test
+    fun `a film that was open when the unit was switched off waits, paused`() {
+        unit(films = listOf(one.copy(positionMs = 8_000)))
+        on.graph.navigator.go(Destination.Player(1))
+        on.session.start()
+        on.run(100)
+        assertEquals("Nothing opens before the app is in front", 0, on.made.size)
+        on.session.toFront()
+        on.until("it is there") { on.film.visible }
+        on.run(300)
+        assertFalse(on.player!!.isPlaying)
+        near(8_000, on.place)
+    }
+
+    // ---- The end
+
+    private fun toTheEnd() {
+        on.open(1, LENGTH - 1_500)
+    }
+
+    @Test
+    fun `at the end it is watched, counts down and plays the next film in place`() {
+        unit(two).begin()
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        assertEquals(10, on.film.ending!!.seconds)
+        assertEquals(2L, on.film.ending!!.next.id)
+        assertTrue(on.stored(1).watched)
+        on.run(3_000)
+        assertEquals(7, on.film.ending!!.seconds)
+        on.until("the next film plays", 10_000) { on.film.video?.id == 2L && on.film.visible }
+        assertEquals(Destination.Player(2), on.page)
+        assertTrue(on.graph.queue.entries.value.isEmpty())
+        assertTrue("Watched stays watched", on.stored(1).watched)
+        on.graph.navigator.back()
+        on.run(40)
+        assertEquals(Destination.Home, on.page)
+    }
+
+    @Test
+    fun `stopping during the countdown takes nothing from the list`() {
+        unit(two).begin()
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        on.session.stopHere()
+        on.run(12_000)
+        assertEquals(Destination.Home, on.page)
+        assertEquals(1, on.graph.queue.entries.value.size)
+        assertEquals(0, on.files.count)
+    }
+
+    @Test
+    fun `one film at a time waits for a tap`() {
+        unit(two).begin()
+        settings { it.copy(playOneAfterAnother = false) }
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        on.run(15_000)
+        assertNull(on.film.ending!!.seconds)
+        on.session.playNext()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+    }
+
+    @Test
+    fun `with nothing waiting it says so`() {
+        unit().begin()
+        toTheEnd()
+        on.until("the last page") { on.page == Destination.QueueEnd(1) }
+        assertNull(on.player)
+        assertTrue(on.stored(1).watched)
+    }
+
+    @Test
+    fun `repeat one starts the same film again and leaves the list alone`() {
+        unit(two).begin()
+        settings { it.copy(repeat = RepeatMode.ONE) }
+        toTheEnd()
+        on.until("it starts again") { on.place < 5_000 && on.player?.isPlaying == true }
+        assertEquals(1L, on.film.video!!.id)
+        assertEquals(1, on.graph.queue.entries.value.size)
+    }
+
+    @Test
+    fun `repeat all puts the film at the end of the list`() {
+        unit(two).begin()
+        settings { it.copy(repeat = RepeatMode.ALL) }
+        toTheEnd()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+        assertEquals(listOf(1L), on.graph.queue.entries.value.map { it.video.id })
+    }
+
+    @Test
+    fun `repeat all with one film plays that again`() {
+        unit().begin()
+        settings { it.copy(repeat = RepeatMode.ALL) }
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        on.until("it starts again") { on.film.ending == null && on.player?.isPlaying == true && on.place < 5_000 }
+        assertEquals(1L, on.film.video!!.id)
+        assertTrue(on.graph.queue.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `the countdown goes on after the app was away`() {
+        unit(two).begin()
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        on.run(2_000)
+        on.session.toBack()
+        on.run(20_000)
+        assertEquals(1L, on.film.video!!.id)
+        on.session.toFront()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+    }
+
+    @Test
+    fun `the countdown follows a list that changes, and ends with it`() {
+        unit(two, three).begin()
+        toTheEnd()
+        on.until("the end") { on.film.ending != null }
+        runBlocking { on.graph.queue.remove(1) }
+        on.run(1_100)
+        assertEquals(3L, on.film.ending!!.next.id)
+        runBlocking { on.graph.queue.clear() }
+        on.run(1_100)
+        assertEquals(Destination.QueueEnd(1), on.page)
+    }
+
+    @Test
+    fun `next in the middle of a film keeps its place`() {
+        unit(two).begin()
+        on.open(1, 15_000)
+        on.session.playNext()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+        near(15_000, on.stored(1).positionMs)
+        assertFalse(on.stored(1).watched)
+    }
+
+    // ---- When something is wrong
+
+    private fun broken(name: String, data: ByteArray) = RealPlayer.film(1, data, LENGTH, name)
+
+    private fun gaveUp(film: Video): CantPlayReason {
+        unit(films = listOf(film)).begin()
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("it gives up") { on.page is Destination.CantPlay }
+        val reason = (on.page as Destination.CantPlay).reason
+        assertNull(on.player)
+        on.until("the file is closed") { on.files.count == 0 }
+        on.graph.navigator.back()
+        on.run(40)
+        assertEquals("The film is not below the message", Destination.Home, on.page)
+        return reason
+    }
+
+    @Test
+    fun `a film full of nonsense is damaged`() = assertEquals(CantPlayReason.DAMAGED, gaveUp(broken("a.mkv", ByteArray(50_000) { (it * 7).toByte() })))
+
+    @Test
+    fun `a file of another kind is not`() = assertEquals(CantPlayReason.UNKNOWN_KIND, gaveUp(broken("a.rmvb", ByteArray(50_000) { (it * 7).toByte() })))
+
+    @Test
+    fun `a file that is not there any more`() {
+        val film = broken("a.mkv", ByteArray(1))
+        File(android.net.Uri.parse(film.uri).path!!).delete()
+        assertEquals(CantPlayReason.GONE, gaveUp(film))
+    }
+
+    @Test
+    fun `no picture or no sound is said, not played`() {
+        for (kind in listOf("video/x-vnd.on2.vp8", "audio/ac3")) {
+            unit().unsupported = setOf(kind)
+            on.begin()
+            on.graph.navigator.go(Destination.Player(1))
+            on.until("it gives up") { on.page is Destination.CantPlay }
+            assertEquals(Destination.CantPlay(1, CantPlayReason.UNKNOWN_KIND), on.page)
+            on.end()
+        }
+    }
+
+    @Test
+    fun `a drive pulled out keeps the place, and the film carries on when it is back`() {
+        unit().begin()
+        on.open(1, 10_000)
+        on.drive.out = true
+        on.change(1) { it.copy(available = false) }
+        on.until("it says so") { on.page is Destination.Unplugged }
+        near(10_000, (on.page as Destination.Unplugged).positionMs)
+        assertNull(on.player)
+        near(10_000, on.stored(1).positionMs)
+        on.drive.out = false
+        on.change(1) { it.copy(available = true) }
+        // What the page does when the film is back.
+        on.graph.navigator.replace(Destination.Player(1, (on.page as Destination.Unplugged).positionMs))
+        on.until("it plays on") { on.player?.isPlaying == true }
+        near(10_000, on.place)
+    }
+
+    @Test
+    fun `reading fails first and Android tells later that the drive is out`() {
+        unit().begin()
+        on.drive.out = true
+        on.graph.navigator.go(Destination.Player(1, 10_000))
+        on.until("reading failed") { on.made.lastOrNull()?.playerError != null }
+        on.run(1_000)
+        assertTrue("It waits for news: ${on.page}", on.page is Destination.Player)
+        on.change(1) { it.copy(available = false) }
+        on.until("it says so") { on.page is Destination.Unplugged }
+        near(10_000, (on.page as Destination.Unplugged).positionMs)
+    }
+
+    @Test
+    fun `a short hiccup of the drive passes by itself`() {
+        unit().begin()
+        on.drive.out = true
+        on.graph.navigator.go(Destination.Player(1, 10_000))
+        on.until("reading failed") { on.made.lastOrNull()?.playerError != null }
+        on.drive.out = false
+        on.until("it plays") { on.player?.isPlaying == true }
+        near(10_000, on.place)
+        assertEquals(1, on.made.size)
+    }
+
+    @Test
+    fun `a film that is not plugged in does not open`() {
+        unit(films = listOf(one.copy(available = false, positionMs = 9_000))).begin()
+        on.graph.navigator.go(Destination.Player(1))
+        on.run(200)
+        assertEquals(Destination.Unplugged(1, 9_000), on.page)
+        assertEquals(0, on.made.size)
+    }
+
+    // ---- Speed and sound
+
+    @Test
+    fun `speed changes while it plays, and voices keep their pitch`() {
+        unit().begin()
+        on.open(1)
+        settings { it.copy(speed = 1.5f) }
+        on.run(40)
+        assertEquals(1.5f, on.player!!.playbackParameters.speed)
+        assertEquals(1f, on.player!!.playbackParameters.pitch)
+        assertEquals(1.5f, on.session.state.value.speed)
+        on.graph.navigator.go(Destination.Player(2))
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+        assertEquals(1.5f, on.player!!.playbackParameters.speed)
+    }
+
+    @Test
+    fun `holding the film still is not pausing it`() {
+        unit().begin()
+        on.open(1)
+        on.session.hold()
+        on.run(100)
+        assertFalse(on.player!!.isPlaying)
+        assertTrue(on.film.playing)
+        on.session.letGo()
+        on.run(100)
+        assertTrue(on.player!!.isPlaying)
+    }
+
+    // ---- Subtitles
+
+    private val spoken = mapOf(
+        "eng" to listOf(Spoken(5_000, 1_000, "Hello"), Spoken(10_000, 1_000, "Goodbye")),
+        "ita" to listOf(Spoken(5_000, 1_000, "Ciao")),
+    )
+
+    private fun talking(sidecar: String? = null): Video {
+        val film = RealPlayer.film(1, TestMedia.mkv(LENGTH, subtitles = if (sidecar == null) spoken else emptyMap()), LENGTH)
+        if (sidecar != null) File(android.net.Uri.parse(film.uri).path!!).resolveSibling("Film_1.en.srt").writeText(sidecar)
+        return film
+    }
+
+    private fun at(ms: Long): List<String> {
+        on.session.seekTo(ms)
+        on.run(1_500)
+        return on.lines
+    }
+
+    /** What is read from the drive meanwhile takes as long as it takes. */
+    private fun soon(line: String, ms: Long) {
+        on.session.seekTo(ms)
+        on.until("$line at $ms", 20_000) { on.lines == listOf(line) }
+    }
+
+    private fun opened(film: Video, offset: Long = 0, startMs: Long = 0) {
+        unit(films = listOf(film))
+        on.graph.videos.choices[1] = TrackChoice(1, subtitleOffsetMs = offset)
+        on.begin()
+        on.open(1, startMs)
+        on.session.pause()
+        on.until("there are subtitles") { on.film.subtitle != null }
+        on.run(1_500)
+    }
+
+    private val srt = "1\n00:00:05,000 --> 00:00:06,000\nHello\n\n2\n00:00:10,000 --> 00:00:11,000\nGoodbye\n"
+
+    @Test
+    fun `lines inside the film and beside it move both ways`() {
+        for (film in listOf(talking(), talking(srt))) {
+            opened(film)
+            assertEquals(emptyList<String>(), at(4_500))
+            soon("Hello", 5_500)
+            on.session.moveSubtitles(2_000)
+            assertEquals("2 s later", emptyList<String>(), at(5_500))
+            soon("Hello", 7_500)
+            on.session.moveSubtitles(-2_000)
+            soon("Hello", 3_500)
+            soon("Goodbye", 8_500)
+            assertEquals(-2_000, on.graph.videos.choices.getValue(1).subtitleOffsetMs)
+            on.end()
+        }
+    }
+
+    @Test
+    fun `later lines from before the place where the film starts are there too`() {
+        for (film in listOf(talking(), talking(srt))) {
+            opened(film, offset = 9_000, startMs = 14_500)
+            on.until("the line came") { on.lines == listOf("Hello") }
+            on.end()
+        }
+    }
+
+    @Test
+    fun `picks another language, remembers it, and turns them off`() {
+        opened(talking())
+        assertEquals(listOf("en", "it"), on.film.subtitles.map { it.language })
+        on.session.pickSubtitle(on.film.subtitles[1])
+        on.run(40)
+        assertEquals("it", on.graph.settings.settings.value.subtitleLanguage)
+        // A jump straight after it, while the film is still changing tracks.
+        soon("Ciao", 5_500)
+        on.session.pickSubtitle(null)
+        assertEquals(emptyList<String>(), at(5_500))
+        assertTrue(on.graph.videos.choices.getValue(1).subtitlesOff)
+        on.graph.navigator.back()
+        on.run(100)
+        on.open(1)
+        on.run(500)
+        assertNull(on.film.subtitle)
+    }
+
+    @Test
+    fun `switching the language in the middle of a line shows the new one at once`() {
+        opened(talking())
+        soon("Hello", 5_500)
+        on.session.pickSubtitle(on.film.subtitles[1])
+        on.until("the other language", 3_000) { on.lines == listOf("Ciao") }
+    }
+
+    @Test
+    fun `a subtitle file with nothing in it is not offered`() {
+        unit(films = listOf(talking("nothing here"))).begin()
+        on.open(1)
+        on.run(1_500)
+        assertEquals(emptyList<Any>(), on.film.subtitles)
+        assertNull(on.film.subtitle)
+    }
+
+    // ---- Chosen sound track
+
+    @Test
+    fun `the sound track chosen for a film comes back`() {
+        unit().begin()
+        on.open(1)
+        val track = on.film.sounds.single()
+        assertEquals("en", track.language)
+        assertEquals(track, on.film.sound)
+        on.session.pickSound(track)
+        on.run(40)
+        assertEquals(track.id, on.graph.videos.choices.getValue(1).audioTrack)
+        assertNotNull(on.player!!.trackSelectionParameters.overrides[track.inside!!])
+        assertTrue(on.player!!.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+    }
+
+    @Test
+    fun `the next film gets a player of its own and the old one is let go`() {
+        unit(two).begin()
+        on.open(1)
+        val first = on.player!!
+        on.session.playNext()
+        on.until("the next film plays") { on.film.video?.id == 2L && on.film.visible }
+        assertNotSame(first, on.player)
+        assertTrue(first.isReleased)
+        assertSame(on.made.last(), on.player)
+        assertTrue(on.film.chapters.isEmpty)
+    }
+}

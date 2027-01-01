@@ -60,7 +60,7 @@ fun ColumnScope.ChaptersPanel(ui: PlayerUi, film: FilmState, position: State<Lon
     val now by rememberChapterIndex(ui, film, position)
     val dragging = ui.seek.drag != null
 
-    var window by remember(chapters, rows) { mutableStateOf(ChapterWindow(0, rows, chapters.size).showing(now)) }
+    var window by remember(chapters, rows) { mutableStateOf(ChapterWindow(0, rows, chapters.size).around(now)) }
     // The list holds still under a finger and slides once when it lets go.
     LaunchedEffect(now, dragging, chapters, rows) { if (!dragging) window = window.showing(now) }
     LaunchedEffect(window) { pictures.want(chapters.list.subList(window.first, window.last).map(::pictureOf)) }

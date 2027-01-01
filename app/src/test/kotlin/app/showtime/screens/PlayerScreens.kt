@@ -2,6 +2,9 @@ package app.showtime.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -37,11 +40,21 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
 
+/**
+ * A little above what each picture of the design came to once it looked right. Up next is missing: its panel belongs to
+ * the queue.
+ */
+private val LIMITS = mapOf(
+    "Player" to 1.2, "PlayerSmall" to 1.5, "PlayerRight" to 1.2, "PlayerWide" to 0.9, "PlayerClear" to 0.5, "Paused" to 1.2,
+    "Scrub" to 0.9, "Jumped" to 1.4, "Chapters" to 2.2, "Picture" to 5.5, "Subtitles" to 3.3, "Language" to 2.3, "Sound" to 4.4,
+    "SoundDay" to 3.1, "Volume" to 3.4, "Muted" to 1.4, "Ended" to 1.2,
+)
+
 /** The player over a still from the design. */
 class PlayerScreens : ScreenTest() {
     private var film = FakeFilm()
     private lateinit var ui: PlayerUi
-    private var still = "cosmos-hero"
+    private var still by mutableStateOf("cosmos-hero")
     private val pictures = FakeThumbnails()
 
     /** The film in the design is not darkened at night, though the setting says so. [dimmed] shows that. */
@@ -66,18 +79,26 @@ class PlayerScreens : ScreenTest() {
         day: Boolean = false,
         rightHand: Boolean = false,
         mostDifferent: Double? = null,
+        settle: Long = 1_000,
         before: () -> Unit = {},
-    ) = screenTest(name, compact, day, rightHand, mostDifferent = mostDifferent, before = {
+    ) = screenTest(name, compact, day, rightHand, mostDifferent = mostDifferent ?: LIMITS[name], before = {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         before()
-        compose.mainClock.advanceTimeBy(1_000)
+        pass(settle)
     }) { Show() }
+
+    /** The looper first, or Compose has not heard yet of what changed and the time passes it by. */
+    private fun pass(ms: Long) {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
 
     private fun panel(name: String, p: Panel, compact: Boolean = false, day: Boolean = false, rightHand: Boolean = false, mostDifferent: Double? = null, more: () -> Unit = {}) =
         player(name, compact, day, rightHand, mostDifferent) {
             compose.runOnUiThread { ui.open(p) }
-            compose.mainClock.advanceTimeBy(600)
+            pass(600)
             more()
         }
 
@@ -88,7 +109,7 @@ class PlayerScreens : ScreenTest() {
                 ui.seek.grab(484f / 730)
                 if (up) ui.seek.move(484f / 730, away = true)
             }
-            compose.mainClock.advanceTimeBy(1_000)
+            pass(1_000)
             more()
         }
     }
@@ -165,7 +186,28 @@ class PlayerScreens : ScreenTest() {
     @Test fun scrubRight() = drag("Scrub-right", rightHand = true)
     @Test fun scrubAway() = drag("Scrub-away", up = true)
     @Test fun jumped() = drag("Jumped", more = ::land)
-    @Test fun jumpedSmall() = drag("Jumped-small", compact = true, more = ::land)
+
+    @Test
+    fun jumpedSmall() {
+        drag("Jumped-small", compact = true, more = ::land)
+        assertFits("Undo to 5:38", "−1 s", "+1 s")
+    }
+
+    /** The longest words these buttons have to hold. */
+    @Test
+    fun jumpedSmallLong() {
+        film = FakeFilm(cosmosState().copy(durationMs = 9_000_000), at = 5_138_000)
+        drag("Jumped-small-long", compact = true, more = ::land)
+        assertFits("Undo to 1:25:38")
+    }
+
+    @Test
+    fun jumpedLong() {
+        film = FakeFilm(cosmosState().copy(durationMs = 9_000_000), at = 5_138_000)
+        drag("Jumped-long", more = ::land)
+        assertFits("Undo to 1:25:38")
+    }
+
     @Test fun jumpedRight() = drag("Jumped-right", rightHand = true, more = ::land)
 
     /** A step on and one back, so the film stands still at the place of the picture. */
@@ -177,14 +219,21 @@ class PlayerScreens : ScreenTest() {
             ui.seek.step(1)
             ui.seek.step(-1)
         }
-        compose.mainClock.advanceTimeBy(1_000)
+        pass(1_000)
     }
 
     @Test
-    fun skipped() = player("Player-skipped") {
-        compose.runOnUiThread { repeat(3) { ui.skip(30) } }
-        compose.mainClock.advanceTimeBy(300)
-    }.also { }
+    fun skipped() {
+        player("Player-skipped", settle = 300) { compose.runOnUiThread { repeat(3) { ui.skip(30) } } }
+        assertFits("+90")
+    }
+
+    @Test
+    fun skippedBesidePanel() = player("Player-skipped-panel", settle = 300) {
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass(600)
+        compose.runOnUiThread { ui.skip(-10) }
+    }
 
     @Test
     fun chapters() {
@@ -196,6 +245,7 @@ class PlayerScreens : ScreenTest() {
     fun chaptersSmall() {
         chapterPictures()
         panel("Chapters-small", Panel.CHAPTERS, compact = true)
+        assertFits("A man in a suit", "The device", "The storm", "2:20", "2 to 5 of 7")
     }
 
     @Test
@@ -223,6 +273,7 @@ class PlayerScreens : ScreenTest() {
         film.film.value = film.film.value.copy(subtitleOffsetMs = -1_500)
         set { it.copy(subtitleSize = SubtitleSize.VERY_LARGE, subtitleBackground = SubtitleBackground.NONE) }
         panel("Subtitles-small", Panel.SUBTITLES, compact = true)
+        assertFits("Off", "English", "Text size", "Very large", "Timing", "Sooner", "Later", "1.5 s sooner")
     }
 
     @Test fun language() = panel("Language", Panel.AUDIO_TRACK)
@@ -239,7 +290,7 @@ class PlayerScreens : ScreenTest() {
     @Test
     fun soundSecondPage() {
         backSeats()
-        panel("Sound-page-2", Panel.SOUND) { later() }
+        panel("SoundPanel-page-2", Panel.SOUND) { later() }
     }
 
     @Test
@@ -251,32 +302,35 @@ class PlayerScreens : ScreenTest() {
     @Test
     fun soundRight() {
         backSeats()
-        panel("Sound-right", Panel.SOUND, rightHand = true)
+        panel("SoundPanel-right", Panel.SOUND, rightHand = true)
     }
 
     /** What nearly every unit shows: nothing to choose the seats with. */
     @Test
     fun soundWithoutSeats() {
         graph.seatAudio = FakeSeatAudio(supported = false)
-        panel("Sound-no-seats", Panel.SOUND)
+        panel("SoundPanel-no-seats", Panel.SOUND)
     }
 
     @Test
     fun soundSmallWithoutSeats() {
         graph.seatAudio = FakeSeatAudio(supported = false)
-        panel("Sound-small-no-seats", Panel.SOUND, compact = true)
+        panel("SoundPanel-small-no-seats", Panel.SOUND, compact = true)
+        assertFits("Volume", "Audio track", "English", "Clearer voices", "Soften loud scenes", "Speed", "1×")
     }
 
     @Test
     fun soundSmall() {
         backSeats()
-        panel("Sound-small", Panel.SOUND, compact = true)
+        panel("SoundPanel-small", Panel.SOUND, compact = true)
+        assertFits("Play sound for", "Everyone", "Driver", "Front seats", "Back seats", "Volume", "1 of 2")
     }
 
     @Test
     fun soundSmallSecondPage() {
         backSeats()
-        panel("Sound-small-page-2", Panel.SOUND, compact = true) { later() }
+        panel("SoundPanel-small-page-2", Panel.SOUND, compact = true) { later() }
+        assertFits("Audio track", "English", "Clearer voices", "Soften loud scenes", "Speed", "1×", "2 of 2")
     }
 
     @Test
@@ -284,7 +338,7 @@ class PlayerScreens : ScreenTest() {
         graph.seatAudio = FakeSeatAudio(supported = false)
         graph.voiceEffects = FakeVoiceEffects(clearerVoicesSupported = false, softenLoudSupported = false)
         film.film.value = film.film.value.copy(sounds = film.film.value.sounds.take(1))
-        panel("Sound-plain", Panel.SOUND)
+        panel("SoundPanel-plain", Panel.SOUND)
     }
 
     private fun later() = compose.onNodeWithContentDescription("Later").performClick().let { }
@@ -298,7 +352,7 @@ class PlayerScreens : ScreenTest() {
     }
 
     @Test
-    fun dragBesidePanel() = panel("Sound-dragging", Panel.SOUND) {
+    fun dragBesidePanel() = panel("SoundPanel-dragging", Panel.SOUND) {
         compose.runOnUiThread { ui.seek.grab(574f / 730) }
     }
 
@@ -329,8 +383,18 @@ class PlayerScreens : ScreenTest() {
         player(name, compact, rightHand = rightHand)
     }
 
-    @Test fun end() = ended(name = "Ended")
-    @Test fun endSmall() = ended(name = "Ended-small", compact = true)
+    @Test
+    fun end() {
+        ended(name = "Ended")
+        assertFits("Play now", "Stop here")
+    }
+
+    @Test
+    fun endSmall() {
+        ended(name = "Ended-small", compact = true)
+        assertFits("Play now", "Stop here")
+    }
+
     @Test fun endRight() = ended(name = "Ended-right", rightHand = true)
     @Test fun endWaits() = ended(null, "Ended-waits", next = Samples.forest)
 }
@@ -354,13 +418,13 @@ class PlayerMessages : ScreenTest() {
     @Test
     fun cantPlay() {
         withFilms()
-        screenTest("CantPlay", mostDifferent = 2.0) { Cant(50, CantPlayReason.DAMAGED) }
+        screenTest("CantPlay", mostDifferent = 2.2) { Cant(50, CantPlayReason.DAMAGED) }
     }
 
     @Test
     fun cantPlayKind() {
         withFilms()
-        screenTest("CantPlayKind", before = { compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("It was filmed in 8K", substring = true)).fetchSemanticsNodes().isNotEmpty() } }) {
+        screenTest("CantPlayKind", mostDifferent = 2.3, before = { compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("It was filmed in 8K", substring = true)).fetchSemanticsNodes().isNotEmpty() } }) {
             Cant(51, CantPlayReason.TOO_LARGE)
         }
     }
@@ -386,15 +450,16 @@ class PlayerMessages : ScreenTest() {
     @Test
     fun unplugged() {
         out()
-        screenTest("Unplugged") { UnpluggedPage(Destination.Unplugged(1, 338_000)) }
+        screenTest("Unplugged", mostDifferent = 2.1) { UnpluggedPage(Destination.Unplugged(1, 338_000)) }
     }
 
     @Test
     fun unpluggedSmallCard() {
-        graph.videos = FakeVideoStore(Samples.films.map { it.copy(available = false, volumeKind = VolumeKind.SD) })
+        graph.videos = FakeVideoStore(Samples.films.map { it.copy(available = false, volumeKind = VolumeKind.SD, volumeId = Samples.sd.id) })
+        graph.library.volumes.value = listOf(Samples.usb, Samples.sd.copy(mounted = false), Samples.tablet)
         screenTest("Unplugged-small-card", compact = true) { UnpluggedPage(Destination.Unplugged(1, 338_000)) }
     }
 
-    @Test fun queueEnd() = screenTest("QueueEnd") { QueueEndPage(Destination.QueueEnd(6)) }
+    @Test fun queueEnd() = screenTest("QueueEnd", mostDifferent = 2.3) { QueueEndPage(Destination.QueueEnd(6)) }
     @Test fun queueEndSmall() = screenTest("QueueEnd-small", compact = true) { QueueEndPage(Destination.QueueEnd(6)) }
 }

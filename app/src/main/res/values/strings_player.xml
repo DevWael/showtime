@@ -44,8 +44,10 @@
     <string name="player_unmute">Turn the sound on</string>
     <string name="player_earlier">Earlier</string>
     <string name="player_later">Later</string>
-    <string name="player_back_to_sound">Back to Sound</string>
-    <string name="player_seconds_to_next">%1$d seconds until the next film</string>
+    <plurals name="player_seconds_to_next">
+        <item quantity="one">%1$d second until the next film</item>
+        <item quantity="other">%1$d seconds until the next film</item>
+    </plurals>
 
     <!-- Chapters -->
     <string name="player_rows_of">%1$d to %2$d of %3$d</string>

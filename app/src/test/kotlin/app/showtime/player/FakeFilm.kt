@@ -21,8 +21,8 @@ class FakeFilm(start: FilmState = cosmosState(), at: Long = 338_000) : FilmContr
     val calls = mutableListOf<String>()
     var held = false
 
-    override fun play() = film.update { it.copy(playing = true) }.also { calls += "play" }
-    override fun pause() = film.update { it.copy(playing = false) }.also { calls += "pause" }
+    override fun play() = film.update { it.copy(playing = true) }.also { calls += "play"; held = false }
+    override fun pause() = film.update { it.copy(playing = false) }.also { calls += "pause"; held = false }
     override fun seekTo(ms: Long) {
         calls += "seek $ms"
         positionMs.value = ms

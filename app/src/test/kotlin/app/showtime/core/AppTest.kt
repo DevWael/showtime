@@ -79,6 +79,8 @@ class StartTest {
     @Test
     fun startsGoesAboutAndComesBack() {
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Library").fetchSemanticsNodes().isNotEmpty() }
+        // The start picture takes every touch until it has faded.
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("Showtime")).fetchSemanticsNodes().isEmpty() }
         val graph = (compose.activity.application as ShowtimeApp).graph
         compose.onNodeWithText("Settings").performClick()
         compose.waitForIdle()

@@ -51,12 +51,16 @@ class PlayerUi(
     fun watch() {
         leaveJob?.cancel()
         if (!playing) bars.show()
-        if (!playing || !bars.shown || panel != null || seek.drag != null || volumeShown || control.film.value.ending != null) return
+        if (mustStay()) return
         leaveJob = scope.launch {
             while (bars.left() > 0) delay(bars.left())
-            hide()
+            // A finger may have taken the seek bar since. Letting go of it starts the time again.
+            if (!mustStay()) hide()
         }
     }
+
+    private fun mustStay() =
+        !playing || !bars.shown || panel != null || seek.drag != null || volumeShown || control.film.value.ending != null
 
     fun touched() {
         bars.touched()

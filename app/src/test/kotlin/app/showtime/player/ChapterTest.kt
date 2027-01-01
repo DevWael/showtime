@@ -1,9 +1,14 @@
 package app.showtime.player
 
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.mkv.MatroskaExtractor
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
+import androidx.media3.test.utils.FakeExtractorInput
+import androidx.media3.test.utils.FakeExtractorOutput
+import androidx.media3.test.utils.FakeTrackOutput
 import androidx.media3.test.utils.TestUtil
 import androidx.test.core.app.ApplicationProvider
 import app.showtime.player.TestMedia.Mark
@@ -68,16 +73,34 @@ class ChapterTest {
     fun `one chapter around all others is not a chapter`() =
         assertEquals(FOUND, mkv(TestMedia.mkv(12_000, TestMedia.chapters(listOf(Mark(0, "The film", inside = MARKS))))))
 
+    /** Like the one in TestUtil, but a track may be described again before its first sample, as mkv does with its index. */
+    private fun samples(extractor: Extractor, data: ByteArray): FakeExtractorOutput {
+        val output = FakeExtractorOutput { _, _ -> FakeTrackOutput(C.TRACK_TYPE_UNKNOWN, /* deduplicateConsecutiveFormats= */ true) }
+        val input = FakeExtractorInput.Builder().setData(data).build()
+        assertTrue(extractor.sniff(input))
+        input.resetPeekPosition()
+        extractor.init(output)
+        val place = PositionHolder()
+        while (true) {
+            when (extractor.read(input, place)) {
+                Extractor.RESULT_END_OF_INPUT -> return output
+                Extractor.RESULT_SEEK -> input.setPosition(place.position.toInt())
+            }
+        }
+    }
+
     @Test
     fun `chapters inside chapters stop Media3 and not us`() {
+        fun theirs() = MatroskaExtractor(DefaultSubtitleParserFactory())
+        val plain = TestMedia.mkv(12_000, TestMedia.chapters(MARKS))
+        assertEquals(120, samples(theirs(), plain).trackOutputs.valueAt(1).sampleCount)
+
         val film = TestMedia.mkv(12_000, TestMedia.chapters(listOf(Mark(0, "The film", inside = MARKS))))
         // The reason for our own reader. When this no longer fails, Media3 has learned it.
-        assertThrows(Throwable::class.java) {
-            TestUtil.extractAllSamplesFromByteArray(MatroskaExtractor(DefaultSubtitleParserFactory()), film)
-        }
-        val output = TestUtil.extractAllSamplesFromByteArray(ours<MatroskaExtractor>(), film)
+        assertThrows(Exception::class.java) { samples(theirs(), film) }
+        val output = samples(ours<MatroskaExtractor>(), film)
         assertEquals(2, output.numberOfTracks)
-        assertEquals(120, output.trackOutputs[1].sampleCount)
+        assertEquals(120, output.trackOutputs.valueAt(1).sampleCount)
     }
 
     @Test
