@@ -7,11 +7,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.showtime.core.data.Thumbnails
 import app.showtime.core.model.PictureFit
+import app.showtime.core.model.QueueEntry
+import app.showtime.core.model.RepeatMode
 import app.showtime.core.model.Seats
 import app.showtime.core.model.SubtitleBackground
 import app.showtime.core.model.SubtitleSize
@@ -41,17 +48,18 @@ import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
 import app.showtime.testing.sample
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/**
- * A little above what each picture of the design came to once it looked right. Up next is missing: its panel belongs to
- * the queue.
- */
+/** A little above what each picture of the design came to once it looked right. */
 private val LIMITS = mapOf(
     "Player" to 1.2, "PlayerSmall" to 1.5, "PlayerRight" to 1.2, "PlayerWide" to 0.9, "PlayerClear" to 0.5, "Paused" to 1.2,
     "Scrub" to 0.9, "Jumped" to 1.4, "Chapters" to 2.2, "Picture" to 5.5, "Subtitles" to 3.3, "Language" to 2.3, "Sound" to 4.4,
-    "SoundDay" to 3.1, "Volume" to 3.4, "Muted" to 1.4, "Ended" to 1.2,
+    "SoundDay" to 3.1, "Volume" to 3.4, "Muted" to 1.4, "Ended" to 1.2, "UpNext" to 6.3,
+    "UpNextEmpty" to 2.7,
 )
 
 /** The player over a still from the design. */
@@ -347,13 +355,90 @@ class PlayerScreens : ScreenTest() {
 
     private fun later() = compose.onNodeWithContentDescription("Later").performClick().let { }
 
-    @Test fun upNext() = panel("UpNext", Panel.UP_NEXT)
+    // ---- Up next: the frame is ours, what is in it is the queue's
+
+    private fun waiting(vararg films: Video) {
+        graph.queue = FakeQueue(films.mapIndexed { i, film -> QueueEntry(i + 1L, film) })
+    }
+
+    private fun upNext(name: String, compact: Boolean = false, day: Boolean = false, rightHand: Boolean = false, takes: String? = null, mostDifferent: Double? = null) {
+        panel(name, Panel.UP_NEXT, compact, day, rightHand, mostDifferent) {
+            if (takes != null) compose.onNodeWithContentDescription("Take $takes off the list").performClick()
+        }
+        insideTheFrame(if (compact) 480f else 560f, rightHand)
+    }
+
+    /** Nothing in the panel is cut by its edge, and no two buttons touch or lie on each other. */
+    private fun insideTheFrame(width: Float, rightHand: Boolean) {
+        val screen = compose.onNodeWithTag("screen").fetchSemanticsNode().boundsInRoot
+        val frame = if (rightHand) screen.copy(right = width) else screen.copy(left = screen.right - width)
+        val all = compose.onAllNodes(SemanticsMatcher("anything") { true }).fetchSemanticsNodes()
+            .filter { frame.contains(it.boundsInRoot.center) && it.boundsInRoot.width <= frame.width && it.config.any() }
+        for (node in all) {
+            val whole = Rect(node.positionInRoot, Size(node.size.width.toFloat(), node.size.height.toFloat()))
+            assertEquals("Cut off: ${node.config}", whole, node.boundsInRoot)
+            assertTrue("Out of the frame: ${node.config} $whole", whole.left >= frame.left && whole.right <= frame.right && whole.bottom <= frame.bottom)
+        }
+        val buttons = all.filter { SemanticsActions.OnClick in it.config }
+        assertTrue("${buttons.size}", buttons.size >= 2)
+        for (a in buttons) for (b in buttons) if (a.id < b.id) {
+            assertFalse("${a.config} lies on ${b.config}", a.boundsInRoot.overlaps(b.boundsInRoot))
+        }
+    }
+
+    private fun designFilms() = waiting(Samples.spring, Samples.grandad, Samples.caminandes, Samples.sintel)
+    private fun manyFilms() =
+        waiting(Samples.forest, Samples.sintel.copy(available = false), Samples.grandad, Samples.road, Samples.river, Samples.tears, Samples.spring)
+
+    @Test
+    fun upNext() {
+        designFilms()
+        upNext("UpNext", takes = "Caminandes 3")
+        assertFits("Undo", "Caminandes 3 removed", "Play one after another", "Repeat", "Sintel")
+    }
+
+    @Test
+    fun upNextDay() = designFilms().also { upNext("UpNextPanel-day", day = true, takes = "Caminandes 3") }
+
+    @Test
+    fun upNextRight() = designFilms().also { upNext("UpNextPanel-right", rightHand = true, takes = "Caminandes 3") }
+
+    @Test
+    fun upNextSmall() {
+        designFilms()
+        upNext("UpNextPanel-small", compact = true, takes = "Spring")
+        assertFits("Undo", "Spring removed", "Play one after another", "Repeat")
+    }
+
+    @Test
+    fun upNextSmallRightDay() = designFilms().also { upNext("UpNextPanel-small-right-day", compact = true, day = true, rightHand = true) }
+
+    @Test
+    fun upNextMany() = manyFilms().also { upNext("UpNextPanel-many") }
+
+    @Test
+    fun upNextManySmall() = manyFilms().also { upNext("UpNextPanel-many-small", compact = true) }
 
     @Test
     fun upNextEmpty() {
-        graph.queue = FakeQueue(emptyList())
-        panel("UpNextEmpty", Panel.UP_NEXT)
+        waiting()
+        upNext("UpNextEmpty")
+        assertFits("Nothing waiting", "Find a film")
     }
+
+    @Test
+    fun upNextEmptyRightDay() = waiting().also { upNext("UpNextPanel-empty-right-day", rightHand = true, day = true) }
+
+    /** The fullest it gets on the small screen: Repeat is on, so its row stays. */
+    @Test
+    fun upNextEmptySmallRepeat() {
+        waiting()
+        set { it.copy(repeat = RepeatMode.ONE) }
+        upNext("UpNextPanel-empty-small-repeat", compact = true)
+    }
+
+    @Test
+    fun upNextEmptySmallRight() = waiting().also { upNext("UpNextPanel-empty-small-right", compact = true, rightHand = true) }
 
     @Test
     fun dragBesidePanel() = panel("SoundPanel-dragging", Panel.SOUND) {
