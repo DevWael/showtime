@@ -109,7 +109,9 @@
     <string name="player_find_another">Find another</string>
     <string name="player_watch_again">Watch again</string>
 
-    <!-- Films that will not play -->
+    <!-- Films that will not play. "This film" and "it" stand in for the name of one that is no longer in the list. -->
+    <string name="player_this_film">This film</string>
+    <string name="player_it">it</string>
     <string name="player_wont_play">%1$s\nwon’t play</string>
     <string name="player_wont_play_here">%1$s\nwon’t play here</string>
     <string name="player_damaged">The file is damaged. It may have been cut off while copying.</string>

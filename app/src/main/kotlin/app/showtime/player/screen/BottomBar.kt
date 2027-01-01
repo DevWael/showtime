@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -41,7 +42,7 @@ private fun barButtons() = if (Showtime.compact) {
 
 /** Play buttons and the seek bar. Under a finger the buttons make room for the time in large numbers. */
 @Composable
-fun BottomBar(ui: PlayerUi, film: FilmState, position: State<Long>, modifier: Modifier = Modifier) {
+fun BottomBar(ui: PlayerUi, film: FilmState, position: State<Long>, play: FocusRequester, modifier: Modifier = Modifier) {
     val compact = Showtime.compact
     Row(
         modifier.fillMaxWidth().height(100.dp).padding(horizontal = if (compact) 24.dp else 32.dp, vertical = 12.dp),
@@ -49,11 +50,11 @@ fun BottomBar(ui: PlayerUi, film: FilmState, position: State<Long>, modifier: Mo
         Alignment.CenterVertically,
     ) {
         Box(Modifier.width(if (compact) 386.dp else 442.dp)) {
-            if (ui.seek.drag == null) PlayButtons(ui, film.playing, barButtons()) else UnderFinger(ui, film)
+            if (ui.seek.drag == null) PlayButtons(ui, film, play, barButtons()) else UnderFinger(ui, film)
         }
         Box(Modifier.weight(1f).height(76.dp)) {
             LeftToRight { Times(ui, film, position) }
-            SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.WIDE)
+            if (film.durationMs > 0) SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.WIDE)
         }
     }
 }
@@ -71,6 +72,7 @@ fun TimeNow(ui: PlayerUi, position: State<Long>, style: TextStyle, modifier: Mod
 
 @Composable
 fun TimeLeft(ui: PlayerUi, film: FilmState, position: State<Long>, style: TextStyle, modifier: Modifier = Modifier) {
+    if (film.durationMs <= 0) return
     val second by rememberSecond(ui, position)
     Words(
         stringResource(R.string.player_time_left, clock(film.durationMs / 1_000 * 1_000 - second)),

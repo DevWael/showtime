@@ -1,5 +1,6 @@
 package app.showtime.screens
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -7,11 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.showtime.core.data.Thumbnails
 import app.showtime.core.model.PictureFit
 import app.showtime.core.model.Seats
 import app.showtime.core.model.SubtitleBackground
 import app.showtime.core.model.SubtitleSize
+import app.showtime.core.model.Video
 import app.showtime.core.model.VolumeKind
 import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
@@ -55,7 +59,7 @@ class PlayerScreens : ScreenTest() {
     private var film = FakeFilm()
     private lateinit var ui: PlayerUi
     private var still by mutableStateOf("cosmos-hero")
-    private val pictures = FakeThumbnails()
+    private val pictures = FilmFrames()
 
     /** The film in the design is not darkened at night, though the setting says so. [dimmed] shows that. */
     @Before
@@ -462,4 +466,52 @@ class PlayerMessages : ScreenTest() {
 
     @Test fun queueEnd() = screenTest("QueueEnd", mostDifferent = 2.3) { QueueEndPage(Destination.QueueEnd(6)) }
     @Test fun queueEndSmall() = screenTest("QueueEnd-small", compact = true) { QueueEndPage(Destination.QueueEnd(6)) }
+
+    // ---- The film is no longer in the list
+
+    private fun gone(name: String, page: @Composable () -> Unit) {
+        graph.videos = FakeVideoStore(emptyList())
+        screenTest(name, before = ::quiet) { page() }
+    }
+
+    private fun quiet() = compose.waitForIdle()
+
+    @Test
+    fun cantPlayUnlisted() {
+        gone("CantPlay-unlisted") { Cant(99, CantPlayReason.GONE) }
+        assertFits("Library")
+    }
+
+    @Test
+    fun unpluggedUnlisted() {
+        gone("Unplugged-unlisted") { UnpluggedPage(Destination.Unplugged(99, 338_000)) }
+        assertFits("Home")
+    }
+
+    @Test
+    fun queueEndUnlisted() {
+        gone("QueueEnd-unlisted") { QueueEndPage(Destination.QueueEnd(99)) }
+        assertFits("Find another")
+    }
+
+    /** It was there, and goes while the page is open. Its name stays. */
+    @Test
+    fun cantPlayGoes() {
+        withFilms()
+        screenTest("CantPlay-goes", before = {
+            settled()
+            graph.videos.films.value = emptyList()
+            compose.waitForIdle()
+        }) { Cant(50, CantPlayReason.DAMAGED) }
+        compose.onNodeWithText("Harbour tour", substring = true).assertExists()
+        assertFits("Library")
+    }
+}
+
+/** The pictures in design/img, with others for places in a film or for some films. */
+private class FilmFrames(private val usual: Thumbnails = FakeThumbnails()) : Thumbnails by usual {
+    var frames: ((atMs: Long, widthPx: Int) -> Bitmap?)? = null
+    var posters: ((Video) -> Bitmap?)? = null
+    override suspend fun poster(v: Video, widthPx: Int): Bitmap? = posters?.invoke(v) ?: usual.poster(v, widthPx)
+    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = frames?.invoke(atMs, widthPx) ?: poster(v, widthPx)
 }

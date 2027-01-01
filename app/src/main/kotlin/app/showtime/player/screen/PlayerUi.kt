@@ -72,6 +72,9 @@ class PlayerUi(
         seek.settle()
     }
 
+    /** For a key. A tap goes through [tap]. */
+    fun showControls() = show()
+
     private fun show() {
         bars.show()
         graph.tapGuard.viewChanged()
@@ -103,6 +106,7 @@ class PlayerUi(
     }
 
     fun skip(seconds: Int) {
+        if (!control.film.value.canJump) return
         seek.skip(seconds)
         badgeJob?.cancel()
         badgeJob = scope.launch {
@@ -141,6 +145,17 @@ class PlayerUi(
         seek.settle()
         seek.badgeDone()
         bars.show()
+        watch()
+    }
+
+    /** The end page comes over everything, so nothing may stay open or held under it. */
+    fun filmEnded() {
+        if (panel != null) before = panel
+        panel = null
+        seek.cancel()
+        seek.settle()
+        volumeJob?.cancel()
+        volumeShown = false
         watch()
     }
 

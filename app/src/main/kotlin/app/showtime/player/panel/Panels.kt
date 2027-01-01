@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -64,7 +65,7 @@ fun smallFilmBox(width: Float, panel: Dp, compact: Boolean, rightHand: Boolean):
 
 /** Under the small film: its name, the seek bar, the play buttons and a tab for each panel. [name] is how much of the name is there. */
 @Composable
-fun BesidePanel(ui: PlayerUi, film: FilmState, position: State<Long>, panel: Panel, name: () -> Float, modifier: Modifier = Modifier) {
+fun BesidePanel(ui: PlayerUi, film: FilmState, position: State<Long>, panel: Panel, play: FocusRequester, name: () -> Float, modifier: Modifier = Modifier) {
     val compact = Showtime.compact
     Column(
         modifier.fillMaxSize().padding(
@@ -88,13 +89,13 @@ fun BesidePanel(ui: PlayerUi, film: FilmState, position: State<Long>, panel: Pan
             LeftToRight {
                 Row(Modifier.height(76.dp), Arrangement.spacedBy(if (compact) 18.dp else 24.dp), Alignment.CenterVertically) {
                     TimeNow(ui, position, heading(if (compact) 26 else 28, 35, 700, tabular = true))
-                    SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.BESIDE_PANEL, Modifier.weight(1f))
+                    if (film.durationMs > 0) SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.BESIDE_PANEL, Modifier.weight(1f))
                     TimeLeft(ui, film, position, type(if (compact) 26 else 28, 35, 500, tabular = true))
                 }
             }
             Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
             PlayButtons(
-                ui, film.playing,
+                ui, film, play,
                 if (compact) {
                     ButtonSizes(196.dp, 88.dp, 104.dp, 80.dp, 12.dp, 30.dp, 28.dp, 60.dp, 58.dp, 68.dp)
                 } else {

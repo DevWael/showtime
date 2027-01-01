@@ -203,13 +203,8 @@ class FakeLibrary(private val store: FakeVideoStore, start: List<Volume> = Sampl
 
 /** The pictures in design/img. */
 class FakeThumbnails : Thumbnails {
-    /** A picture for a place in a film. Without it, or when it gives null, every frame is the poster. */
-    var frames: ((atMs: Long, widthPx: Int) -> Bitmap?)? = null
-
-    /** Another poster for some films. */
-    var posters: ((Video) -> Bitmap?)? = null
-    override suspend fun poster(v: Video, widthPx: Int): Bitmap? = posters?.invoke(v) ?: DesignFiles.img(Samples.picture(v.id))
-    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = frames?.invoke(atMs, widthPx) ?: poster(v, widthPx)
+    override suspend fun poster(v: Video, widthPx: Int): Bitmap? = DesignFiles.img(Samples.picture(v.id))
+    override suspend fun frame(v: Video, atMs: Long, widthPx: Int): Bitmap? = poster(v, widthPx)
 }
 
 class FakePlayerSession : PlayerSession {

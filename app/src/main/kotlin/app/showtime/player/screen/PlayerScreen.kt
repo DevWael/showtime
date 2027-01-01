@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,7 +60,6 @@ private object Layer {
     const val FILM_TAPS = 2f
     const val NOTES = 3f
     const val CONTROLS = 4f
-    const val ENDED = 5f
 }
 
 @Composable
@@ -88,13 +89,18 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     val reduced = LocalReducedMotion.current
     val panelWide = panelWidth
 
-    LaunchedEffect(film.playing, film.ending != null) { ui.watch() }
+    val ended = film.ending != null
+    LaunchedEffect(film.playing, ended) { if (ended) ui.filmEnded() else ui.watch() }
     LaunchedEffect(film.video?.id) { ui.newFilm() }
     BackHandler(ui.panel != null) { ui.back() }
+
+    val dial = remember { Dial() }
+    dial.Follow(ui, ended)
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .then(dial.keys(ui, ended))
             .then(if (film.playing && film.ending == null) Modifier.keepScreenOn() else Modifier)
             .pointerInput(ui) {
                 awaitEachGesture {
@@ -127,44 +133,50 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
         if (drag != null) LaunchedEffect(drag.atMs / BIG_STEP_MS) { big.want(listOf(drag.atMs / BIG_STEP_MS * BIG_STEP_MS)) }
         LaunchedEffect(drag == null) { if (drag == null) big.stop() }
 
-        Stage { beside.value }
-        FilmPicture(
-            surface, player, settings.colours, film.visible, full, small, { beside.value },
-            dim = Dimming.of(
-                // While searching for the right moment the picture has to be clear.
-                paused = !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
-                night = !Showtime.colors.isDay, settings.dimAtNight,
-            ),
-            preview = drag?.let { big[it.atMs / BIG_STEP_MS * BIG_STEP_MS] },
-            previewing = drag != null,
-        )
-        FilmTaps(ui, film, Modifier.zIndex(Layer.FILM_TAPS))
+        // Under the end page everything is only a picture.
+        Box(Modifier.fillMaxSize().then(if (ended) Modifier.clearAndSetSemantics {} else Modifier)) {
+            Stage { beside.value }
+            FilmPicture(
+                surface, player, settings.colours, film.visible, full, small, { beside.value },
+                dim = Dimming.of(
+                    // While searching for the right moment the picture has to be clear.
+                    paused = !film.playing && drag == null && ui.seek.jump == null, settings.dimWhenPaused,
+                    night = !Showtime.colors.isDay, settings.dimAtNight,
+                ),
+                preview = drag?.let { big[it.atMs / BIG_STEP_MS * BIG_STEP_MS] },
+                previewing = drag != null,
+                film = film.video?.id,
+            )
+            if (!ended) FilmTaps(ui, film, Modifier.zIndex(Layer.FILM_TAPS))
 
-        // Words on the film keep their place when the controls come and go.
-        val isBeside = panel != null
-        val seen = if (isBeside) small else full
-        val bottom = if (isBeside) small.outer.bottom - 18f else minOf(full.outer.bottom, height - FilmPlaces.BAR) - 28f
-        Box(Modifier.fillMaxSize().zIndex(Layer.NOTES)) {
-            val size = (if (isBeside) 32f else if (compact) 36f else 40f) * settings.subtitleSize.scale
-            if (!(drag != null && !isBeside)) {
-                Lines(lines, maxOf(size, 24f), settings.subtitleBackground, seen.picture, seen.outer, bottom)
+            // Words on the film keep their place when the controls come and go.
+            val isBeside = panel != null
+            val seen = if (isBeside) small else full
+            val bottom = if (isBeside) small.outer.bottom - 18f else minOf(full.outer.bottom, height - FilmPlaces.BAR) - 28f
+            Box(Modifier.fillMaxSize().zIndex(Layer.NOTES)) {
+                val size = (if (isBeside) 32f else if (compact) 36f else 40f) * settings.subtitleSize.scale
+                if (!(drag != null && !isBeside)) {
+                    Lines(lines, maxOf(size, 24f), settings.subtitleBackground, seen.picture, seen.outer, bottom)
+                }
+                SkipNote(ui, seen.outer, isBeside)
+                DragNotes(ui, seen.outer, bottom, isBeside)
+                if (!isBeside) StepNote(ui, seen.outer)
+                VolumePill(ui, full.outer, height)
             }
-            SkipNote(ui, seen.outer, isBeside)
-            DragNotes(ui, seen.outer, bottom, isBeside)
-            if (!isBeside) StepNote(ui, seen.outer)
-            VolumePill(ui, full.outer, height)
+
+            Controls(ui, film, position, little, overFilm = full.outer.top < 60f, dial.bar)
+            PanelSide(ui, film, position, FilmPlaces.fitMatters(width, height, film.shape), dial.beside)
         }
 
-        Controls(ui, film, position, little, overFilm = full.outer.top < 60f, height)
-        PanelSide(ui, film, position, FilmPlaces.fitMatters(width, height, film.shape))
-
         val ending = film.ending
-        val over by animateFloatAsState(if (ending != null) 1f else 0f, (if (ending != null) Motion.NextFilm.into else Motion.NextFilm.out).spec(), label = "ended")
+        val over by animateFloatAsState(if (ended) 1f else 0f, (if (ended) Motion.NextFilm.into else Motion.NextFilm.out).spec(), label = "ended")
         var lastEnding by remember { mutableStateOf(ending) }
         if (ending != null) lastEnding = ending
         val shownEnding = lastEnding
-        if (shownEnding != null && over > 0f) {
-            EndedPage(shownEnding, control::playNext, control::stopHere, Modifier.zIndex(Layer.ENDED).graphicsLayer { alpha = over })
+        if (shownEnding != null && (ended || over > 0f)) {
+            // What no button takes ends here, and does not reach the film below.
+            val takes = if (ended) Modifier.pointerInput(Unit) { swallow() } else Modifier
+            EndedPage(shownEnding, dial.end, control::playNext, control::stopHere, takes.graphicsLayer { alpha = over })
         }
     }
 }
@@ -177,11 +189,18 @@ private fun rememberFrames(film: FilmState): Pair<Frames, Frames> {
     val scope = rememberCoroutineScope()
     val px = LocalDensity.current.density
     val video = film.video
-    return remember(video?.id, video?.uri, px) {
+    val frames = remember(video?.id, video?.uri, px) {
         fun of(most: Int, rest: Long, width: Int) = Frames(scope, most, rest) { ms -> video?.let { thumbnails.frame(it, ms, width) } }
         // The large one is stretched a little: made quickly is worth more than sharp while a finger moves.
         of(most = 3, rest = 60, (960 * px).toInt()) to of(most = 60, rest = 10, (182 * px).toInt())
     }
+    DisposableEffect(frames) {
+        onDispose {
+            frames.first.clear()
+            frames.second.clear()
+        }
+    }
+    return frames
 }
 
 /** A tap anywhere that no control took, and a finger going up or down the film for the volume. */
@@ -232,13 +251,13 @@ private fun FilmTaps(ui: PlayerUi, film: FilmState, modifier: Modifier) {
 
 /** The bars above and below the film. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.Controls(
+private fun androidx.compose.foundation.layout.BoxScope.Controls(
     ui: PlayerUi,
     film: FilmState,
     position: androidx.compose.runtime.State<Long>,
     small: Frames,
     overFilm: Boolean,
-    height: Float,
+    play: FocusRequester,
 ) {
     val reduced = LocalReducedMotion.current
     val on = ui.panel == null && ui.bars.shown && !ui.volumeShown && film.ending == null
@@ -281,7 +300,7 @@ private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.Controls(
         Box(
             Modifier.zIndex(layer).then(quiet).align(Alignment.BottomCenter).slides({ low.value }, Motion.BAR_DISTANCE)
                 .fillMaxWidth().height(FilmPlaces.BAR.dp).background(face).pointerInput(Unit) { swallow() },
-        ) { BottomBar(ui, film, position) }
+        ) { BottomBar(ui, film, position, play) }
     }
 }
 
@@ -292,11 +311,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.swallow(
 
 /** The panel, and what stands under the small film beside it. Both stay until they have left. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.PanelSide(
+private fun androidx.compose.foundation.layout.BoxScope.PanelSide(
     ui: PlayerUi,
     film: FilmState,
     position: androidx.compose.runtime.State<Long>,
     fitMatters: Boolean,
+    play: FocusRequester,
 ) {
     val reduced = LocalReducedMotion.current
     val open = ui.panel != null
@@ -313,7 +333,7 @@ private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.PanelSide
     val layer = Modifier.zIndex(if (open) Layer.CONTROLS else Layer.LEAVING).then(if (open) Modifier else Modifier.clearAndSetSemantics {})
     val turned = LocalLayoutDirection.current == LayoutDirection.Rtl
     BesidePanel(
-        ui, film, position, shown, { name.value },
+        ui, film, position, shown, play, { name.value },
         layer.graphicsLayer {
             alpha = fade.value
             translationY = if (reduced) 0f else (1 - rise.value) * Motion.LEFT_BUTTONS_DISTANCE * density
@@ -337,7 +357,9 @@ private fun rememberChapterPictures(film: FilmState): Frames {
     val scope = rememberCoroutineScope()
     val width = with(LocalDensity.current) { 114.dp.roundToPx() }
     val video = film.video
-    return remember(video?.id, video?.uri, width) {
+    val frames = remember(video?.id, video?.uri, width) {
         Frames(scope, most = 80, restMs = 10) { ms -> video?.let { thumbnails.frame(it, ms, width) } }
     }
+    DisposableEffect(frames) { onDispose(frames::clear) }
+    return frames
 }
