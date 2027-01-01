@@ -232,10 +232,13 @@ class DrivesWatchTest {
     }
 
     /** With its own thread for signs, as in the app. */
-    private fun real(io: CoroutineDispatcher = Dispatchers.IO, aside: Executor = Executor { Thread(it).start() }, block: (Drives, CoroutineScope) -> Unit) {
+    private fun real(
+        io: CoroutineDispatcher = Dispatchers.IO, aside: Executor = Executor { Thread(it).start() }, space: () -> Unit = {},
+        block: (Drives, CoroutineScope) -> Unit,
+    ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val drives = Drives(app, scope, onLeaving = { left += it }, io = io, space = { 0L to 0L }, files = files, aside = aside)
+            val drives = Drives(app, scope, onLeaving = { left += it }, io = io, space = { space(); 0L to 0L }, files = files, aside = aside)
             drives.start()
             until("the first look") { drives.mounted.value != null }
             block(drives, scope)
@@ -402,15 +405,15 @@ class DrivesWatchTest {
     private fun pulled(device: UsbDevice) = send(Intent(UsbManager.ACTION_USB_DEVICE_DETACHED).putExtra(UsbManager.EXTRA_DEVICE, device))
 
     @Test
-    fun theLastStickThatIsUnpluggedTakesEveryUsbDriveWithIt() = runTest {
+    fun theLastStickThatIsUnpluggedTakesItsDriveWithIt() = runTest {
         // Android has not noticed yet.
-        listed(volume(), volume(uuid = "5555-6666"), volume(uuid = "9876-FEDC", name = "SD card"))
+        listed(volume(), volume(uuid = "9876-FEDC", name = "SD card"))
         val first = usbDevice(attached = true)
         val second = usbDevice(attached = true, name = "/dev/bus/usb/001/003")
         val mouse = usbDevice(attached = true, name = "/dev/bus/usb/001/004", kind = UsbConstants.USB_CLASS_HID)
         val drives = drives()
         val all = drives.ids
-        assertEquals(3, all.size)
+        assertEquals(2, all.size)
         usbDevice(attached = false, name = mouse.deviceName)
         pulled(mouse)
         runCurrent()
@@ -418,14 +421,43 @@ class DrivesWatchTest {
         usbDevice(attached = false)
         pulled(first)
         runCurrent()
-        assertEquals("it can have been either, so only a look", all, drives.ids)
+        assertEquals("another stick is still in, so only a look", all, drives.ids)
         assertTrue(opens())
         usbDevice(attached = false, name = second.deviceName)
         pulled(second)
         runCurrent()
         assertEquals(listOf("9876-fedc"), drives.ids)
-        assertEquals(setOf(ID, "5555-6666"), files.going.value)
+        assertEquals(setOf(ID), files.going.value)
         assertTrue(opens("9876-fedc"))
+    }
+
+    @Test
+    fun aCardThatIsTakenForUsbPlaysOnWhenTheStickIsUnplugged() = runTest {
+        val stick = usbDevice(attached = true)
+        listed(volume(), volume(uuid = "9876-FEDC", name = "FILMS"))
+        val drives = drives()
+        usbDevice(attached = false)
+        pulled(stick)
+        runCurrent()
+        assertEquals(2, drives.ids.size)
+        assertTrue(opens("9876-fedc"))
+    }
+
+    @Test
+    fun aDriveThatIsBackOpensBeforeTheSizesAreKnown() {
+        listed(volume())
+        val answer = CountDownLatch(1)
+        var hangs = false
+        real(space = { if (hangs) answer.await() }) { drives, _ ->
+            hangs = true
+            files.mark(setOf(ID))
+            drives.refresh()
+            try {
+                until("open again") { files.going.value.isEmpty() }
+            } finally {
+                answer.countDown()
+            }
+        }
     }
 
     @Test

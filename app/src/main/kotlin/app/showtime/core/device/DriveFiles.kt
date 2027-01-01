@@ -60,6 +60,9 @@ class DriveFiles(private val clockNs: () -> Long = System::nanoTime) {
      * on the way to `hold` at once, so that it can be shut while the rest still takes its time. What was held is closed
      * here and nowhere else: of two threads that close one file, the second can hit another file with the same number.
      *
+     * A reader that makes a copy of the file's descriptor, as VLC does, keeps the drive busy with that copy. It has to
+     * hand over something that shuts the copy as well.
+     *
      * With [volumeId] null the file is shut when any drive goes: an error is better than being killed.
      */
     fun <T : Closeable> open(volumeId: String?, videoId: Long? = null, make: (hold: (Closeable) -> Unit) -> T): Held<T> {

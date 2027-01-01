@@ -230,10 +230,15 @@ class Drives(
         }
     }
 
-    /** Android does not say which drive this was. With no other one plugged in, it was every drive on USB. */
+    /**
+     * Android does not say which drive this was. It is only sure when no other one is plugged in and one drive is taken
+     * for USB: an SD card with a name of its own can be taken for USB too. Otherwise Android's word about the drive
+     * itself, a moment later, has to do.
+     */
     private fun unplugged(device: UsbDevice, sinceNs: Long) {
         if (usbStorageAttached(except = device.deviceName) != false) return
-        letGo(state.value.orEmpty().filter { it.kind == VolumeKind.USB }.mapTo(HashSet()) { it.id }, sinceNs)
+        val drive = state.value.orEmpty().filter { it.kind == VolumeKind.USB }.singleOrNull() ?: return
+        letGo(setOf(drive.id), sinceNs)
     }
 
     private fun systemScan(id: String?, finished: Boolean) {
@@ -317,6 +322,8 @@ class Drives(
         // Some leave without a word. Then look again once their files are shut.
         val gone = before.keys - found.mapNotNull { it.volumeId }.toSet() - away
         if (gone.isNotEmpty()) return cut(gone, start, believeMs = null)
+        // They are in, and their films can play. Nobody has to wait until every drive has said how large it is.
+        synchronized(lock) { if (cutting == 0 && then == changes) found.forEach { files.back(it.volumeId!!) } }
         val attached by lazy { usbStorageAttached() }
         val drives = found.map { v ->
             val id = v.volumeId!!
@@ -331,10 +338,7 @@ class Drives(
             when {
                 // Whoever is at it has the last word, and then asks for another look.
                 cutting > 0 -> Unit
-                then == changes -> {
-                    state.value = drives
-                    drives.forEach { files.back(it.id) }
-                }
+                then == changes -> state.value = drives
                 else -> refresh()
             }
         }
