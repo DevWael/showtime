@@ -461,6 +461,35 @@ class VlcSessionTest {
     }
 
     @Test
+    fun `a film VLC cannot jump in does not start over for ever at a bad spot`() {
+        unit(wmv())
+        on.graph.navigator.go(Destination.Player(1))
+        fun fromItsStart(count: Int) {
+            untilVlc(count)
+            vlc.film.begins(LENGTH, atMs = 0)
+            vlc.film.say(VlcEvent.Seekable(false))
+            on.run(500)
+            assertTrue(on.player!!.isPlaying)
+            near(300, on.place)
+            goOn(12_000)
+        }
+        fun fails() {
+            on.drive.out = true
+            vlc.film.say(VlcEvent.Failed)
+            on.until("the fault") { on.player?.playerError != null }
+            on.drive.out = false
+        }
+        fromItsStart(1)
+        fails()
+        fromItsStart(2)
+        goOn(1_000)
+        fails()
+        on.until("it gives up", 5_000) { on.page is Destination.CantPlay }
+        on.run(2_000)
+        assertEquals(2, vlc.films.size)
+    }
+
+    @Test
     fun `a film VLC cannot jump in is opened again to start again`() {
         playing()
         vlc.film.say(VlcEvent.Seekable(false))

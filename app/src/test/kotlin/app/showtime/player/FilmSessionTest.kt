@@ -885,6 +885,86 @@ class FilmSessionTest {
         on.until("it gives up") { on.page is Destination.CantPlay }
     }
 
+    /** A film that can only play from its start, with a fault at a certain place in it. */
+    private fun cannotJump() {
+        unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(120_000, places = false), 120_000))).begin()
+        on.open(4)
+        assertFalse(on.film.canJump)
+    }
+
+    private fun failsAt(ms: Long) {
+        on.until("it gets to $ms", ms + 5_000) { on.place >= ms && on.player!!.isPlaying }
+        on.fault = PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        on.until("the fault") { on.fault == null }
+        on.run(100)
+    }
+
+    private fun startsOver() = on.until("it starts over") { on.player!!.isPlaying && on.place < 2_000 }
+
+    @Test
+    fun `a film that cannot jump does not start over for ever at a bad spot`() {
+        cannotJump()
+        failsAt(13_000)
+        startsOver()
+        // A little later than before.
+        failsAt(14_500)
+        on.until("it gives up", 2_000) { on.page is Destination.CantPlay }
+        assertEquals(Destination.CantPlay(4, CantPlayReason.DAMAGED), on.page)
+        on.run(2_000)
+        assertEquals(1, on.made.size)
+    }
+
+    @Test
+    fun `nor when it was paused on the way there`() {
+        cannotJump()
+        failsAt(6_000)
+        startsOver()
+        on.until("it has played") { on.place > 3_000 }
+        on.session.pause()
+        on.run(200)
+        on.session.play()
+        failsAt(6_000)
+        on.until("it gives up", 2_000) { on.page is Destination.CantPlay }
+    }
+
+    @Test
+    fun `well past the bad spot, such a film gets a second try again`() {
+        cannotJump()
+        failsAt(5_000)
+        startsOver()
+        failsAt(42_000)
+        startsOver()
+    }
+
+    /** Long, so once is enough. */
+    @Test
+    @Config(sdk = [36])
+    fun `a film that could jump by then, and starts over all the same, does not go round either`() {
+        // It only says later where anything is, and the player has to read that far first.
+        val data = FilmKinds.fragmented(120_000, listAtMs = 70_000, extra = TestMedia.box("udta", TestMedia.chpl(listOf(Mark(0, "Start")))))
+        unit(films = listOf(RealPlayer.film(4, data, 120_000, "a.mp4"))).begin()
+        on.open(4)
+        on.until("it can jump", 90_000) { on.film.canJump }
+        val spot = on.place + 12_000
+        failsAt(spot)
+        startsOver()
+        failsAt(spot)
+        on.until("it gives up", 2_000) { on.page is Destination.CantPlay }
+    }
+
+    @Test
+    fun `a film that can jump gets another try after a pause`() {
+        unit().begin()
+        on.open(1)
+        failsAt(3_000)
+        on.until("it goes on") { on.player!!.isPlaying && on.place > 3_500 }
+        on.session.pause()
+        on.run(200)
+        on.session.play()
+        failsAt(4_000)
+        on.until("it goes on") { on.player!!.isPlaying && on.place > 4_500 }
+    }
+
     @Test
     fun `a decoder that is taken, for a reversing camera, gets a second try a little later`() {
         unit().begin()

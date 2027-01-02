@@ -105,6 +105,10 @@ class FilmSession(
     private var choice = TrackChoice(0)
     private var retried = false
 
+    /** Where it failed before its second try, and whether that try began at the start of the film, as it cannot jump. */
+    private var failedAt = 0L
+    private var startsOver = false
+
     /** Which engine plays this film, and what has been tried. */
     private var turn: EngineTurn? = null
     private val inVlc get() = turn?.engine == Engine.VLC
@@ -318,7 +322,8 @@ class FilmSession(
     override fun play() {
         wanted = true
         held = false
-        retried = false
+        // After a pause a fault is a new one. Not in a film that started over: it has yet to come to where it failed.
+        if (!startsOver) retried = false
         player.value?.play()
         film.update { it.copy(playing = true) }
         report()
@@ -406,6 +411,8 @@ class FilmSession(
 
     private fun again() {
         film.update { it.copy(ending = null) }
+        // It got to its end, so it has passed whatever was wrong.
+        retried = false
         seekTo(0)
         play()
     }
@@ -574,6 +581,8 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
+        failedAt = positionMs.value
+        startsOver = !film.value.canJump
         prepareAgain(p)
     }
 
@@ -608,6 +617,8 @@ class FilmSession(
 
         private fun measured() {
             film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+            // Some films can only jump once they have played for a while, and not after they are opened anew.
+            if (!film.value.canJump) startsOver = true
             val length = p.duration
             if (length != C.TIME_UNSET && length != film.value.durationMs) {
                 film.update { it.copy(durationMs = length) }
@@ -775,7 +786,7 @@ class FilmSession(
             if (ticks % 100 == 0 && p.isPlaying) {
                 savePlace()
                 // It got past whatever was wrong, so a later fault gets its own second try.
-                if (++goodSaves > 1) retried = false
+                if (++goodSaves > 1 && (!startsOver || placeIn(p) > failedAt + CLEARLY_PAST_MS)) retried = false
             }
             showLines()
             delay(TICK_MS)
@@ -839,6 +850,9 @@ class FilmSession(
 
         /** With the time between them about half a minute. */
         const val MOST_TRIES = 10
+
+        /** A film does not fail at quite the same place each time, and VLC's clock can run on for a while before it does. */
+        const val CLEARLY_PAST_MS = 30_000L
 
         /** Far longer than a slow drive needs to wake up and a large film to open. */
         const val OPENING_MS = 30_000L
