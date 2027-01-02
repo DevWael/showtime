@@ -38,7 +38,11 @@ class FilmKindTest {
             assertTrue("$name starts again", unit.place in 1_000L..5_000L)
         } else for (ms in listOf(25_000L, 5_000, 33_000)) {
             unit.session.seekTo(ms)
-            unit.until("$name plays from $ms") { unit.player!!.isPlaying && unit.place in ms + 500..ms + 3_000 }
+            unit.until("$name plays from $ms") {
+                // It would get there too by playing on from the start.
+                assertTrue("$name went to ${unit.place} and not to $ms", unit.place >= ms)
+                unit.player!!.isPlaying && unit.place in ms + 500..ms + 3_000
+            }
         }
         unit.until("$name ends") { unit.page == Destination.QueueEnd(1) }
         unit.end()
