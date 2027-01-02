@@ -69,7 +69,8 @@ fun NavHost(graph: AppGraph) {
         before.page = page.id
         val id = (lastFilm?.destination as? Destination.Player)?.videoId
         when {
-            id == null || open == wasOpen && open -> Unit
+            id == null -> Unit
+            // Also when it was open before: another page below has stopped what was running, if anything was.
             open -> flight.open(id, graph.filmBounds, reduced)
             wasOpen -> flight.close(id, graph.filmBounds, reduced, back = samePage)
             else -> flight.leave()

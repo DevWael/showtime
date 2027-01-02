@@ -101,7 +101,8 @@ fun EndedPage(ending: Ending, play: FocusRequester, onPlay: () -> Unit, onStop: 
                 },
             )
             Words(
-                stringResource(R.string.player_length_place, clock(ending.next.durationMs), place),
+                if (ending.next.durationMs > 0) stringResource(R.string.player_length_place, clock(ending.next.durationMs), place)
+                else place.replaceFirstChar { it.uppercase() },
                 type(32, 40, tabular = true), color = Color(0xFFE5DBD8), maxLines = 1,
             )
             Spacer(Modifier.height(if (compact) 28.dp else 40.dp))

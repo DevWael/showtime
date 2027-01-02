@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -109,6 +110,9 @@ class FilmSession(
     private var turn: EngineTurn? = null
     private val inVlc get() = turn?.engine == Engine.VLC
     private var leaving = false
+
+    /** The player has been ready to play since it was last prepared. */
+    private var begun = false
 
     /** What Media3 or our own reader found, before the length of the film was known. */
     private var foundChapters: List<Chapter> = emptyList()
@@ -225,6 +229,7 @@ class FilmSession(
         val p: Player = if (turn.engine == Engine.VLC) vlc.make(inside, turn) else players.make(graph.context, files, inside)
         sound.follow(p)
         player.value = p
+        begun = false
         p.addListener(Events(p))
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(settings.audioLanguage)
@@ -341,6 +346,8 @@ class FilmSession(
     }
 
     override fun seekTo(ms: Long) {
+        // Media3 would start such a film again, and VLC does nothing.
+        if (!film.value.canJump && ms > 0) return
         positionMs.value = ms
         val p = player.value ?: return
         val video = film.value.video
@@ -485,6 +492,9 @@ class FilmSession(
                 val at = if (p.playbackState == Player.STATE_ENDED) positionMs.value else placeIn(p)
                 closePlayer()
                 positionMs.value = at
+                // What the first engine knew does not hold for the other one, which says it anew once it plays.
+                foundChapters = emptyList()
+                film.update { it.copy(durationMs = video.durationMs, canJump = true, chapters = Chapters.None) }
                 load(video, at, turn ?: return)
             }
         }
@@ -552,7 +562,7 @@ class FilmSession(
                 when {
                     news != null && !news.available -> unplugged()
                     news != null -> open(video.id, positionMs.value)
-                    justIn && ++tries <= MOST_TRIES -> if (player.value === p) p.prepare()
+                    justIn && ++tries <= MOST_TRIES -> prepareAgain(p)
                     retried -> cantPlay(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) CantPlayReason.GONE else CantPlayReason.DAMAGED,
                     )
@@ -565,7 +575,14 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
-        if (player.value === p) p.prepare()
+        prepareAgain(p)
+    }
+
+    private fun prepareAgain(p: Player) {
+        if (player.value !== p) return
+        // It may go to the start of the film and fail there, and the place must not be lost.
+        begun = false
+        p.prepare()
     }
 
     // ---- What the player says
@@ -579,21 +596,26 @@ class FilmSession(
             // It was recognised, but nothing in it is of a kind we know.
             if (started && p.currentTracks.isEmpty) return givenUp(CantPlayReason.UNKNOWN_KIND)
             if (playbackState == Player.STATE_READY) {
-                // Media3 starts a film again when it cannot jump in it. VLC does nothing then.
-                if (inVlc && film.value.seekBar != p.isCurrentMediaItemSeekable) {
-                    film.update { it.copy(seekBar = p.isCurrentMediaItemSeekable) }
-                    chapters(foundChapters)
-                }
-                val length = p.duration
-                if (length != C.TIME_UNSET && length != film.value.durationMs) {
-                    film.update { it.copy(durationMs = length) }
-                    chapters(foundChapters)
-                }
-                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
-                effects()
-                report()
+                begun = true
+                measured()
             }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
+        }
+
+        // Some films only say where anything is after they have begun.
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (current && p.playbackState == Player.STATE_READY) measured()
+        }
+
+        private fun measured() {
+            film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+            val length = p.duration
+            if (length != C.TIME_UNSET && length != film.value.durationMs) {
+                film.update { it.copy(durationMs = length) }
+            }
+            chapters(foundChapters)
+            effects()
+            report()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -636,7 +658,7 @@ class FilmSession(
 
     private fun chapters(found: List<Chapter>) {
         foundChapters = found
-        film.update { it.copy(chapters = if (it.seekBar) Chapters.of(found, it.durationMs) else Chapters.None) }
+        film.update { it.copy(chapters = if (it.canJump) Chapters.of(found, it.durationMs) else Chapters.None) }
     }
 
     private fun tracks(tracks: Tracks) {
@@ -774,6 +796,8 @@ class FilmSession(
     private fun placeIn(p: Player) = when {
         film.value.ending != null -> positionMs.value
         p.playbackState == Player.STATE_ENDED -> film.value.durationMs
+        // Media3 goes to the start of a film it cannot jump in, and may then find that it cannot play it.
+        !begun -> positionMs.value
         else -> p.currentPosition.coerceAtLeast(0)
     }
 

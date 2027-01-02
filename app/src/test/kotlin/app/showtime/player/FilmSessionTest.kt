@@ -781,7 +781,9 @@ class FilmSessionTest {
         val lines = (0L until 300_000 step 1_000).map { Spoken(it, 900, "$it") }
         unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(300_000, subtitles = mapOf("eng" to lines)), 300_000))).begin()
         on.open(4)
-        on.until("a line") { on.lines.isNotEmpty() }
+        // The last line before the new place stays, as it may still be on screen. Here that must not be the one looked for.
+        on.until("the lines ahead") { on.inside.at(15_500_000).isNotEmpty() }
+        assertTrue(on.inside.at(5_500_000).isNotEmpty())
         on.session.seekTo(200_000)
         on.until("the line there") { on.lines == listOf("200000") }
         on.run(1_000)
@@ -919,14 +921,70 @@ class FilmSessionTest {
 
     @Test
     fun `without a length there is no jump back to the start`() {
-        // Longer than what Media3 reads ahead: at the end of the file it would know the length after all.
+        // Long, as Media3 works the length out by itself once it has read a film to its end, and it reads less than a minute ahead.
         val film = RealPlayer.film(4, FilmKinds.ts(300_000, clock = false), 0, "a.ts").copy(durationMs = 0)
         unit(films = listOf(film)).begin()
         on.open(4)
         on.until("it has played") { on.place > 3_000 }
+        assertEquals(C.TIME_UNSET, on.player!!.duration)
         assertEquals(0, on.film.durationMs)
+        staysThere()
+    }
+
+    @Test
+    fun `nor with a length that is found out while it plays, or before`() {
+        for (before in listOf(true, false)) {
+            val film = RealPlayer.film(4, FilmKinds.ts(LENGTH, clock = false), 0, "a.ts").copy(durationMs = if (before) LENGTH else 0)
+            unit(films = listOf(film)).begin()
+            on.open(4)
+            on.until("it was read to its end") { on.player!!.duration != C.TIME_UNSET && on.place > 3_000 }
+            staysThere()
+            assertFalse(on.film.hasSeekBar)
+            on.session.seekTo(0)
+            on.until("it starts again when asked to") { on.place < 1_000 && on.player!!.isPlaying }
+            on.until("its length is seen") { on.film.durationMs == on.player!!.duration }
+            assertFalse(on.film.hasSeekBar)
+            on.end()
+        }
+    }
+
+    @Test
+    fun `a recording that was cut off says how long it is, and still cannot jump`() {
+        val marks = TestMedia.chapters(listOf(Mark(0, "Start"), Mark(20_000, "Middle")))
+        unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(LENGTH, marks, places = false), LENGTH))).begin()
+        on.open(4)
+        on.until("it has played") { on.place > 3_000 }
+        assertEquals(LENGTH, on.film.durationMs)
+        staysThere()
+        assertTrue("A tap on one would start the film again", on.film.chapters.isEmpty)
+        assertFalse(on.film.hasSeekBar)
+    }
+
+    @Test
+    fun `a film that only says later where anything is can jump from then on`() {
+        // The player reads less than a minute ahead, so it cannot know before it plays.
+        val data = FilmKinds.fragmented(120_000, listAtMs = 70_000, extra = TestMedia.box("udta", TestMedia.chpl(listOf(Mark(0, "Start"), Mark(90_000, "End")))))
+        unit(films = listOf(RealPlayer.film(4, data, 120_000, "a.mp4"))).begin()
+        on.open(4)
+        on.until("it has played") { on.place > 3_000 }
+        assertFalse(on.film.canJump)
+        assertTrue(on.film.chapters.isEmpty)
+        on.until("it can jump") { on.film.canJump }
+        assertEquals(2, on.film.chapters.list.size)
+        assertTrue(on.film.hasSeekBar)
+        on.session.seekTo(90_000)
+        on.until("it plays there") {
+            assertTrue("${on.place}", on.place >= 90_000)
+            on.place > 90_500
+        }
+    }
+
+    private fun staysThere() {
         assertFalse("Media3 can only start this one again", on.film.canJump)
-        assertTrue(on.place > 3_000)
+        on.session.seekTo(20_000)
+        on.run(400)
+        assertTrue("${on.place}", on.place > 3_000)
+        assertTrue("saved ${on.stored(4).positionMs}", on.stored(4).positionMs < 20_000)
     }
 
     @Test

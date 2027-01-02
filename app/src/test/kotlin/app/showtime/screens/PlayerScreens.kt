@@ -173,6 +173,23 @@ class PlayerScreens : ScreenTest() {
         player("PlayerWide")
     }
 
+    private fun cannotJump() {
+        film = FakeFilm(cosmosState().copy(canJump = false, chapters = Chapters.None))
+    }
+
+    @Test fun withoutBar() { cannotJump(); player("Player-without-bar") }
+    @Test fun withoutBarSmall() { cannotJump(); player("Player-without-bar-small", compact = true) }
+
+    private fun besidePanelWithoutBar(name: String, compact: Boolean = false) {
+        fun left(words: String) = compose.onNodeWithText(words, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        cannotJump()
+        panel(name, Panel.SOUND, compact = compact)
+        assertTrue("The time left stays at the end", left("6:32 left") - left("5:38") > 300)
+    }
+
+    @Test fun withoutBarBesidePanel() = besidePanelWithoutBar("Sound-without-bar")
+    @Test fun withoutBarBesidePanelSmall() = besidePanelWithoutBar("Sound-without-bar-small", compact = true)
+
     @Test fun clear() = player("PlayerClear") { compose.runOnUiThread { ui.tap() } }
 
     @Test
@@ -485,6 +502,14 @@ class PlayerScreens : ScreenTest() {
     }
 
     @Test fun endRight() = ended(name = "Ended-right", rightHand = true)
+
+    @Test
+    fun endLengthUnknown() {
+        ended(name = "Ended-length-unknown", next = Samples.spring.copy(durationMs = 0))
+        compose.onNodeWithText("On USB drive").assertExists()
+        compose.onNodeWithText("0:00", substring = true).assertDoesNotExist()
+    }
+
     @Test fun endWaits() = ended(null, "Ended-waits", next = Samples.forest)
 }
 

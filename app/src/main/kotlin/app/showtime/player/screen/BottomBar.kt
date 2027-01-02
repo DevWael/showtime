@@ -54,7 +54,7 @@ fun BottomBar(ui: PlayerUi, film: FilmState, position: State<Long>, play: FocusR
         }
         Box(Modifier.weight(1f).height(76.dp)) {
             LeftToRight { Times(ui, film, position) }
-            if (film.durationMs > 0 && film.seekBar) SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.WIDE)
+            if (film.hasSeekBar) SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.WIDE)
         }
     }
 }

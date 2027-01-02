@@ -398,6 +398,20 @@ class LibraryFlowTest {
         compose.onNodeWithText("English, Italian").assertExists()
     }
 
+    @Test
+    fun subtitlesWithoutALanguageAreStillSubtitles() {
+        start(at = Destination.Film(6))
+        fun says(words: String, vararg languages: String) {
+            graph.videos.films.value = Samples.films.map { it.copy(subtitleLanguages = languages.toList()) }
+            settle()
+            compose.onNodeWithText("Subtitles").assertExists()
+            compose.onNodeWithText(words).assertExists()
+        }
+        for (none in listOf("und", "mis", "zxx", "", " ", "UND")) says("Language not known", none)
+        says("Language not known", "und", "zxx")
+        says("English, Italian", "und", "en", "it", "zxx")
+    }
+
     // ---- Delete
 
     private fun toDelete() {
@@ -524,14 +538,74 @@ class LibraryFlowTest {
             false
         }
         tap("Delete video")
-        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
+        assertNull("It says why first", shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Destination.Delete(2), here)
-        compose.onNodeWithText("It could not\nbe deleted").assertDoesNotExist()
+        compose.onNodeWithText(blocked).assertExists()
+        compose.onNodeWithText("Delete video").assertDoesNotExist()
+        tap("Open settings")
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(compose.activity).nextStartedActivity.action)
+        assertEquals(1, asked.size)
         assertTrue(stillThere)
-        // Allowed there, the same button deletes.
+        // Back without a change there.
+        awayAndBack()
+        compose.onNodeWithText(blocked).assertExists()
+        // Allowed there, it asks again, and only a tap deletes.
         graph.library.deleteResult = DeleteResult.Deleted
+        awayAndBack { shadowOf(compose.activity.application).grantPermissions(write) }
+        compose.onNodeWithText("Delete\nthis video?").assertExists()
+        compose.onNodeWithText("Open settings").assertDoesNotExist()
+        assertTrue(stillThere)
         tap("Delete video")
         assertEquals(Destination.Library(Samples.USB), here)
+        assertTrue(!stillThere)
+    }
+
+    private val blocked = "Deleting is\nnot allowed"
+
+    private fun awayAndBack(meanwhile: () -> Unit = {}) {
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        meanwhile()
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        settle()
+    }
+
+    /** Opens the sign in its third state, in a page that can be made anew. */
+    private fun blockedAndMadeAnew(meanwhile: () -> Unit) {
+        graph.library.deleteResult = DeleteResult.NeedsPermission
+        answer = { false }
+        graph.navigator.go(Destination.Delete(2))
+        val page = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = registry
+        }
+        page.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) { ShowtimeRoot(graph) } }
+        settle()
+        tap("Delete video")
+        compose.onNodeWithText(blocked).assertExists()
+        meanwhile()
+        page.emulateSavedInstanceStateRestore()
+        settle()
+    }
+
+    @Test
+    fun madeAnewItStillSaysThatDeletingIsNotAllowed() {
+        blockedAndMadeAnew {}
+        compose.onNodeWithText(blocked).assertExists()
+        tap("Keep it")
+        assertEquals(Destination.Home, here)
+        assertTrue(stillThere)
+        on(Destination.Delete(2))
+        compose.onNodeWithText("Delete\nthis video?").assertExists()
+    }
+
+    @Test
+    fun allowedWhileItWasGoneItAsksAgain() {
+        blockedAndMadeAnew {
+            graph.library.deleteResult = DeleteResult.Deleted
+            shadowOf(compose.activity.application).grantPermissions(write)
+        }
+        compose.onNodeWithText("Delete\nthis video?").assertExists()
+        assertTrue(stillThere)
     }
 
     @Test fun aNoThatAndroidGivesByItselfOpensTheSettings() = aNoThatAndroidGivesByItself(takesMs = 0)
