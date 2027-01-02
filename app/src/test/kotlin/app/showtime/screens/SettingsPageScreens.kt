@@ -101,7 +101,7 @@ class SettingsPageScreens : ScreenTest() {
         try {
             screenTest(name, compact = compact, rightHand = rightHand) {
                 // Not sooner: setting the size of the screen sets the language too.
-                remember { Locale.setDefault(Locale.forLanguageTag(unit)) }
+                remember { Locale.forLanguageTag(unit).also(Locale::setDefault) }
                 Page(SettingsPage.SOUND_LANGUAGE)
             }
         } finally {
