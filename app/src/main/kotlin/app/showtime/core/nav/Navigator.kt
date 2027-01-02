@@ -38,6 +38,8 @@ class StackNavigator(private val onChange: () -> Unit = {}) : Navigator {
         when {
             old.last().destination == d -> return
             d == Destination.Home -> set(old.take(1))
+            // Opened again, a film is judged anew. Back must not return to what was said of it before.
+            old.last().destination is Destination.CantPlay && d is Destination.Player -> replace(d)
             leavesLanguage(old, d) -> set(old.dropLast(2) + old[old.size - 2].copy(destination = d))
             // Another settings page, another search or another film takes the place of the one before.
             sameKind(old.last().destination, d) -> set(old.dropLast(1) + old.last().copy(destination = d))
@@ -70,13 +72,14 @@ class StackNavigator(private val onChange: () -> Unit = {}) : Navigator {
 
     fun save(): String = Json.encodeToString(Saved.serializer(), Saved(nextId, entries.value))
 
+    /** Only after the process was killed. What could not play then may well play now, so those pages are left out. */
     fun restore(saved: String) {
         try {
             val s = Json.decodeFromString(Saved.serializer(), saved)
             if (s.entries.isNotEmpty() && s.entries.first().destination == Destination.Home) {
                 nextId = s.nextId
                 // A film carries on from where it got to since, not from where it was once opened.
-                entries.value = s.entries.map { entry ->
+                entries.value = s.entries.filter { it.destination !is Destination.CantPlay }.map { entry ->
                     val film = entry.destination as? Destination.Player
                     if (film == null) entry else entry.copy(destination = film.copy(startMs = null))
                 }

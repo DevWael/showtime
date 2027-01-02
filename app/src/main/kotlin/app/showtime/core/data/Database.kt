@@ -237,8 +237,8 @@ interface VideoDao {
     @Query("SELECT * FROM videos_with_volume WHERE id = :id")
     suspend fun find(id: Long): VideoView?
 
-    @Query("SELECT id, path FROM videos WHERE volumeId = :volumeId")
-    suspend fun paths(volumeId: String): List<VideoPath>
+    @Query("SELECT id, path, durationMs, sizeBytes, modifiedAt FROM videos WHERE volumeId = :volumeId")
+    suspend fun stored(volumeId: String): List<StoredFile>
 
     @Insert
     suspend fun insert(row: VideoRow): Long
@@ -262,6 +262,10 @@ interface VideoDao {
     @Query("UPDATE videos SET path = :path, fileName = :fileName WHERE id = :id")
     suspend fun rename(id: Long, path: String, fileName: String)
 
+    /** How many rows it changed. */
+    @Query("UPDATE videos SET durationMs = :ms WHERE id = :id AND (durationMs <= 0 OR durationMs = :instead)")
+    suspend fun saveLength(id: Long, ms: Long, instead: Long): Int
+
     @Query("UPDATE videos SET subtitleLanguages = :languages WHERE id = :id")
     suspend fun setSubtitleLanguages(id: Long, languages: List<String>)
 
@@ -274,15 +278,18 @@ interface VideoDao {
     /** Keeps what the viewer did, adds what is new, and drops files which are gone. */
     @Transaction
     suspend fun replaceScan(volumeId: String, rows: List<VideoRow>, removeMissing: Boolean) {
-        val known = paths(volumeId).associate { it.path to it.id }
+        val known = stored(volumeId).associateBy { it.path }
         for (row in rows) {
-            val id = known[row.path]
-            if (id == null) {
+            val old = known[row.path]
+            if (old == null) {
                 insert(row.copy(id = 0, volumeId = volumeId))
             } else {
+                // The player may have found out the length since the scan looked. It holds while the file is the same.
+                val same = old.sizeBytes == row.sizeBytes && old.modifiedAt == row.modifiedAt
+                val length = if (row.durationMs <= 0 && same) old.durationMs else row.durationMs
                 updateScanned(
                     ScannedRow(
-                        id, row.uri, row.title, row.folder, row.durationMs, row.width, row.height, row.sizeBytes,
+                        old.id, row.uri, row.title, row.folder, length, row.width, row.height, row.sizeBytes,
                         row.addedAt, row.modifiedAt, row.fromCamera,
                     ),
                 )
@@ -290,12 +297,13 @@ interface VideoDao {
         }
         if (removeMissing) {
             val seen = rows.mapTo(HashSet()) { it.path }
-            known.filterKeys { it !in seen }.values.forEach { remove(it) }
+            known.filterKeys { it !in seen }.values.forEach { remove(it.id) }
         }
     }
 }
 
-data class VideoPath(val id: Long, val path: String)
+/** What is known of a file before a scan changes it. */
+data class StoredFile(val id: Long, val path: String, val durationMs: Long, val sizeBytes: Long, val modifiedAt: Long)
 
 @Dao
 interface QueueDao {

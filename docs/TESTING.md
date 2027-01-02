@@ -236,6 +236,9 @@ That was all. Thank you.
   - Subtitles inside `.wmv`, `.rm` and `.ogm` films, and inside `.m2ts` films from a camcorder, are not shown.
   - There are no small pictures while you move along the bar, if Android itself cannot read the film.
   - In a few films you cannot jump to another place. Such a film starts from the beginning when you open it again, when the drive comes back, and after you left the app, also where a sign names a time. If such a film opens paused, it stays black until you press Play.
+  - If such a film has a bad spot, it starts again from the beginning once. The second time, Showtime says it won't play. It also says so if anything else goes wrong before the film is half a minute past that place.
+  - Showtime shows how long these films are only after you have played them once.
+- **Pulling out another drive** can, on a few units with Android 10, stop the film that plays and say it is damaged. This can happen where the unit gives a drive a name such as `usbotg`. The film is fine: open it again after about 10 seconds.
 - **These depend on your unit:** very large films (4K), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play them by itself, VLC tries. Films larger than 4K may be refused. Playing a film in VLC is more work for the unit. If a film stutters, or has no sound, tell us.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.

@@ -260,8 +260,12 @@ class FakeReaders(var films: Map<String, Long> = emptyMap()) : FilmReaders {
     /** Films that never answer, and how to let them go again. */
     val hangs = CopyOnWriteArrayList<String>()
     val letGo = java.util.concurrent.CountDownLatch(1)
+
+    /** Something that happens just while a film is being read. */
+    @Volatile var onOpen: (String) -> Unit = {}
     override fun open(uri: String, hold: (java.io.Closeable) -> Unit): FilmReader {
         opened += uri
+        onOpen(uri)
         if (hangs.any { uri.endsWith(it) }) letGo.await()
         val length = films.entries.find { uri.endsWith(it.key) }?.value ?: throw IOException("broken")
         return object : FilmReader {

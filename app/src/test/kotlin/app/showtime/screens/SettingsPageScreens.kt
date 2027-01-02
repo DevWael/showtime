@@ -3,10 +3,12 @@ package app.showtime.screens
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +33,7 @@ import app.showtime.testing.FakeVoiceEffects
 import app.showtime.testing.FakeVolumeControl
 import app.showtime.testing.Samples
 import app.showtime.testing.ScreenTest
+import java.util.Locale
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,6 +93,45 @@ class SettingsPageScreens : ScreenTest() {
         graph.settings = FakeSettings(AppSettings(audioLanguage = "ar"))
         small("SetLanguage-small", SettingsPage.SOUND_LANGUAGE)
     }
+
+    /** The chosen one is on the second page, and there it opens. Then the page only turns by hand. */
+    private fun languageFurtherDown(name: String, compact: Boolean, rightHand: Boolean = false, second: String, unit: String = "en") {
+        graph.settings = FakeSettings(AppSettings(audioLanguage = "de", driverSide = if (rightHand) DriverSide.RIGHT else DriverSide.LEFT))
+        val before = Locale.getDefault()
+        try {
+            screenTest(name, compact = compact, rightHand = rightHand) {
+                // Not sooner: setting the size of the screen sets the language too.
+                remember { Locale.forLanguageTag(unit).also(Locale::setDefault) }
+                Page(SettingsPage.SOUND_LANGUAGE)
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
+        fun tap(text: String) = compose.onNodeWithText(text).performClick().also { compose.waitForIdle() }
+        compose.onNodeWithText("Deutsch").assertIsSelected()
+        assertFits(second)
+        tap("Français")
+        compose.onNodeWithText("Français").assertIsSelected()
+        assertFits(second)
+        compose.onNodeWithContentDescription("Page up").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Deutsch").assertDoesNotExist()
+        tap("Italiano")
+        compose.onNodeWithText("Italiano").assertIsSelected()
+        compose.onNodeWithContentDescription("Page down").performClick()
+        compose.waitForIdle()
+        assertFits(second)
+    }
+
+    @Test fun languageSmallNext() = languageFurtherDown("SetLanguage-small-next", compact = true, second = "5 to 6 of 6")
+    @Test fun languageSmallNextRight() =
+        languageFurtherDown("SetLanguage-small-next-right", compact = true, rightHand = true, second = "5 to 6 of 6")
+
+    /** On the large canvas there is a second page only when the unit speaks another language. */
+    @Test fun languageNext() =
+        languageFurtherDown("SetLanguage-next", compact = false, second = "6 to 7 of 7", unit = "pl")
+    @Test fun languageNextRight() =
+        languageFurtherDown("SetLanguage-next-right", compact = false, rightHand = true, second = "6 to 7 of 7", unit = "pl")
 
     @Test fun subtitles() = night("SetSubtitles", SettingsPage.SUBTITLES, 3.0)
     @Test fun subtitlesDay() = day("SetSubtitles-day", SettingsPage.SUBTITLES)

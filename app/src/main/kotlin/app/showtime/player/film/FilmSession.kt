@@ -55,7 +55,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The film that plays. It lives with the app and follows the navigator: while the player is the page on top its film is
@@ -82,6 +83,22 @@ class FilmSession(
 
     private val scope = CoroutineScope(graph.scope.coroutineContext + SupervisorJob(graph.scope.coroutineContext[Job]))
 
+    /**
+     * What the player says of the length of one film, and what the library has of that. Only a length that was written
+     * from here is put right: the library can have a better one by then.
+     */
+    private class ToldLength {
+        /** The library knew none when the film was opened. */
+        var missing = false
+        var told = 0L
+        var asked = 0L
+        var saved = 0L
+        val turn = Mutex()
+    }
+
+    /** As long as the film is open, whichever engine plays it, also while the app is away. */
+    private var length = ToldLength()
+
     /** Everything that belongs to one open film, and stops with it. */
     private val work = SupervisorJob(scope.coroutineContext[Job])
     private val filmScope = CoroutineScope(scope.coroutineContext + work)
@@ -105,6 +122,10 @@ class FilmSession(
     private var tries = 0
     private var choice = TrackChoice(0)
     private var retried = false
+
+    /** Where it failed before its second try, and whether that try began at the start of the film, as it cannot jump. */
+    private var failedAt = 0L
+    private var startsOver = false
 
     /** Which engine plays this film, and what has been tried. */
     private var turn: EngineTurn? = null
@@ -263,6 +284,7 @@ class FilmSession(
         fromFiles = emptyList()
         retried = false
         turn = null
+        length = ToldLength()
         driveCameBack = false
         tries = 0
         film.value = FilmState()
@@ -319,7 +341,8 @@ class FilmSession(
     override fun play() {
         wanted = true
         held = false
-        retried = false
+        // After a pause a fault is a new one. Not in a film that started over: it has yet to come to where it failed.
+        if (!startsOver) retried = false
         player.value?.play()
         film.update { it.copy(playing = true) }
         report()
@@ -385,6 +408,7 @@ class FilmSession(
     private fun ended() {
         val video = film.value.video ?: return
         positionMs.value = film.value.durationMs
+        saveLength()
         scope.launch {
             graph.videos.markWatched(video.id)
             if (film.value.video?.id != video.id) return@launch
@@ -407,6 +431,8 @@ class FilmSession(
 
     private fun again() {
         film.update { it.copy(ending = null) }
+        // It got to its end, so it has passed whatever was wrong.
+        retried = false
         seekTo(0)
         play()
     }
@@ -463,7 +489,11 @@ class FilmSession(
             val next = graph.queue.takeNext()
             when {
                 next == null -> if (film.value.ending != null) leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
-                next.video.id == video.id -> if (player.value != null) again() else open(video.id, 0)
+                next.video.id == video.id -> if (player.value != null) again() else {
+                    // As in [again]: it got to its end.
+                    retried = false
+                    open(video.id, 0)
+                }
                 else -> graph.navigator.go(Destination.Player(next.video.id))
             }
         } finally {
@@ -530,7 +560,7 @@ class FilmSession(
 
     /** Some files are read to the end, or for ever, in search of something to play. */
     private suspend fun watchOpening(p: Player) {
-        delay(OPENING_MS)
+        waitAwake(OPENING_MS)
         if (player.value === p && p.currentTracks.isEmpty) givenUp(CantPlayReason.UNKNOWN_KIND)
     }
 
@@ -555,7 +585,7 @@ class FilmSession(
             Problem.Unreadable -> filmScope.launch {
                 // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
                 // come back, its films get new addresses, and it takes a while until any of them can be opened.
-                val news = withTimeoutOrNull(DRIVE_NEWS_MS) {
+                val news = withinAwake(DRIVE_NEWS_MS) {
                     graph.videos.observeOne(video.id).first { it == null || !it.available || it.uri != video.uri }
                 }
                 val justIn = driveCameBack || graph.library.scan.value is ScanState.Reading
@@ -575,6 +605,9 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
+        // Before it has begun, the place is only where it was asked to start. It has not been there.
+        failedAt = if (begun) positionMs.value else 0
+        startsOver = !film.value.canJump
         prepareAgain(p)
     }
 
@@ -609,13 +642,25 @@ class FilmSession(
 
         private fun measured() {
             film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+            // Some films can only jump once they have played for a while, and not after they are opened anew.
+            if (!film.value.canJump) startsOver = true
             val length = p.duration
             if (length != C.TIME_UNSET && length != film.value.durationMs) {
                 film.update { it.copy(durationMs = length) }
             }
+            if (length > 0) told(length)
             chapters(foundChapters)
             effects()
             report()
+        }
+
+        /** Android could not tell the library how long some films are, and the player can. The first answer may be a guess. */
+        private fun told(ms: Long) {
+            val l = this@FilmSession.length
+            if ((film.value.video ?: return).durationMs <= 0) l.missing = true
+            l.told = ms
+            // At once, for the lists. What it says later can wait for the place to be saved.
+            if (l.asked == 0L) saveLength()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -776,7 +821,7 @@ class FilmSession(
             if (ticks % 100 == 0 && p.isPlaying) {
                 savePlace()
                 // It got past whatever was wrong, so a later fault gets its own second try.
-                if (++goodSaves > 1) retried = false
+                if (++goodSaves > 1 && (!startsOver || placeIn(p) > failedAt + CLEARLY_PAST_MS)) retried = false
             }
             showLines()
             delay(TICK_MS)
@@ -801,7 +846,18 @@ class FilmSession(
         else -> p.currentPosition.coerceAtLeast(0)
     }
 
+    private fun saveLength() {
+        val video = film.value.video ?: return
+        val l = length
+        val ms = l.told
+        if (!l.missing || ms == l.asked) return
+        l.asked = ms
+        // One after the other, as each has to know what the one before has written.
+        scope.launch { l.turn.withLock { if (graph.videos.saveLength(video.id, ms, instead = l.saved)) l.saved = ms } }
+    }
+
     private fun savePlace() {
+        saveLength()
         val video = film.value.video ?: return
         val p = player.value ?: return
         // Once it has ended it is marked as watched, and that must not be undone.
@@ -840,6 +896,9 @@ class FilmSession(
 
         /** With the time between them about half a minute. */
         const val MOST_TRIES = 10
+
+        /** A film does not fail at quite the same place each time, and VLC's clock can run on for a while before it does. */
+        const val CLEARLY_PAST_MS = 30_000L
 
         /** Far longer than a slow drive needs to wake up and a large film to open. */
         const val OPENING_MS = 30_000L

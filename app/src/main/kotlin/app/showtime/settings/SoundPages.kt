@@ -146,7 +146,8 @@ internal fun LanguagePage(graph: AppGraph, settings: AppSettings, set: Change) =
     val all = rememberSaveable { ArrayList(Languages.offered(settings.audioLanguage, Locale.getDefault().language).map { it.orEmpty() }) }
     val fits = if (compact) 5 else 6
     val size = if (all.size <= fits) fits else fits - 1
-    var index by rememberSaveable { mutableIntStateOf(0) }
+    // It opens where the chosen one is. After that only the arrows turn the page.
+    var index by rememberSaveable { mutableIntStateOf(all.indexOf(settings.audioLanguage.orEmpty()).coerceAtLeast(0) / size) }
     val page = Page(index, size, all.size)
     ListGroup {
         for (tag in page.of(all)) {
