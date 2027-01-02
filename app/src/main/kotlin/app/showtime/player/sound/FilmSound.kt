@@ -7,7 +7,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import app.showtime.core.device.SeatAudio
 import app.showtime.core.device.VoiceEffects
 import app.showtime.core.model.AppSettings
@@ -38,7 +37,7 @@ class ProbedVoiceEffects(probe: () -> Effect) : VoiceEffects {
 /** Puts "clearer voices", "soften loud scenes" and the seats on the film that plays. */
 class FilmSound(private val supported: VoiceEffects, private val effects: Effects, private val seats: () -> SeatAudio) {
     private var settings = AppSettings()
-    private var player: ExoPlayer? = null
+    private var player: Player? = null
     private var session = C.AUDIO_SESSION_ID_UNSET
     private var effect: Effect? = null
 
@@ -46,7 +45,7 @@ class FilmSound(private val supported: VoiceEffects, private val effects: Effect
         override fun onAudioSessionIdChanged(audioSessionId: Int) = use(audioSessionId)
     }
 
-    fun follow(p: ExoPlayer) {
+    fun follow(p: Player) {
         letGo()
         player = p
         p.addListener(listener)

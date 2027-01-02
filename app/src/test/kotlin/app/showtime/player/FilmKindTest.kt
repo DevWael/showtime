@@ -2,8 +2,10 @@ package app.showtime.player
 
 import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
+import app.showtime.player.film.isForeign
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,17 +25,26 @@ class FilmKindTest {
         on?.end()
     }
 
-    /** Opens, finds the tracks, plays, and jumps on and back. */
-    private fun plays(name: String, data: ByteArray, sound: Boolean) {
+    /** Opens, finds the tracks, plays, and jumps on and back. Without [jumps] it plays on where it is, and never starts again. */
+    private fun plays(name: String, data: ByteArray, sound: Boolean, jumps: Boolean = true) {
         val unit = RealPlayer(listOf(RealPlayer.film(1, data, LENGTH, name))).begin().also { on = it }
         unit.open(1)
         val kinds = unit.player!!.currentTracks.groups.map { it.type }.toSet()
         assertEquals(name, if (sound) setOf(1, 2) else setOf(2), kinds)
         assertTrue("$name is ${unit.film.durationMs} long", unit.film.durationMs in LENGTH - 700..LENGTH + 700)
         unit.until("$name plays") { unit.place > 1_000 }
-        for (ms in listOf(25_000L, 5_000, 33_000)) {
+        assertEquals("$name can jump", jumps, unit.film.canJump)
+        if (!jumps) {
+            unit.session.seekTo(25_000)
+            unit.run(400)
+            assertTrue("$name starts again", unit.place in 1_000L..5_000L)
+        } else for (ms in listOf(25_000L, 5_000, 33_000)) {
             unit.session.seekTo(ms)
-            unit.until("$name plays from $ms") { unit.player!!.isPlaying && unit.place in ms + 500..ms + 3_000 }
+            unit.until("$name plays from $ms") {
+                // It would get there too by playing on from the start.
+                assertTrue("$name went to ${unit.place} and not to $ms", unit.place >= ms)
+                unit.player!!.isPlaying && unit.place in ms + 500..ms + 3_000
+            }
         }
         unit.until("$name ends") { unit.page == Destination.QueueEnd(1) }
         unit.end()
@@ -86,7 +97,7 @@ class FilmKindTest {
     }
 
     @Test
-    fun flv() = plays("a.flv", FilmKinds.flv(LENGTH), sound = false)
+    fun flv() = plays("a.flv", FilmKinds.flv(LENGTH), sound = false, jumps = false) // Nothing in it says where anything is.
 
     @Test
     fun `the ending does not matter`() {
@@ -132,6 +143,16 @@ class FilmKindTest {
         for (name in listOf("a.mp4", "a.mts", "a.vob", "a.avi")) assertEquals(name, CantPlayReason.DAMAGED, refused(name, ByteArray(100_000)))
         assertEquals(CantPlayReason.DAMAGED, refused("a.mp4", FilmKinds.mp4(LENGTH, "isom").copyOf(600)))
         assertEquals(CantPlayReason.DAMAGED, refused("empty.mkv", ByteArray(0)))
+    }
+
+    @Test
+    fun `a file that breaks off after its first word is damaged, and no crash`() {
+        for (size in 0..11) assertFalse("$size bytes", isForeign("RIFF\u0000\u0001\u0000\u0000WAVE".toByteArray().copyOf(size)))
+        assertTrue(isForeign("RIFF\u0000\u0001\u0000\u0000WAVE".toByteArray()))
+        assertFalse(isForeign("RIFF\u0000\u0001\u0000\u0000AVI ".toByteArray()))
+        for (size in listOf(4, 6, 7, 8, 11)) {
+            assertEquals("$size bytes", CantPlayReason.DAMAGED, refused("a.avi", "RIFF\u0000\u0001\u0000\u0000AVI ".toByteArray().copyOf(size)))
+        }
     }
 
     @Test

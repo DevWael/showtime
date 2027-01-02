@@ -351,6 +351,43 @@ class LibraryScreens : ScreenTest() {
         }
     }
 
+    private fun deleteBlocked(name: String, compact: Boolean = false, rightHand: Boolean = false) {
+        fill(Samples.films)
+        graph.library.deleteResult = app.showtime.core.model.DeleteResult.NeedsPermission
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I,
+                    options: androidx.core.app.ActivityOptionsCompat?,
+                ) {
+                    dispatchResult(requestCode, false)
+                }
+            }
+        }
+        screenTest(name, compact = compact, rightHand = rightHand, before = { compose.onNodeWithText("Delete video").performClick() }) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) {
+                graph.modules.library.Delete(Destination.Delete(2))
+            }
+        }
+        compose.onNodeWithText("Open settings").assertExists()
+    }
+
+    @Test fun deleteNotAllowed() = deleteBlocked("Delete-not-allowed")
+    @Test fun deleteNotAllowedSmall() = deleteBlocked("Delete-not-allowed-small", compact = true)
+    @Test fun deleteNotAllowedRight() = deleteBlocked("Delete-not-allowed-right", rightHand = true)
+
+    @Test
+    fun filmSubtitlesUnknown() {
+        film { it.copy(subtitleLanguages = listOf("und")) }
+        screenTest("Film-subtitles-unknown") { Film() }
+    }
+
+    @Test
+    fun filmSubtitlesUnknownSmall() {
+        film { it.copy(subtitleLanguages = listOf("und")) }
+        screenTest("Film-subtitles-unknown-small", compact = true) { Film() }
+    }
+
     /** More videos than most sticks hold. */
     private fun manyVideos(compact: Boolean) {
         library()

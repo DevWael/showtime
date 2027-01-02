@@ -12,7 +12,7 @@ You need no technical knowledge. Follow the steps, and tell us where something e
 Your unit needs **Android 10 or newer**. Look in the unit's own settings, under "About", "About device" or "System".
 
 1. **Remove an older Showtime first**, if there is one. Test versions built on different computers do not install over each other. Removing it also removes the places you had reached in your films, your Up next list and your settings. Your films stay.
-2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
+2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. If there are several files for one version, take the one with `arm64-v8a` in its name. If Android says it cannot be installed, take the one with `armeabi-v7a`. You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
 3. Open the file on the unit. Use its file manager, often called "Files", "File manager" or "My files".
 4. Android asks if you allow installing apps from this source. Allow it. The name of this setting differs per unit.
 5. Android or Play Protect may warn that it does not know this app. That is normal for a test version which is not from a shop. Only go on if you got the file from one of those two places.
@@ -31,7 +31,7 @@ Use your own files. We do not supply any. **Use copies, not your only ones.** Yo
 | **C** | A film with a subtitle file beside it. Both have the same name: `Holiday.mp4` and `Holiday.srt` | Subtitles, and searching for what people say |
 | **D** | A folder called `Shorts` with 4 short films in it, a few minutes each | Sorting, playing one after another |
 | **E** | A long film, two hours or more | Large files |
-| **F** | An old film ending in `.wmv` | It will not play, and the app should say so nicely |
+| **F** | An old film ending in `.wmv` | With VLC in your version it plays. Without, the app should say nicely that it will not. The releases page says which one you have |
 | **G** | A copy of any short film, called `delete-me.mp4` | You delete this one at the end |
 | **H** | Only if you like: a broken film. Start copying a large film to the drive, and pull the drive out of the computer halfway. Do this before you put the others on it | It should not upset the app |
 
@@ -158,7 +158,7 @@ If something goes wrong, note the number and go on. If you get lost, go to **Hom
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 45 | Tap **Find another**. Play film F, the `.wmv`. | No crash and no black screen. A sign says it **won’t play here**, and that your file is fine. |
+| 45 | Tap **Find another**. Play film F, the `.wmv`. | With VLC in your version: it plays, with picture and sound. Without: no crash and no black screen, and a sign says it **won’t play here**, and that your file is fine. |
 | 46 | Tap **Library**. Play film H, the broken one. If you have none, skip this step. | No crash. A sign says it **won’t play**, and why. Or it plays as far as the copy goes. |
 
 ### Search
@@ -215,8 +215,8 @@ That was all. Thank you.
 ## 5. What does not work yet, or depends on your unit
 
 - **Never run on a real unit before.** Anything can look or work differently from what we expect. That is why you are testing.
-- **These films do not play:** `.wmv`, `.asf`, `.rm`, `.rmvb`, `.ogv`, `.ogm` and `.m2v`. Nor do many `.mts` and `.m2ts` files straight from a camcorder or Blu-ray disc, very old `.mpg` files from a Video CD, and some very old `.flv` and `.avi` files. The app should say so.
-- **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play the only sound in a film, the app says the whole film will not play. Some old films may play without sound.
+- **Without VLC in your version, these films do not play:** `.wmv`, `.asf`, `.rm`, `.rmvb`, `.ogv`, `.ogm` and `.m2v`. Nor do many `.mts` and `.m2ts` files straight from a camcorder or Blu-ray disc, very old `.mpg` files from a Video CD, and some very old `.flv` and `.avi` files. The app should say so. **With VLC** they are meant to play. Subtitles inside them are left out.
+- **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play the only sound in a film and your version has no VLC, the app says the whole film will not play. Some old films may play without sound.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
 - **Some films may not be listed.** On Android 10 Showtime finds every kind by itself. On Android 11 and newer, rarer kinds such as `.vob`, `.divx` and `.tp` can stay out of sight when Showtime already finds other films on the drive. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
@@ -294,6 +294,7 @@ You find the make, model and Android version in the unit's own settings, under "
 - Units that do not list USB drives: the question for a folder comes once for each drive, and not again after a restart. On Android 10 it only comes where the app cannot look into the drive itself. How long the search of a large, slow drive takes there.
 - From Android 11: Look for more films, in Settings, Storage: choosing a folder brings the kinds that Android hides, and the row goes.
 - Which file endings Android lists on each version, and hides on others.
+- With VLC: pulling the drive out while a `.wmv` plays, DTS and AC-3 sound, 10-bit films, and how large a film a slow unit still shows without stutter. A film taken over by VLC starts where it should, and keeps its picture after a pause.
 - Real decoders, the errors they give, and the limits they report. Smooth playback, and pictures while dragging on a slow drive. Broken and half-copied films.
 - Sound focus: navigation prompts should turn the film down, and a phone call should stop it. Whether it plays on after the call. How Clearer voices and Soften loud scenes sound.
 - Volume and brightness of the unit, its own volume buttons, and whether its day and night mode reaches apps. A unit that keeps its own bars on screen.

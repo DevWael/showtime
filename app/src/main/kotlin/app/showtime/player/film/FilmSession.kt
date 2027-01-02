@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -40,6 +41,10 @@ import app.showtime.player.subtitles.soundTracks
 import app.showtime.player.subtitles.subtitleToShow
 import app.showtime.player.subtitles.subtitleTracks
 import app.showtime.player.subtitles.trackOf
+import app.showtime.player.vlc.Engine
+import app.showtime.player.vlc.EngineTurn
+import app.showtime.player.vlc.Verdict
+import app.showtime.player.vlc.VlcPlayers
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,8 +61,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The film that plays. It lives with the app and follows the navigator: while the player is the page on top its film is
  * open, and otherwise nothing is. Everything here runs on the main thread.
  *
- * There is one ExoPlayer. It is made when a film opens and let go when the film is closed or the app leaves the front,
- * so the unit's decoders are free for a reversing camera or another app.
+ * There is one player: ExoPlayer, or VLC for what that cannot play. It is made when a film opens and let go when the film
+ * is closed or the app leaves the front, so the unit's decoders are free for a reversing camera or another app.
  */
 class FilmSession(
     private val graph: AppGraph,
@@ -67,6 +72,7 @@ class FilmSession(
     private val chapterReader: ChapterReader = ChapterReader(graph.context, files),
     private val subtitleFiles: SubtitleFiles = SubtitleFiles(graph.context, files),
     private val earlierLines: EarlierLines = EarlierLines(files),
+    private val vlc: VlcPlayers = VlcPlayers(graph.context, files),
 ) : PlayerSession, FilmControl {
     override val state = MutableStateFlow(PlayerState())
     override val film = MutableStateFlow(FilmState())
@@ -99,7 +105,14 @@ class FilmSession(
     private var tries = 0
     private var choice = TrackChoice(0)
     private var retried = false
+
+    /** Which engine plays this film, and what has been tried. */
+    private var turn: EngineTurn? = null
+    private val inVlc get() = turn?.engine == Engine.VLC
     private var leaving = false
+
+    /** The player has been ready to play since it was last prepared. */
+    private var begun = false
 
     /** What Media3 or our own reader found, before the length of the film was known. */
     private var foundChapters: List<Chapter> = emptyList()
@@ -204,17 +217,19 @@ class FilmSession(
             }
             report()
             if (!video.available) return@launch unplugged()
-            if (inFront) load(video, at)
+            val turn = turn ?: vlc.turnFor(video).also { turn = it }
+            // Looking at the file took a moment, in which the viewer may have jumped.
+            if (inFront) load(video, positionMs.value, turn)
         }
     }
 
-    private fun load(video: Video, at: Long) {
+    private fun load(video: Video, at: Long, turn: EngineTurn) {
         closePlayer()
         // The one place where the player for a film is made. Everything after this line sees only a Player.
-        val made = players.make(graph.context, files, inside)
-        sound.follow(made)
-        val p: Player = made
+        val p: Player = if (turn.engine == Engine.VLC) vlc.make(inside, turn) else players.make(graph.context, files, inside)
+        sound.follow(p)
         player.value = p
+        begun = false
         p.addListener(Events(p))
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(settings.audioLanguage)
@@ -226,7 +241,8 @@ class FilmSession(
         p.prepare()
 
         filmScope.launch { watchDrive(video.id) }
-        filmScope.launch { watchOpening(p) }
+        // VLC gives up by itself, and knows whether it is the drive.
+        if (turn.engine == Engine.MEDIA3) filmScope.launch { watchOpening(p) }
         filmScope.launch { tick() }
         if (foundChapters.isEmpty()) filmScope.launch {
             val found = chapterReader.read(video.uri)
@@ -246,6 +262,7 @@ class FilmSession(
         foundChapters = emptyList()
         fromFiles = emptyList()
         retried = false
+        turn = null
         driveCameBack = false
         tries = 0
         film.value = FilmState()
@@ -272,12 +289,18 @@ class FilmSession(
     }
 
     override fun releaseVolume(volumeId: String) {
-        if (film.value.video?.volumeId != volumeId) return
+        if (film.value.video?.volumeId != volumeId) {
+            // A film that was left a moment ago may still be closing, and nothing says any more which drive it is on.
+            if (!vlc.awaitClosed(VLC_CLOSE_MS)) Log.w(TAG, "The drive goes while VLC still has a film open")
+            return
+        }
         close()
         // Every reader has been cut off, so this takes no longer than one read. A drive that does not even answer that is
         // stuck, and waiting on would only freeze the app with it: the drive is then taken out with a file still open, and
         // it is for the ejector to say that it did not work.
         if (!files.awaitClosed(CLOSE_MS)) Log.w(TAG, "The drive goes with ${files.count} files still open")
+        // VLC stops its decoders and the sound before it closes the film.
+        if (!vlc.awaitClosed(VLC_CLOSE_MS)) Log.w(TAG, "The drive goes while VLC still has it open")
         // Nothing may ask for the film again while its drive is on the way out.
         if (shown != null) leave { graph.navigator.back() }
     }
@@ -323,8 +346,17 @@ class FilmSession(
     }
 
     override fun seekTo(ms: Long) {
+        // Media3 would start such a film again, and VLC does nothing.
+        if (!film.value.canJump && ms > 0) return
         positionMs.value = ms
         val p = player.value ?: return
+        val video = film.value.video
+        // Media3 starts a film again when it cannot jump in it. VLC has to open it anew.
+        if (ms == 0L && inVlc && video != null && !p.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            closePlayer()
+            positionMs.value = 0
+            return load(video, 0, turn ?: return)
+        }
         p.seekTo(ms)
         showLines()
         fillGap()
@@ -441,6 +473,33 @@ class FilmSession(
 
     // ---- When something is wrong
 
+    /** An engine has given up on this film. The other one gets it, or nobody does. */
+    private fun givenUp(reason: CantPlayReason, error: PlaybackException? = null) {
+        val video = film.value.video ?: return
+        val turn = turn ?: return cantPlay(reason)
+        follow(if (error == null) turn.after(reason, video) else turn.after(error, reason, video))
+    }
+
+    private fun follow(verdict: Verdict) {
+        when (verdict) {
+            is Verdict.CantPlay -> cantPlay(verdict.reason)
+            // The place, the wish to play and the picked tracks are all kept here, not in the player.
+            Verdict.OtherEngine -> {
+                val video = film.value.video ?: return
+                val p = player.value ?: return
+                retried = false
+                // A film in which Media3 finds nothing to play is at its end at once. It goes on where it was asked to.
+                val at = if (p.playbackState == Player.STATE_ENDED) positionMs.value else placeIn(p)
+                closePlayer()
+                positionMs.value = at
+                // What the first engine knew does not hold for the other one, which says it anew once it plays.
+                foundChapters = emptyList()
+                film.update { it.copy(durationMs = video.durationMs, canJump = true, chapters = Chapters.None) }
+                load(video, at, turn ?: return)
+            }
+        }
+    }
+
     /** Its files were shut under it, so whatever goes wrong now says nothing about the film. */
     private val driveGoes get() = film.value.video?.volumeId in graph.driveFiles.going.value
 
@@ -472,7 +531,7 @@ class FilmSession(
     /** Some files are read to the end, or for ever, in search of something to play. */
     private suspend fun watchOpening(p: Player) {
         delay(OPENING_MS)
-        if (player.value === p && p.currentTracks.isEmpty) cantPlay(CantPlayReason.UNKNOWN_KIND)
+        if (player.value === p && p.currentTracks.isEmpty) givenUp(CantPlayReason.UNKNOWN_KIND)
     }
 
     private fun failed(p: Player, error: PlaybackException) {
@@ -486,8 +545,9 @@ class FilmSession(
 
     private fun failed(p: Player, error: PlaybackException, video: Video, head: ByteArray?) {
         when (val problem = problemOf(error, video, head)) {
-            is Problem.Hopeless -> cantPlay(problem.reason)
-            is Problem.Taken -> if (retried) cantPlay(problem.reason) else filmScope.launch {
+            is Problem.Hopeless -> givenUp(problem.reason, error)
+            // Only when it is refused a second time is it the film, and not a camera that had the decoder.
+            is Problem.Taken -> if (retried) givenUp(problem.reason, error) else filmScope.launch {
                 delay(TAKEN_MS)
                 again(p)
             }
@@ -502,7 +562,7 @@ class FilmSession(
                 when {
                     news != null && !news.available -> unplugged()
                     news != null -> open(video.id, positionMs.value)
-                    justIn && ++tries <= MOST_TRIES -> if (player.value === p) p.prepare()
+                    justIn && ++tries <= MOST_TRIES -> prepareAgain(p)
                     retried -> cantPlay(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) CantPlayReason.GONE else CantPlayReason.DAMAGED,
                     )
@@ -515,7 +575,14 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
-        if (player.value === p) p.prepare()
+        prepareAgain(p)
+    }
+
+    private fun prepareAgain(p: Player) {
+        if (player.value !== p) return
+        // It may go to the start of the film and fail there, and the place must not be lost.
+        begun = false
+        p.prepare()
     }
 
     // ---- What the player says
@@ -527,17 +594,28 @@ class FilmSession(
             if (!current) return
             val started = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
             // It was recognised, but nothing in it is of a kind we know.
-            if (started && p.currentTracks.isEmpty) return cantPlay(CantPlayReason.UNKNOWN_KIND)
+            if (started && p.currentTracks.isEmpty) return givenUp(CantPlayReason.UNKNOWN_KIND)
             if (playbackState == Player.STATE_READY) {
-                val length = p.duration
-                if (length != C.TIME_UNSET && length != film.value.durationMs) {
-                    film.update { it.copy(durationMs = length) }
-                    chapters(foundChapters)
-                }
-                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
-                report()
+                begun = true
+                measured()
             }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
+        }
+
+        // Some films only say where anything is after they have begun.
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (current && p.playbackState == Player.STATE_READY) measured()
+        }
+
+        private fun measured() {
+            film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+            val length = p.duration
+            if (length != C.TIME_UNSET && length != film.value.durationMs) {
+                film.update { it.copy(durationMs = length) }
+            }
+            chapters(foundChapters)
+            effects()
+            report()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -551,7 +629,7 @@ class FilmSession(
 
         override fun onTracksChanged(tracks: Tracks) {
             if (!current) return
-            problemIn(tracks)?.let { return cantPlay(it) }
+            turn?.after(tracks, choice.audioTrack, film.value.video ?: return)?.let { return follow(it) }
             if (foundChapters.isEmpty()) chapters(chaptersIn(tracks.groups.map { it.getTrackFormat(0) }))
             tracks(tracks)
         }
@@ -559,6 +637,14 @@ class FilmSession(
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (!current || videoSize.height == 0 || videoSize.width == 0) return
             film.update { it.copy(shape = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height) }
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (current) effects()
+        }
+
+        private fun effects() {
+            if (inVlc) film.update { it.copy(soundEffects = p.audioSessionId > 0) }
         }
 
         override fun onRenderedFirstFrame() {
@@ -572,7 +658,7 @@ class FilmSession(
 
     private fun chapters(found: List<Chapter>) {
         foundChapters = found
-        film.update { it.copy(chapters = Chapters.of(found, it.durationMs)) }
+        film.update { it.copy(chapters = if (it.canJump) Chapters.of(found, it.durationMs) else Chapters.None) }
     }
 
     private fun tracks(tracks: Tracks) {
@@ -710,6 +796,8 @@ class FilmSession(
     private fun placeIn(p: Player) = when {
         film.value.ending != null -> positionMs.value
         p.playbackState == Player.STATE_ENDED -> film.value.durationMs
+        // Media3 goes to the start of a film it cannot jump in, and may then find that it cannot play it.
+        !begun -> positionMs.value
         else -> p.currentPosition.coerceAtLeast(0)
     }
 
@@ -746,6 +834,7 @@ class FilmSession(
         const val COUNT_FROM = 10
         const val TAG = "FilmSession"
         const val CLOSE_MS = 400L
+        const val VLC_CLOSE_MS = 1_500L
         const val TAKEN_MS = 1_500L
         const val DRIVE_NEWS_MS = 3_000L
 

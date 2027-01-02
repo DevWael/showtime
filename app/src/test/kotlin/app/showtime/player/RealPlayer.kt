@@ -5,9 +5,11 @@ package app.showtime.player
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.Player
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -35,6 +37,11 @@ import app.showtime.player.sound.Effects
 import app.showtime.player.sound.FilmSound
 import app.showtime.player.subtitles.CueRenderer
 import app.showtime.player.subtitles.CueStore
+import app.showtime.player.vlc.Copies
+import app.showtime.player.vlc.HeldFiles
+import app.showtime.player.vlc.VlcLibrary
+import app.showtime.player.vlc.VlcPlayers
+import app.showtime.player.vlc.VlcSource
 import app.showtime.testing.FakeAppGraph
 import app.showtime.testing.FakeQueue
 import app.showtime.testing.FakeVideoStore
@@ -42,7 +49,10 @@ import app.showtime.testing.Samples
 import app.showtime.core.model.QueueEntry
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Proxy
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.update
@@ -57,12 +67,28 @@ class RealPlayer(
     waiting: List<Video> = emptyList(),
     /** False: the player learns of a drive that goes from the faults it makes alone. */
     told: Boolean = true,
+    vlc: VlcSource = NoVlc,
 ) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val graph = FakeAppGraph(context)
     val drive = Drive(context, graph.driveFiles)
     val files = OpenFiles(context, graph.driveFiles, drive)
     val made = mutableListOf<ExoPlayer>()
+
+    /** The files of VLC that were shut under it. */
+    val shut = CopyOnWriteArrayList<ParcelFileDescriptor>()
+
+    /** How often somebody looked for VLC's copy. */
+    val looks = AtomicInteger()
+
+    private inner class Watched(private val file: ParcelFileDescriptor) : Copies {
+        override fun look() = looks.incrementAndGet().let { }
+        override fun cover() = shut.add(file).let { }
+        override fun forget() = Unit
+    }
+
+    /** How often the drive had been asked for a film when Media3's player was made, for each of [made]. */
+    val readBefore = mutableListOf<Int>()
     val effects = RecordedEffects()
 
     /** Kinds of film the unit has no decoder for. */
@@ -70,6 +96,15 @@ class RealPlayer(
 
     /** The next moment of playing fails with this, once. */
     @Volatile var fault: Int? = null
+
+    /** When set, everyone who listens to Media3's player is kept here, to be told something after it was let go. */
+    var overheard: MutableList<Player.Listener>? = null
+
+    private fun overhear(player: ExoPlayer, all: MutableList<Player.Listener>) =
+        Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
+            if (method.name == "addListener") all += args[0] as Player.Listener
+            method.invoke(player, *(args ?: emptyArray()))
+        } as ExoPlayer
 
     /** Lines of the subtitle inside the film, as the session keeps them. */
     lateinit var inside: CueStore
@@ -99,9 +134,11 @@ class RealPlayer(
         }
         ExoPlayer.Builder(context, renderers, DefaultMediaSourceFactory(files, FilmExtractors())).build().also {
             made += it
+            readBefore += drive.opens.get()
             // Without somewhere to draw there is no first picture.
             it.setVideoSurface(android.view.Surface(android.graphics.SurfaceTexture(0)))
         }
+            .let { if (overheard == null) it else overhear(it, overheard!!) }
     }
 
     init {
@@ -109,7 +146,7 @@ class RealPlayer(
         graph.queue = FakeQueue(waiting.mapIndexed { i, v -> QueueEntry(i + 1L, v) }, films)
     }
 
-    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players) }
+    val session by lazy { FilmSession(graph, FilmSound(graph.voiceEffects, effects) { graph.seatAudio }, files, players, vlc = VlcPlayers(context, files, vlc, HeldFiles(graph.driveFiles, ::Watched, drive::file))) }
     val film get() = session.film.value
     val player get() = session.player.value
     val page get() = graph.navigator.stack.value.last().destination
@@ -171,6 +208,33 @@ class RealPlayer(
         /** Android no longer lets us read there. */
         @Volatile var forbidden = false
 
+        /** Android has taken the drive out of its books. It says so in its own way. */
+        @Volatile var unknown = false
+
+        /** How often a film was opened, by whomever. */
+        val opens = AtomicInteger()
+
+        /** How often VLC asked for its file. */
+        val asked = AtomicInteger()
+
+        /** VLC's file does not open, and does not fail either. */
+        @Volatile var hangs = false
+
+        /** What VLC reads from. */
+        fun file(uri: Uri): ParcelFileDescriptor {
+            opens.incrementAndGet()
+            asked.incrementAndGet()
+            while (hangs) Thread.sleep(5)
+            check()
+            return ParcelFileDescriptor.open(File(uri.path!!), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+
+        private fun check() {
+            if (out) throw IOException("No drive")
+            if (forbidden) throw SecurityException("Not allowed")
+            if (unknown) throw IllegalArgumentException("Volume 1234-abcd not found")
+        }
+
         /** Reading never comes back. */
         @Volatile var stuck = false
 
@@ -180,8 +244,8 @@ class RealPlayer(
             val source = usual.createDataSource()
             return object : DataSource by source {
                 override fun open(dataSpec: DataSpec): Long {
-                    if (out) throw IOException("No drive")
-                    if (forbidden) throw SecurityException("Not allowed")
+                    opens.incrementAndGet()
+                    check()
                     return source.open(dataSpec)
                 }
 
@@ -220,6 +284,12 @@ class RealPlayer(
             )
         }
     }
+}
+
+/** As in a build without VLC. */
+object NoVlc : VlcSource {
+    override val there = false
+    override fun load(context: Context): VlcLibrary? = null
 }
 
 class RecordedEffects : Effects {

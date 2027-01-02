@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     // Kotlin comes with the Android plugin since version 9.
     alias(libs.plugins.android.application)
@@ -5,6 +7,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Our own build of VLC, for films Media3 cannot play. It is not in git, and without it the app is built without VLC.
+// See docs/DEVELOPING.md.
+val vlc = rootProject.file(providers.gradleProperty("showtime.vlc").getOrElse("app/libs/libvlc.aar"))
+val withVlc = vlc.isFile
+check(withVlc || !providers.gradleProperty("showtime.vlc").isPresent) { "showtime.vlc: there is no file $vlc" }
 
 android {
     namespace = "app.showtime"
@@ -19,6 +27,26 @@ android {
         versionCode = 1
         versionName = "0.1.0-test"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    sourceSets["main"].kotlin.directories += if (withVlc) "src/vlc/kotlin" else "src/noVlc/kotlin"
+
+    if (withVlc) {
+        // The licence of VLC and of the libraries inside it.
+        sourceSets["main"].assets.directories += "src/vlc/assets"
+        // VLC is large, so each kind of processor gets an APK of its own.
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64")
+                isUniversalApk = false
+            }
+        }
+        // Scripts for internet sites, and tables for sound around the head. VLC itself never opens them.
+        androidResources {
+            ignoreAssetsPatterns += listOf("lua", "hrtfs")
+        }
     }
 
     compileOptions {
@@ -94,6 +122,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.bundles.media3)
+    if (withVlc) implementation(files(vlc))
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
@@ -115,4 +144,22 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.compose.ui.test.junit4)
+}
+
+// libVLC 3.7.8 from Maven has GPL code in it. It may be compiled against, but never ends up in an APK.
+if (withVlc) {
+    val file = vlc
+    val fromMaven = setOf("ee3392ee90b8dc36bee683191aed1c77a250e8329b8688630d05f8f9486ed726")
+    tasks.matching { Regex("package(Debug|Release)(Bundle)?").matches(it.name) }.configureEach {
+        doFirst {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(1 shl 20)
+                while (true) digest.update(buffer, 0, input.read(buffer).takeIf { it >= 0 } ?: break)
+            }
+            check(digest.digest().joinToString("") { "%02x".format(it) } !in fromMaven) {
+                "$file is libVLC from Maven, which has GPL code in it. Use our own build: see docs/DEVELOPING.md."
+            }
+        }
+    }
 }

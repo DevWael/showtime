@@ -320,6 +320,19 @@ class PlayerTouchTest : ScreenTest() {
     }
 
     @Test
+    fun `sound effects this film cannot have are not offered`() {
+        film.film.value = film.film.value.copy(soundEffects = false)
+        show()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        press("Later")
+        for (no in listOf("Clearer voices", "Soften loud scenes")) assertFalse(no, says(no))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(soundEffects = true) }
+        pass()
+        assertTrue(says("Clearer voices"))
+    }
+
+    @Test
     fun `the sound can be turned on again from the note`() {
         graph.volume.setMuted(true)
         show()
@@ -453,6 +466,21 @@ class PlayerTouchTest : ScreenTest() {
     // ---- Without a length
 
     @Test
+    fun `a film VLC cannot jump in shows its time without a bar`() {
+        film.film.value = film.film.value.copy(chapters = Chapters.None, canJump = false)
+        show()
+        fun left() = compose.onAllNodesWithText("left", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertFalse(there("Position in the film"))
+        assertTrue(left())
+        press("Forward 30 seconds")
+        assertTrue(film.calls.isEmpty())
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        assertFalse(there("Position in the film"))
+        assertTrue(left())
+    }
+
+    @Test
     fun `a film that does not say how long it is`() {
         film.film.value = film.film.value.copy(durationMs = 0, chapters = Chapters.None, canJump = false)
         film.positionMs.value = 600_000
@@ -465,6 +493,42 @@ class PlayerTouchTest : ScreenTest() {
         compose.runOnUiThread { ui.open(Panel.SOUND) }
         pass()
         assertFalse(there("Position in the film"))
+    }
+
+    @Test
+    fun `a film that cannot jump has no bar to drag, also when its length is known`() {
+        film.film.value = film.film.value.copy(canJump = false)
+        show()
+        assertFalse(there("Position in the film"))
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        assertFalse(there("Position in the film"))
+    }
+
+    @Test
+    fun `it turns out that the film cannot jump, after a drag and during one`() {
+        show()
+        compose.onNodeWithTag("screen").performTouchInput { down(Offset(876f, 684f)) }
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        pass(300)
+        assertTrue(says("Undo to 5:38"))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = false) }
+        pass(1_000)
+        assertNull(ui.seek.jump)
+        assertFalse(says("Undo to 5:38"))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = true) }
+        pass()
+        compose.onNodeWithTag("screen").performTouchInput { down(Offset(876f, 684f)) }
+        pass(50)
+        assertTrue(film.held)
+        film.calls.clear()
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = false) }
+        pass(1_000)
+        assertNull(ui.seek.drag)
+        assertFalse("It plays on", film.held)
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        pass()
+        assertTrue("${film.calls}", film.calls.isEmpty())
     }
 
     // ---- Up next beside the film

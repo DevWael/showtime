@@ -166,6 +166,15 @@ class PlayerUi(
         watch()
     }
 
+    /** That only shows once the film is open. Whatever was begun before then leads nowhere. */
+    fun cannotJump() {
+        if (seek.drag == null && seek.jump == null) return
+        seek.cancel()
+        seek.settle()
+        graph.tapGuard.viewChanged()
+        watch()
+    }
+
     /** The end page comes over everything, so nothing may stay open or held under it. */
     fun filmEnded() {
         if (panel != null) before = panel

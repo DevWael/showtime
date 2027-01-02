@@ -39,6 +39,7 @@ import app.showtime.core.model.PictureColours
 import app.showtime.core.ui.LocalReducedMotion
 import app.showtime.core.ui.Motion
 import app.showtime.core.ui.Showtime
+import app.showtime.player.film.LastPicture
 
 /** Draws the film itself. Tests put a picture here. */
 typealias FilmSurface = @Composable (player: Player?, colours: PictureColours, modifier: Modifier) -> Unit
@@ -54,14 +55,12 @@ class FilmShot {
     internal var dark: () -> Float = { 0f }
 
     /**
-     * Also just after the player has let go of the view: that keeps its last picture until it goes itself. The view's own
-     * colours are in it, on every Android from 10 on.
+     * Also just after the player has let go of the view: that keeps its last picture until it goes itself, and VLC puts it in
+     * [LastPicture]. The view's own colours are in it, on every Android from 10 on.
      */
     fun take(film: Long?): ImageBitmap? {
-        val from = view?.takeIf { film != null && film == of && it.isAvailable && it.width > 0 && it.height > 0 } ?: return null
-        // More than this is not worth the wait on a slow unit.
-        val by = minOf(1f, 1280f / from.width)
-        return runCatching { from.getBitmap((from.width * by).toInt(), (from.height * by).toInt().coerceAtLeast(1)) }.getOrNull()?.asImageBitmap()
+        val from = view?.takeIf { film != null && film == of } ?: return null
+        return LastPicture.of(from)?.asImageBitmap()
     }
 }
 
@@ -84,7 +83,12 @@ val RealFilmSurface: FilmSurface = { player, colours, modifier ->
             val before = view.tag as? Player
             if (before !== player) {
                 before?.clearVideoTextureView(view)
-                player?.setVideoTextureView(view)
+                if (player != null) {
+                    // From here on it is empty, until this player shows something.
+                    LastPicture.forget(view)
+                    shot.of = null
+                    player.setVideoTextureView(view)
+                }
                 view.tag = player
             }
             view.setLayerType(View.LAYER_TYPE_HARDWARE, if (colours == PictureColours.VIVID) VIVID else null)

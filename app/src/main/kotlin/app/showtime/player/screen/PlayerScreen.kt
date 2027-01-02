@@ -111,6 +111,7 @@ fun PlayerScreen(control: FilmControl, ui: PlayerUi = rememberPlayerUi(control),
     val ended = film.ending != null
     LaunchedEffect(film.playing, ended) { if (ended) ui.filmEnded() else ui.watch() }
     LaunchedEffect(film.video?.id) { ui.newFilm() }
+    LaunchedEffect(film.canJump) { if (!film.canJump) ui.cannotJump() }
     val flight = LocalFilmFlight.current
     LaunchedEffect(flight.waits, film.visible || ended) { if (flight.waits && (film.visible || ended)) flight.filmShown() }
     SideEffect { flight.playerLetsThrough = true }

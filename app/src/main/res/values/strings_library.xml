@@ -70,6 +70,7 @@
     <string name="library_length">Length</string>
     <string name="library_length_unknown">Not known</string>
     <string name="library_subtitles">Subtitles</string>
+    <string name="library_subtitles_unknown">Language not known</string>
     <string name="library_stored_on">Stored on</string>
     <string name="library_file">File</string>
     <string name="library_add">Add to Up next</string>
@@ -99,6 +100,10 @@
     <string name="library_delete_failed_title">It could not\nbe deleted</string>
     <string name="library_delete_failed_text">%1$s is still on %2$s. The drive may be locked against changes.</string>
     <string name="library_try_again">Try again</string>
+    <!-- Android 10 only. Permissions, Storage and Allow are its own words on the page that opens. -->
+    <string name="library_delete_blocked_title">Deleting is\nnot allowed</string>
+    <string name="library_delete_blocked_text">To allow it, tap Permissions, then Storage, then Allow.</string>
+    <string name="library_open_settings">Open settings</string>
 
     <!-- Welcome -->
     <string name="library_welcome_title">Bring your\nown films</string>

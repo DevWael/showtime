@@ -1,5 +1,6 @@
 package app.showtime.library
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -159,17 +160,24 @@ private fun Picture(graph: AppGraph, film: Video, modifier: Modifier, width: and
     }
 }
 
+/** The marks for "not known", "not on the list" and "no words in it". None of them is a language. */
+private val NO_LANGUAGE = setOf("", "und", "mis", "zxx")
+
+/** One without a language is only spoken of when there is no other, as in [Video.subtitleLanguages]. Empty: no subtitles. */
+internal fun Resources.subtitleWords(tags: List<String>): String {
+    val locale = configuration.locales[0]
+    val names = tags.map { it.trim() }.filter { Locale.forLanguageTag(it).language.lowercase() !in NO_LANGUAGE }.map { tag ->
+        Locale.forLanguageTag(tag).getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
+    }.distinct()
+    return if (names.isEmpty() && tags.isNotEmpty()) getString(R.string.library_subtitles_unknown) else names.joinToString(", ")
+}
+
 @Composable
 private fun Facts(graph: AppGraph, film: Video, modifier: Modifier) {
     val r = resources()
     val volumes = rememberVolumes(graph)
     val volume = volumes.find { it.id == film.volumeId }
-    val languages = remember(film.subtitleLanguages, r) {
-        val locale = r.configuration.locales[0]
-        film.subtitleLanguages.map { tag ->
-            Locale.forLanguageTag(tag).getDisplayLanguage(locale).ifEmpty { tag }.replaceFirstChar { it.titlecase(locale) }
-        }.distinct().joinToString(", ")
-    }
+    val languages = remember(film.subtitleLanguages, r) { r.subtitleWords(film.subtitleLanguages) }
     val facts = buildList {
         val length = if (film.durationMs > 0) wording().lengthAndLeft(film) else r.getString(R.string.library_length_unknown)
         add(R.string.library_length to length)
