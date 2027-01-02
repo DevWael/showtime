@@ -41,10 +41,15 @@ image="system-images;android-29;default;x86_64"
 
 adb() { timeout "${limit:-60}" "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 "$@" </dev/null; }
 
-# The name of the emulator this script started, if it still runs.
+# The name of the emulator this script started, if it still runs. Also when the file with its number is lost.
 running() {
   local pid
-  pid=$(cat "$pidfile" 2>/dev/null) && [ -n "$pid" ] || return 1
+  pid=$(cat "$pidfile" 2>/dev/null)
+  if [ -z "$pid" ]; then
+    pid=$(pgrep -f "^$ANDROID_HOME/emulator/[^ ]+ -avd showtime-[0-9]+x[0-9]+ -port 5554 " | head -1)
+    [ -n "$pid" ] || return 1
+    echo "$pid" >"$pidfile"
+  fi
   { tr '\0' '\n' <"/proc/$pid/cmdline"; } 2>/dev/null | grep -x 'showtime-[0-9]*x[0-9]*'
 }
 
@@ -145,7 +150,9 @@ wait_for_it() {
   # Android is still busy for a while after a boot. Let it finish, or the first test is a very slow one.
   echo "Android is up. Letting it settle."
   local load stuck
-  while [ $SECONDS -lt $end ]; do
+  while :; do
+    [ -n "$(running)" ] || { tail -3 "$log"; stop "the emulator has stopped. See $log."; }
+    [ $SECONDS -lt $end ] || stop "still busy after 30 minutes. See $log."
     # "System UI isn't responding" can come before it is switched off. Its process starts again by itself.
     stuck=$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | sed -n 's/.*mCurrentFocus=.*Application Not Responding: \(.*\)}/\1/p')
     if [ -n "$stuck" ]; then

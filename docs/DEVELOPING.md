@@ -80,6 +80,15 @@ adb exec-out screencap -p > screen.png
 tools/emulator.sh stop
 ```
 
+Things to test with. The head of each script says everything it can do:
+
+```
+tools/test-films.sh                            # makes small films in /tmp/showtime-films, for the tablet, a USB drive and an SD card
+tools/test-drives.sh fill tablet               # copies them there
+tools/test-drives.sh fill usb && tools/test-drives.sh plug usb     # a pretend USB drive; "pull usb" takes it out without a word
+tools/ui.py open                               # starts Showtime; also: words, tap "Library", wait, shot FILE.png, crashes
+```
+
 Every start boots Android in full, and `wait` lets it settle. What you installed stays. `create` again gives an empty one. Measured on a cloud machine with 4 cores:
 
 | What | Time |

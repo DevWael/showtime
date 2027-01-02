@@ -31,7 +31,7 @@ stop() { echo "test-drives.sh: $*" >&2; exit 2; }
 command= drive= dir= option=
 while [ $# -gt 0 ]; do
   case "$1" in
-    --label) option=${2-}; shift ;;
+    --label) option=${2-}; [ -n "$option" ] || stop "--label needs a name."; shift ;;
     --hidden) option=--hidden ;;
     -*) stop "unknown option $1." ;;
     *) if [ -z "$command" ]; then command=$1; elif [ -z "$drive" ]; then drive=$1; elif [ -z "$dir" ]; then dir=$1; else stop "too many words."; fi ;;
@@ -40,6 +40,7 @@ while [ $# -gt 0 ]; do
 done
 case "$command" in fill|plug|unmount|mount|unplug|pull|status) ;; *) stop "say fill, plug, unmount, mount, unplug, pull or status." ;; esac
 case "$command $drive" in "status "|*" usb"|*" sd"|"fill tablet") ;; *) stop "which one: usb or sd?" ;; esac
+[ "$command $drive" != "fill tablet" ] || [ -z "$option" ] || stop "the tablet has no label."
 [ "$command $drive $option" = "plug usb --hidden" ] || [[ $command = fill && $option =~ ^[A-Z0-9\ ]{0,11}$ || -z $option ]] || stop "--hidden goes with plug usb; a label goes with fill and is at most 11 capitals and numbers."
 
 adb=${ANDROID_HOME:-/opt/android-sdk}/platform-tools/adb
@@ -156,11 +157,11 @@ case "$command" in
     tar --format=ustar -C "$dir" -cf "$here/films.tar" . 2>/dev/null || tar --format=gnu -C "$dir" -cf "$here/films.tar" . || stop "cannot pack $dir."
     if [ "$drive" = tablet ]; then
       adb push "$here/films.tar" /data/local/tmp/films.tar >/dev/null 2>&1 || stop "cannot copy."
-      adb shell 'tar -C /sdcard -xof /data/local/tmp/films.tar; rm /data/local/tmp/films.tar'
+      adb shell 'tar -C /sdcard -xof /data/local/tmp/films.tar; ok=$?; rm /data/local/tmp/films.tar; exit $ok' || stop "cannot unpack on the tablet."
       # Files that arrive by a cable are read at once. These came by a back door, so Android has to be told.
-      (cd "$dir" && find . -mindepth 1 -maxdepth 1 -type d -printf '%P\n') | while read -r top; do
-        adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file:///storage/emulated/0/$top'" >/dev/null
-      done
+      (cd "$dir" && find . -mindepth 1 -maxdepth 1 -printf '%P\n') | while read -r top; do
+        adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file:///storage/emulated/0/${top//\'/\'\\\'\'}'" >/dev/null || exit 1
+      done || stop "cannot tell Android about the films."
       exit
     fi
     adb push "$here/films.tar" /data/local/tmp/films.tar >/dev/null 2>&1 || stop "cannot copy."

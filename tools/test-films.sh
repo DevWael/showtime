@@ -3,7 +3,8 @@
 #
 #   tools/test-films.sh [OUT_DIR]     default: /tmp/showtime-films. About 35 MB, a few minutes
 #
-#   OUT_DIR/tablet, usb, sd           what goes on each drive. tools/test-drives.sh puts it there
+#   OUT_DIR/tablet, usb, sd           what goes on each drive. tools/test-drives.sh puts it there.
+#                                     They are made anew each time, but never over folders this script did not make
 #
 # Every picture shows the name of the film and a running clock, so a screenshot proves where it is.
 # Each subtitle has words that are in no other film. They are all in OUT_DIR/LINES.txt, with their times.
@@ -19,6 +20,16 @@ command -v ffmpeg >/dev/null || { echo "test-films.sh: no ffmpeg." >&2; exit 2; 
 font=$(fc-match -f '%{file}' 'DejaVu Sans Mono' 2>/dev/null)
 ffmpeg -hide_banner -filters 2>/dev/null | grep ' drawtext ' >/dev/null || { echo "test-films.sh: this ffmpeg has no drawtext." >&2; exit 2; }
 
+# The mark says that what is here is ours to throw away.
+mark=$out/.showtime-films
+if [ ! -f "$mark" ]; then
+  for old in tablet usb sd LINES.txt; do
+    if [ -e "$out/$old" ] || [ -L "$out/$old" ]; then
+      echo "test-films.sh: $out/$old is there, and this script did not make it. Choose another place." >&2; exit 2
+    fi
+  done
+  : >"$mark" || exit 2
+fi
 rm -rf "$out/tablet" "$out/usb" "$out/sd" "$out/LINES.txt"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -170,4 +181,4 @@ for place in tablet/Movies sd; do
 done
 for n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do film "sd/Shorts/Short $n.mp4" "Short $n" $((40 + 10#$n)) 480x270 10; done
 
-echo "Done: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1), in $out"
+echo "Done: $(find "$out" -type f ! -name .showtime-films | wc -l) files, $(du -sh "$out" | cut -f1), in $out"
