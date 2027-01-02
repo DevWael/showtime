@@ -581,7 +581,8 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
-        failedAt = positionMs.value
+        // Before it has begun, the place is only where it was asked to start. It has not been there.
+        failedAt = if (begun) positionMs.value else 0
         startsOver = !film.value.canJump
         prepareAgain(p)
     }

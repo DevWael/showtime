@@ -936,6 +936,27 @@ class FilmSessionTest {
         startsOver()
     }
 
+    @Test
+    fun `a fault before such a film has begun says nothing of the place it was asked for`() {
+        unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(120_000, places = false), 120_000).copy(positionMs = 50_000))).begin()
+        on.fault = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        on.graph.navigator.go(Destination.Player(4))
+        on.until("the fault") { on.player?.playerError != null }
+        startsOver()
+        failsAt(38_000)
+        startsOver()
+    }
+
+    @Test
+    fun `a film that fails twice before it has begun is given up`() {
+        unit(films = listOf(RealPlayer.film(4, TestMedia.mkv(120_000, places = false), 120_000).copy(positionMs = 50_000))).begin()
+        on.fault = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        on.graph.navigator.go(Destination.Player(4))
+        on.until("the fault") { on.player?.playerError != null }
+        on.fault = PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        on.until("it gives up", 5_000) { on.page is Destination.CantPlay }
+    }
+
     /** Long, so once is enough. */
     @Test
     @Config(sdk = [36])
