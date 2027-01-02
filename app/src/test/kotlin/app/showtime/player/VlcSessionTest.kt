@@ -544,7 +544,8 @@ class VlcSessionTest {
         assertEquals(chapters, on.film.chapters.list.size)
         val before = jumpsAsked().size
         on.session.seekTo(25_000)
-        on.run(20)
+        // It is asked on a thread of its own.
+        on.until("VLC is asked", 5_000) { jumpsAsked().size > before }
         assertEquals("seek 25000", jumpsAsked().drop(before).single())
         vlc.film.jumps()
         vlc.film.say(VlcEvent.Time(25_000))
