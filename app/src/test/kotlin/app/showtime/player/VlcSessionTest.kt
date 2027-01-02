@@ -5,6 +5,7 @@ package app.showtime.player
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import app.showtime.core.model.Video
 import app.showtime.core.nav.CantPlayReason
 import app.showtime.core.nav.Destination
@@ -451,11 +452,11 @@ class VlcSessionTest {
         assertTrue(on.player!!.isPlaying)
         assertEquals(LENGTH, on.film.durationMs)
         assertFalse(on.film.canJump)
-        assertFalse(on.film.seekBar)
+        assertFalse(on.film.hasSeekBar)
         assertTrue(on.film.chapters.isEmpty)
         vlc.film.say(VlcEvent.Seekable(true), VlcEvent.Buffering(50f), VlcEvent.Buffering(100f))
         on.run(100)
-        assertTrue(on.film.seekBar)
+        assertTrue(on.film.hasSeekBar)
         assertEquals(2, on.film.chapters.list.size)
     }
 
@@ -497,6 +498,236 @@ class VlcSessionTest {
         vlc.session = 77
         playing()
         assertTrue(on.film.soundEffects)
+    }
+
+    // ---- Whether it can jump
+
+    private val marks = listOf(VlcChapter(0, "Start"), VlcChapter(20_000, "Middle"))
+    private fun jumpsAsked() = vlc.film.calls.filter { it.startsWith("seek") }
+    private fun flv(durationMs: Long = LENGTH) = RealPlayer.film(1, FilmKinds.flv(LENGTH), LENGTH, name = "Old.flv").copy(durationMs = durationMs)
+
+    /** What VLC says when it begins, and whether it can jump only when asked to say so. */
+    private fun says(vararg first: VlcEvent) =
+        vlc.film.say(VlcEvent.Buffering(0f), *first, VlcEvent.Playing, VlcEvent.Pictures(1), VlcEvent.Buffering(100f), VlcEvent.Time(vlc.film.start.atMs))
+
+    private fun canJump(chapters: Int) {
+        assertTrue("${on.film}", on.film.canJump && on.film.hasSeekBar)
+        assertEquals(chapters, on.film.chapters.list.size)
+        val before = jumpsAsked().size
+        on.session.seekTo(25_000)
+        on.run(20)
+        assertEquals("seek 25000", jumpsAsked().drop(before).single())
+        vlc.film.jumps()
+        vlc.film.say(VlcEvent.Time(25_000))
+        on.run(300)
+        near(25_200, on.session.positionMs.value)
+    }
+
+    private fun cannotJump() {
+        assertFalse("${on.film}", on.film.canJump || on.film.hasSeekBar)
+        assertTrue(on.film.chapters.isEmpty)
+        val before = jumpsAsked().size
+        val at = on.place
+        on.session.seekTo(25_000)
+        // At once, as the clock puts it right a moment later.
+        near(at, on.session.positionMs.value)
+        on.run(100)
+        assertEquals(before, jumpsAsked().size)
+        near(at, on.session.positionMs.value)
+    }
+
+    /** Media3 plays it for a while, and then its decoder fails. */
+    private fun changes(film: Video, startMs: Long? = null, before: () -> Unit) {
+        unit(film)
+        on.overheard = mutableListOf()
+        on.open(1, startMs)
+        val from = on.place
+        on.until("it has played") { on.place > from + 3_000 }
+        before()
+        on.fault = PlaybackException.ERROR_CODE_DECODING_FAILED
+        gently("VLC takes over") { on.session.player.value is VlcPlayer }
+    }
+
+    @Test
+    fun `VLC says at any moment whether it can jump, and it counts from then on`() {
+        unit(wmv())
+        on.graph.navigator.go(Destination.Player(1))
+        untilVlc()
+        vlc.film.inside = vlc.film.inside.copy(chapters = marks)
+        // Before it plays.
+        says(VlcEvent.Length(LENGTH), VlcEvent.Seekable(false))
+        on.run(500)
+        assertTrue(on.player!!.isPlaying)
+        cannotJump()
+        // While it plays, and it goes on playing.
+        vlc.film.say(VlcEvent.Seekable(true))
+        on.run(20)
+        canJump(chapters = 2)
+        vlc.film.say(VlcEvent.Seekable(false))
+        on.run(20)
+        cannotJump()
+    }
+
+    @Test
+    fun `a length VLC only says while it plays brings the bar and the chapters`() {
+        unit(wmv().copy(durationMs = 0))
+        on.graph.navigator.go(Destination.Player(1))
+        untilVlc()
+        vlc.film.inside = vlc.film.inside.copy(chapters = marks)
+        says(VlcEvent.Seekable(true))
+        on.run(500)
+        assertTrue(on.player!!.isPlaying)
+        assertFalse(on.film.hasSeekBar)
+        vlc.film.say(VlcEvent.Length(LENGTH))
+        on.run(20)
+        assertEquals(LENGTH, on.film.durationMs)
+        canJump(chapters = 2)
+    }
+
+    @Test
+    fun `a film that should go on at a place VLC cannot jump to plays from its start`() {
+        unit(wmv())
+        on.graph.navigator.go(Destination.Player(1, 12_000))
+        untilVlc()
+        assertEquals(12_000, vlc.film.start.atMs)
+        vlc.film.say(VlcEvent.Length(LENGTH), VlcEvent.Seekable(false), VlcEvent.Playing, VlcEvent.Pictures(1), VlcEvent.Buffering(100f), VlcEvent.Time(0))
+        on.run(500)
+        near(400, on.session.positionMs.value)
+        cannotJump()
+        // The app leaves the front and comes back.
+        on.session.toBack()
+        on.session.toFront()
+        untilVlc(2)
+        says(VlcEvent.Length(LENGTH), VlcEvent.Seekable(true))
+        on.run(500)
+        canJump(chapters = 0)
+    }
+
+    @Test
+    fun `a jump while VLC still opens the film is made once it can`() {
+        unit(wmv())
+        on.graph.navigator.go(Destination.Player(1, 12_000))
+        untilVlc()
+        on.session.seekTo(5_000)
+        vlc.film.begins(LENGTH)
+        on.run(100)
+        assertEquals(listOf("seek 5000"), jumpsAsked())
+    }
+
+    @Test
+    fun `where Media3 could only play from the start, VLC can jump`() {
+        changes(flv()) { assertFalse(on.film.canJump) }
+        // Nothing is known about it yet, so nothing stands in the way.
+        assertTrue("${on.film}", on.film.canJump && on.film.hasSeekBar)
+        untilVlc()
+        near(3_200, vlc.film.start.atMs)
+        vlc.film.inside = vlc.film.inside.copy(chapters = marks)
+        on.session.seekTo(15_000)
+        vlc.film.begins(36_000)
+        on.run(20)
+        assertEquals(listOf("seek 15000"), jumpsAsked())
+        vlc.film.jumps()
+        vlc.film.say(VlcEvent.Time(15_000))
+        on.run(500)
+        near(15_500, on.session.positionMs.value)
+        assertEquals("the length is VLC's", 36_000, on.film.durationMs)
+        canJump(chapters = 2)
+    }
+
+    @Test
+    fun `where Media3 could jump, VLC cannot, and what Media3 still says counts no more`() {
+        val data = TestMedia.mkv(LENGTH, TestMedia.chapters(listOf(TestMedia.Mark(0, "Start"), TestMedia.Mark(20_000, "Middle"))))
+        changes(RealPlayer.film(1, data, LENGTH), 12_000) { assertEquals(2, on.film.chapters.list.size) }
+        untilVlc()
+        near(15_200, vlc.film.start.atMs)
+        says(VlcEvent.Length(36_000), VlcEvent.Seekable(false))
+        on.run(500)
+        cannotJump()
+        assertEquals(36_000, on.film.durationMs)
+        val old = on.made.single()
+        assertTrue("it would say otherwise", old.isCurrentMediaItemSeekable)
+        for (listener in on.overheard!!) {
+            listener.onPlaybackStateChanged(Player.STATE_READY)
+            listener.onTimelineChanged(old.currentTimeline, Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE)
+            listener.onTracksChanged(old.currentTracks)
+        }
+        cannotJump()
+        assertEquals(36_000, on.film.durationMs)
+        // The chapters that are in the file itself are still known.
+        vlc.film.say(VlcEvent.Seekable(true))
+        on.run(20)
+        canJump(chapters = 2)
+    }
+
+    @Test
+    fun `chapters only Media3 knew make room for those of VLC`() {
+        // In an mp4 only the players find them. Our own reader knows mkv.
+        val marks = TestMedia.chpl(listOf(TestMedia.Mark(0, "Start"), TestMedia.Mark(20_000, "Middle")))
+        val data = FilmKinds.fragmented(LENGTH, listAtMs = 2_000, extra = TestMedia.box("udta", marks))
+        changes(RealPlayer.film(1, data, LENGTH, "a.mp4")) { assertEquals(2, on.film.chapters.list.size) }
+        assertTrue("${on.film.chapters}", on.film.chapters.isEmpty)
+        untilVlc()
+        vlc.film.inside = vlc.film.inside.copy(chapters = listOf(VlcChapter(0, "One"), VlcChapter(10_000, "Two"), VlcChapter(30_000, "Three")))
+        vlc.film.begins(LENGTH)
+        on.run(500)
+        assertEquals(listOf(0L, 10_000, 30_000), on.film.chapters.list.map { it.startMs })
+    }
+
+    /** Media3 plays a film it cannot jump in, fails, and fails again as it starts anew. */
+    private fun failsTwice(first: Int, second: Int) {
+        unit(flv())
+        on.open(1)
+        on.until("it has played") { on.place > 5_000 }
+        assertFalse(on.film.canJump)
+        on.fault = first
+        on.until("it failed") { on.fault == null }
+        on.fault = second
+        untilVlc()
+        near(5_200, vlc.film.start.atMs)
+        on.graph.navigator.back()
+        on.run(200)
+        near(5_200, on.stored(1).positionMs)
+    }
+
+    @Test
+    fun `a decoder that is refused twice does not cost the place`() =
+        failsTwice(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+
+    @Test
+    fun `nor does any other second try`() {
+        failsTwice(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        on.end()
+        vlc.films.clear()
+        failsTwice(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, PlaybackException.ERROR_CODE_DECODING_FAILED)
+    }
+
+    @Test
+    fun `a length only Media3 knew is no longer shown`() {
+        changes(RealPlayer.film(1, TestMedia.mkv(LENGTH), LENGTH).copy(durationMs = 0)) { assertEquals(LENGTH, on.film.durationMs) }
+        untilVlc()
+        says(VlcEvent.Seekable(true))
+        on.run(500)
+        assertTrue(on.player!!.isPlaying)
+        assertEquals(0, on.film.durationMs)
+        assertFalse(on.film.hasSeekBar)
+    }
+
+    @Test
+    fun `VLC begins where the film was asked to, also when Media3 would have begun at the start`() {
+        // Media3 cannot jump in it, and goes to the start before it finds that it has no decoder.
+        unit(flv(), unsupported = setOf("video/avc"))
+        on.graph.navigator.go(Destination.Player(1, 12_000))
+        untilVlc()
+        assertEquals(12_000, vlc.film.start.atMs)
+        on.end()
+        vlc.films.clear()
+        // Or its decoder does not start.
+        unit(flv())
+        on.fault = PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+        on.graph.navigator.go(Destination.Player(1, 12_000))
+        untilVlc()
+        assertEquals(12_000, vlc.film.start.atMs)
+        assertEquals(1, on.made.size)
     }
 
     // ---- Without VLC

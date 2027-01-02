@@ -53,6 +53,8 @@ object TestMedia {
         subtitles: Map<String, List<Spoken>> = emptyMap(),
         videoCodec: String = "V_VP8",
         audioCodec: String = "A_AC3",
+        /** False: nothing in it says where anything is, as in a recording that was cut off. */
+        places: Boolean = true,
     ): ByteArray {
         val head = element(
             0x1A45DFA3,
@@ -96,7 +98,7 @@ object TestMedia {
         val behind = (before + cues.size + clusters.sumOf { it.size }).toLong()
         val tail = if (chapters != null && chaptersLast) chapters else ByteArray(0)
         val place = if (chaptersLast) behind else (index(0).size + info.size + tracks.size).toLong()
-        return head + element(0x18538067, join(listOf(index(place), info, tracks, front, cues) + clusters + tail))
+        return head + element(0x18538067, join(listOf(index(place), info, tracks, front, if (places) cues else ByteArray(0)) + clusters + tail))
     }
 
     private fun cluster(at: Long, lengthMs: Long, subtitles: List<List<Spoken>>): ByteArray {

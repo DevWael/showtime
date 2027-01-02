@@ -7,6 +7,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.showtime.R
 import app.showtime.core.model.DeleteResult
@@ -311,6 +313,9 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
     val found = rememberFilm(graph, d.id)
     val volumes = rememberVolumes(graph)
     var failed by rememberSaveable { mutableStateOf(false) }
+
+    /** Android 10 no longer asks. Only its settings can change that. */
+    var blocked by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
     /** To where the film was opened from: its own page is gone with it. */
@@ -359,13 +364,23 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
             yes -> delete(agreed = false, allowed = true)
             // A person said no: Android may explain now, or could until this second "no".
             couldExplain[0] || mayExplain() -> keep()
-            // Android said no by itself and showed nothing. Only its settings can change that.
+            // Android said no by itself and showed nothing.
             else -> {
                 busy = false
+                failed = false
+                blocked = true
                 graph.tapGuard.viewChanged()
-                activity?.openAppSettings()
             }
         }
+    }
+
+    // Back from the settings. Once it is allowed there the sign asks again, and deletes nothing by itself.
+    LifecycleStartEffect(Unit) {
+        if (blocked && activity?.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+            blocked = false
+            graph.tapGuard.viewChanged()
+        }
+        onStopOrDispose {}
     }
 
     val film = found?.firstOrNull()
@@ -385,8 +400,15 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
     val shown = last[0] ?: return
     val drive = r.theDrive(shown, volumes)
     BillboardMessage(
-        r.getString(if (failed) R.string.library_delete_failed_title else R.string.library_delete_title),
-        r.getString(if (failed) R.string.library_delete_failed_text else R.string.library_delete_text, shorten(shown.title), drive),
+        r.getString(
+            when {
+                blocked -> R.string.library_delete_blocked_title
+                failed -> R.string.library_delete_failed_title
+                else -> R.string.library_delete_title
+            },
+        ),
+        if (blocked) r.getString(R.string.library_delete_blocked_text)
+        else r.getString(if (failed) R.string.library_delete_failed_text else R.string.library_delete_text, shorten(shown.title), drive),
         picture = {
             FilmPicture(rememberPoster(shown, 364.dp * 2), Modifier.fillMaxSize(), radius = 28.dp, available = shown.available)
         },
@@ -402,6 +424,14 @@ internal fun DeleteScreen(graph: AppGraph, d: Destination.Delete) {
             ActionButton(r.getString(R.string.library_go_back), graph.navigator::back, look = ButtonLook.LIGHT)
         } else {
             ActionButton(r.getString(R.string.library_keep), graph.navigator::back, look = ButtonLook.LIGHT)
+        }
+        if (blocked) {
+            ActionButton(
+                r.getString(R.string.library_open_settings), { activity?.openAppSettings() },
+                // With it the button touches the picture on the small canvas.
+                icon = R.drawable.ic_settings.takeIf { !Showtime.compact }, look = ButtonLook.ON_BOARD,
+            )
+            return@BillboardMessage
         }
         ActionButton(
             r.getString(if (failed) R.string.library_try_again else R.string.library_delete_video),
