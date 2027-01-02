@@ -74,6 +74,7 @@ internal fun WelcomeScreen(graph: AppGraph, module: LibraryModule) {
         }
     }
     // Only a drive that comes in now. One that was in all along waits for a tap, so the welcome can be read.
+    // Once there are films the way is to Home, and a drive that comes in while that is being saved changes nothing.
     var known by rememberSaveable { mutableStateOf<List<String>?>(null) }
     val present = volumes.filter { it.mounted }.map { it.id }
     LaunchedEffect(present) {
@@ -81,7 +82,7 @@ internal fun WelcomeScreen(graph: AppGraph, module: LibraryModule) {
         val before = known
         known = present
         val new = before?.let { old -> present.firstOrNull { it !in old } }
-        if (new != null && graph.here == Destination.Welcome) lookAt(new)
+        if (new != null && films.isNullOrEmpty() && graph.here == Destination.Welcome) lookAt(new)
     }
     // Home would only send us back here, so Back leaves the app as it does at Home.
     BackHandler { activity?.moveTaskToBack(true) }

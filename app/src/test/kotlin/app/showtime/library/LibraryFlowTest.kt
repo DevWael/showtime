@@ -745,6 +745,25 @@ class LibraryFlowTest {
         assertEquals(listOf(Destination.Home), way)
     }
 
+    /** The settings are still being written when the drive comes in. */
+    @Test
+    fun filmsThatTurnUpOpenHomeWhateverDriveComesInMeanwhile() {
+        firstStart(VideoAccess.ALL)
+        val saved = CompletableDeferred<Unit>()
+        graph.settings.saved = saved
+        graph.videos.films.value = Samples.films
+        settle()
+        assertTrue(graph.settings.settings.value.welcomed)
+        assertEquals("still saving", Destination.Welcome, here)
+        graph.library.volumes.value = onlyTablet + Samples.usb
+        settle()
+        assertEquals("the drive does not lead away", Destination.Welcome, here)
+        saved.complete(Unit)
+        settle()
+        assertEquals(listOf(Destination.Home), way)
+        assertEquals("nor does it start a search of its own", 0, graph.library.rescans)
+    }
+
     @Test
     fun backDuringTheWelcomeLeavesTheApp() {
         firstStart()
