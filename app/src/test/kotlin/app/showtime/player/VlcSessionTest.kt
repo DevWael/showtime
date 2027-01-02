@@ -529,6 +529,8 @@ class VlcSessionTest {
         val before = jumpsAsked().size
         val at = on.place
         on.session.seekTo(25_000)
+        // At once, as the clock puts it right a moment later.
+        near(at, on.session.positionMs.value)
         on.run(100)
         assertEquals(before, jumpsAsked().size)
         near(at, on.session.positionMs.value)
@@ -655,6 +657,20 @@ class VlcSessionTest {
         vlc.film.say(VlcEvent.Seekable(true))
         on.run(20)
         canJump(chapters = 2)
+    }
+
+    @Test
+    fun `chapters only Media3 knew make room for those of VLC`() {
+        // In an mp4 only the players find them. Our own reader knows mkv.
+        val marks = TestMedia.chpl(listOf(TestMedia.Mark(0, "Start"), TestMedia.Mark(20_000, "Middle")))
+        val data = FilmKinds.fragmented(LENGTH, listAtMs = 2_000, extra = TestMedia.box("udta", marks))
+        changes(RealPlayer.film(1, data, LENGTH, "a.mp4")) { assertEquals(2, on.film.chapters.list.size) }
+        assertTrue("${on.film.chapters}", on.film.chapters.isEmpty)
+        untilVlc()
+        vlc.film.inside = vlc.film.inside.copy(chapters = listOf(VlcChapter(0, "One"), VlcChapter(10_000, "Two"), VlcChapter(30_000, "Three")))
+        vlc.film.begins(LENGTH)
+        on.run(500)
+        assertEquals(listOf(0L, 10_000, 30_000), on.film.chapters.list.map { it.startMs })
     }
 
     /** Media3 plays a film it cannot jump in, fails, and fails again as it starts anew. */
