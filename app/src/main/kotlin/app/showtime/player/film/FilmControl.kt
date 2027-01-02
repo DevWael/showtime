@@ -33,6 +33,8 @@ data class FilmState(
     val ending: Ending? = null,
     /** False for the rare film that does not say where anything is: it only plays from the start, also when its length is known. */
     val canJump: Boolean = true,
+    /** "Clearer voices" and "soften loud scenes" can work on this film. */
+    val soundEffects: Boolean = true,
 ) {
     val hasSeekBar: Boolean get() = canJump && durationMs > 0
 }

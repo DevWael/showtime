@@ -1,0 +1,88 @@
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index e4b5595b59..cf8613446f 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -261,6 +261,7 @@ ifdef USE_FFMPEG
+ 	$(APPLY) $(SRC)/ffmpeg/0011-avcodec-videotoolboxenc-disable-calls-on-unsupported.patch
+ 	$(APPLY) $(SRC)/ffmpeg/avcodec-fix-compilation-visionos.patch
+ endif
++	$(APPLY) $(SRC)/ffmpeg/showtime-no-gpl.patch
+ ifdef USE_LIBAV
+ 	$(APPLY) $(SRC)/ffmpeg/libav_gsm.patch
+ endif
+diff --git a/contrib/src/ffmpeg/showtime-no-gpl.patch b/contrib/src/ffmpeg/showtime-no-gpl.patch
+new file mode 100644
+index 0000000000..d068022b70
+--- /dev/null
++++ b/contrib/src/ffmpeg/showtime-no-gpl.patch
+@@ -0,0 +1,70 @@
++diff -ru a/libavcodec/aarch64/Makefile b/libavcodec/aarch64/Makefile
++--- a/libavcodec/aarch64/Makefile
+++++ b/libavcodec/aarch64/Makefile
++@@ -1,5 +1,4 @@
++ # subsystems
++-OBJS-$(CONFIG_AC3DSP)                   += aarch64/ac3dsp_init_aarch64.o
++ OBJS-$(CONFIG_FDCTDSP)                  += aarch64/fdctdsp_init_aarch64.o
++ OBJS-$(CONFIG_FMTCONVERT)               += aarch64/fmtconvert_init.o
++ OBJS-$(CONFIG_H264CHROMA)               += aarch64/h264chroma_init_aarch64.o
++@@ -42,7 +41,6 @@
++ # subsystems
++ NEON-OBJS-$(CONFIG_AAC_DECODER)         += aarch64/sbrdsp_neon.o
++ NEON-OBJS-$(CONFIG_AAC_ENCODER)         += aarch64/aacencdsp_neon.o
++-NEON-OBJS-$(CONFIG_AC3DSP)              += aarch64/ac3dsp_neon.o
++ NEON-OBJS-$(CONFIG_FDCTDSP)             += aarch64/fdctdsp_neon.o
++ NEON-OBJS-$(CONFIG_FMTCONVERT)          += aarch64/fmtconvert_neon.o
++ NEON-OBJS-$(CONFIG_H264CHROMA)          += aarch64/h264cmc_neon.o
++diff -ru a/libavcodec/ac3dsp.c b/libavcodec/ac3dsp.c
++--- a/libavcodec/ac3dsp.c
+++++ b/libavcodec/ac3dsp.c
++@@ -389,7 +389,7 @@
++     c->downmix               = NULL;
++     c->downmix_fixed         = NULL;
++ 
++-#if ARCH_AARCH64
+++#if 0 /* that one is under the GPL */
++     ff_ac3dsp_init_aarch64(c);
++ #elif ARCH_ARM
++     ff_ac3dsp_init_arm(c);
++diff -ru a/libavutil/aarch64/Makefile b/libavutil/aarch64/Makefile
++--- a/libavutil/aarch64/Makefile
+++++ b/libavutil/aarch64/Makefile
++@@ -2,7 +2,6 @@
++         aarch64/float_dsp_init.o                                      \
++         aarch64/tx_float_init.o                                       \
++ 
++-ARMV8-OBJS += aarch64/crc.o
++ 
++ NEON-OBJS += aarch64/float_dsp_neon.o                                 \
++              aarch64/tx_float_neon.o                                  \
++diff -ru a/libavutil/crc.c b/libavutil/crc.c
++--- a/libavutil/crc.c
+++++ b/libavutil/crc.c
++@@ -25,7 +25,7 @@
++ #include "bswap.h"
++ #include "crc.h"
++ #include "error.h"
++-#if ARCH_AARCH64
+++#if 0 /* that one is under the GPL */
++ #include "libavutil/aarch64/crc.h"
++ #elif ARCH_X86
++ #include "libavutil/x86/crc.h"
++@@ -388,7 +388,7 @@
++         return NULL;
++ // Check for arch-specific extensions first to avoid initializing
++ // ordinary CRC tables unnecessarily.
++-#if ARCH_AARCH64
+++#if 0 /* that one is under the GPL */
++     const AVCRC *table = ff_crc_get_table_aarch64(crc_id);
++     if (table)
++         return table;
++@@ -418,7 +418,7 @@
++                 const uint8_t *buffer, size_t length)
++ {
++     if (ctx[0]) {
++-#if ARCH_AARCH64
+++#if 0 /* that one is under the GPL */
++         return ff_crc_aarch64(ctx, crc, buffer, length);
++ #elif ARCH_X86
++         return ff_crc_x86(ctx, crc, buffer, length);

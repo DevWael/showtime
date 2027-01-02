@@ -320,6 +320,19 @@ class PlayerTouchTest : ScreenTest() {
     }
 
     @Test
+    fun `sound effects this film cannot have are not offered`() {
+        film.film.value = film.film.value.copy(soundEffects = false)
+        show()
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        press("Later")
+        for (no in listOf("Clearer voices", "Soften loud scenes")) assertFalse(no, says(no))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(soundEffects = true) }
+        pass()
+        assertTrue(says("Clearer voices"))
+    }
+
+    @Test
     fun `the sound can be turned on again from the note`() {
         graph.volume.setMuted(true)
         show()
@@ -451,6 +464,21 @@ class PlayerTouchTest : ScreenTest() {
     }
 
     // ---- Without a length
+
+    @Test
+    fun `a film VLC cannot jump in shows its time without a bar`() {
+        film.film.value = film.film.value.copy(chapters = Chapters.None, canJump = false)
+        show()
+        fun left() = compose.onAllNodesWithText("left", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertFalse(there("Position in the film"))
+        assertTrue(left())
+        press("Forward 30 seconds")
+        assertTrue(film.calls.isEmpty())
+        compose.runOnUiThread { ui.open(Panel.SOUND) }
+        pass()
+        assertFalse(there("Position in the film"))
+        assertTrue(left())
+    }
 
     @Test
     fun `a film that does not say how long it is`() {
