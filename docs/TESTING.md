@@ -235,11 +235,11 @@ That was all. Thank you.
 - **Known limits of these films:**
   - Subtitles inside `.wmv`, `.rm` and `.ogm` films, and inside `.m2ts` films from a camcorder, are not shown.
   - There are no small pictures while you move along the bar, if Android itself cannot read the film.
-  - In a few films you cannot jump to another place. Such a film starts from the beginning when you open it again. If such a film opens paused, it stays black until you press Play.
-- **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play them by itself, VLC tries. That is more work for the unit. If a film stutters, or has no sound, tell us.
+  - In a few films you cannot jump to another place. Such a film starts from the beginning when you open it again, when the drive comes back, and after you left the app, also where a sign names a time. If such a film opens paused, it stays black until you press Play.
+- **These depend on your unit:** very large films (4K), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play them by itself, VLC tries. Films larger than 4K may be refused. Playing a film in VLC is more work for the unit. If a film stutters, or has no sound, tell us.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
-- **Some films may not be listed.** On Android 10 Showtime finds every kind by itself. On Android 11 and newer, rarer kinds such as `.vob`, `.divx` and `.tp` can stay out of sight when Showtime already finds other films on the drive. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
+- **Some films may not be listed.** On Android 10 Showtime finds every kind by itself. On Android 11 and newer, rarer kinds such as `.rm`, `.vob`, `.divx` and `.tp` can stay out of sight when Showtime already finds other films on the drive. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
 - **Subtitles in `.ass` files** beside a film are often not found. `.srt` files usually are. Subtitles inside the film work too.
 - **Choosing which seats hear the sound** is not in this version. You will not see it.
 - **Say it**, **Eject**, **Clearer voices** and **Soften loud scenes** only show on units that support them. **Say it** may need the internet, through the unit's own voice service.
