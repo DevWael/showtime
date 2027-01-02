@@ -1,22 +1,29 @@
 # Testing Showtime
 
-Thank you for helping. Showtime is a video player for head units, the Android screens built into cars. This is its first test version. So far only a computer has tested it, never a real head unit. What you see on your unit is what we need to know.
+Thank you for helping. Showtime is a video player for head units, the Android screens built into cars. This is a test version. So far it has only been tried on a computer, never on a real head unit. What you see on your unit is what we need to know.
+
+**New in 0.1.1-test:** many films that did not play before, such as old `.wmv` films, now play. For these, Showtime has a second player inside, called VLC. It starts by itself. You do not have to install or choose anything.
 
 You need no technical knowledge. Follow the steps, and tell us where something else happens than what is written here.
 
-- **Time:** about an hour and a half for everything.
-- **Only have 15 minutes?** Do only the steps with a ★. They matter most on a real unit: smooth picture, sound, pulling the drive out and back in, carrying on after the ignition was off, button size, day and night, and right-hand drive.
+- **Time:** a little over an hour and a half for everything.
+- **Only have 20 minutes?** Do only the steps with a ★. They matter most on a real unit: smooth picture, sound, an old `.wmv` film, pulling the drive out and back in, carrying on after the ignition was off, button size, day and night, and right-hand drive.
 
 ## 1. Get the app onto your unit
 
 Your unit needs **Android 10 or newer**. Look in the unit's own settings, under "About", "About device" or "System".
 
-1. **Remove an older Showtime first**, if there is one. Test versions built on different computers do not install over each other. Removing it also removes the places you had reached in your films, your Up next list and your settings. Your films stay.
-2. Get the file **Showtime-0.1.0-test.apk** from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. If there are several files for one version, take the one with `arm64-v8a` in its name. If Android says it cannot be installed, take the one with `armeabi-v7a`. You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive.
+1. **Remove an older Showtime first**, if there is one. Android may refuse to put this version over an older one, because the two can be signed with different keys. Removing it also removes the places you had reached in your films, your Up next list and your settings. Your films stay.
+2. Get the app from the [releases page](https://github.com/DevWael/showtime/releases), or from whoever sent you this guide. There are three files. You need only one:
+   - **Showtime-0.1.1-test-arm64-v8a.apk** is right for most units. Try this one first.
+   - **Showtime-0.1.1-test-armeabi-v7a.apk** is for units with an older or simpler processor.
+   - **Showtime-0.1.1-test-x86_64.apk** is hardly ever the right one.
+
+   You need no account and no sign-in to download it. If the unit has a browser, you can download it there. If not, use a computer and copy the file to a USB drive. Copy the `armeabi-v7a` file too, in case you need it.
 3. Open the file on the unit. Use its file manager, often called "Files", "File manager" or "My files".
 4. Android asks if you allow installing apps from this source. Allow it. The name of this setting differs per unit.
 5. Android or Play Protect may warn that it does not know this app. That is normal for a test version which is not from a shop. Only go on if you got the file from one of those two places.
-6. Tap **Install**.
+6. Tap **Install**. If Android says that the app is **not installed**, or **not compatible** with your unit, it is probably the wrong file. Take the one with `armeabi-v7a` in its name.
 
 The first time you open Showtime, you see its name for a moment, and then a drive-in cinema sign that says **Bring your own films**.
 
@@ -31,7 +38,7 @@ Use your own files. We do not supply any. **Use copies, not your only ones.** Yo
 | **C** | A film with a subtitle file beside it. Both have the same name: `Holiday.mp4` and `Holiday.srt` | Subtitles, and searching for what people say |
 | **D** | A folder called `Shorts` with 4 short films in it, a few minutes each | Sorting, playing one after another |
 | **E** | A long film, two hours or more | Large files |
-| **F** | An old film ending in `.wmv` | With VLC in your version it plays. Without, the app should say nicely that it will not. The releases page says which one you have |
+| **F** | An old film ending in `.wmv`, 5 minutes or longer | To try VLC, the second player inside Showtime |
 | **G** | A copy of any short film, called `delete-me.mp4` | You delete this one at the end |
 | **H** | Only if you like: a broken film. Start copying a large film to the drive, and pull the drive out of the computer halfway. Do this before you put the others on it | It should not upset the app |
 
@@ -154,34 +161,36 @@ If something goes wrong, note the number and go on. If you get lost, go to **Hom
 | 43 | Tap **Play all**. Then tap the small picture to the right of the **30** arrow. | The film at the top plays. Then the last one starts. |
 | 44 | Move the handle to the end again. | The sign **That was the last one**. |
 
-### A film that cannot play
+### An old film, and a broken one
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 45 | Tap **Find another**. Play film F, the `.wmv`. | With VLC in your version: it plays, with picture and sound. Without: no crash and no black screen, and a sign says it **won’t play here**, and that your file is fine. |
-| 46 | Tap **Library**. Play film H, the broken one. If you have none, skip this step. | No crash. A sign says it **won’t play**, and why. Or it plays as far as the copy goes. |
+| 45 ★ | Tap **Find another** if you see it. If not, go to the **Library**. Play film F, the `.wmv`, and watch for a full minute. If you have none, skip steps 45 to 47. | The film plays smoothly, without stops or jumps. It may take a moment to start. If a sign says it **won’t play**, tell us what the sign says. |
+| 46 ★ | Listen while film F plays. | You hear the sound, without crackling. Lips and voices match. |
+| 47 ★ | Move along the bar at the bottom, and let go further on. | The large time follows your finger. There are no small pictures in this film. That is normal. The film plays on from the new place, with picture and sound. If there is no bar, or the film stays black, tell us. |
+| 48 | Go back to the **Library**. Play film H, the broken one. If you have none, skip this step. | No crash. A sign says it **won’t play**, and why. Or it plays as far as the copy goes. |
 
 ### Search
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 47 | Tap **Library** or **Find another**, then **Search**. Tap the box at the top, and type the first letters of a film's name. | A keyboard comes up, and the film appears while you type. If the keyboard hides what is found, tell us. |
-| 48 | Tap the cross beside the box. Type a few words that someone says in film C. | The line appears. The app reads subtitles in the background while no film plays. Large films can take many minutes. If nothing comes, go on, and try this step again at the end. |
-| 49 | Tap the line. If you have none, skip this step. | Film C starts at that moment. |
-| 50 | Go back to **Search**, and tap **Say it**. If you do not see it, your unit does not support it. Skip this step. | Android may first ask if the microphone may be used. Then it says **Listening**. Say the name of a film. It looks for what you said. If it says **That did not work**, tell us if the unit was on the internet. |
+| 49 | Tap **Library** or **Find another**, then **Search**. Tap the box at the top, and type the first letters of a film's name. | A keyboard comes up, and the film appears while you type. If the keyboard hides what is found, tell us. |
+| 50 | Tap the cross beside the box. Type a few words that someone says in film C. | The line appears. The app reads subtitles in the background while no film plays. Large films can take many minutes. If nothing comes, go on, and try this step again at the end. |
+| 51 | Tap the line. If you have none, skip this step. | Film C starts at that moment. |
+| 52 | Go back to **Search**, and tap **Say it**. If you do not see it, your unit does not support it. Skip this step. | Android may first ask if the microphone may be used. Then it says **Listening**. Say the name of a film. It looks for what you said. If it says **That did not work**, tell us if the unit was on the internet. |
 
 ### Settings
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 51 ★ | Go to **Settings**, and tap **Driver on the right**. | Everything changes sides. The menu is now on the right. |
-| 52 ★ | Go to the **Library**, and play film A. | The play button is at the right, near the driver. The film itself is not mirrored, and its bar still runs from left to right. |
-| 53 ★ | Go back to **Settings**. Choose the side you drive on. Then tap **Day**. | Light colours. You can read everything, also with sun on the screen. |
-| 54 ★ | Tap **Night**. | Dark colours that do not glare in the dark. |
-| 55 ★ | Tap **Auto**. Turn the car's lights on, and then off. | Showtime changes when the unit itself changes between day and night. If the unit does not change its own colours, Showtime does not either. Tell us which it was. |
-| 56 | Tap **Picture**, **Sound** and **Subtitles**, one after another. | Each page opens. No words are cut off, and nothing lies over something else. |
-| 57 | Tap **Storage**. | Your drive with the number of videos and how full it is. At the bottom: Showtime and **0.1.0-test**. |
-| 58 ★ | In **Settings**, **Storage**, tap **Eject** beside your drive. If you do not see it, your unit does not support it. Skip this step. | The unit's own storage page opens. Eject the drive there, wait until the unit says you may take it out, and go back to Showtime. It says **No longer in use.** If that page has no way to eject, just go back and tell us. |
+| 53 ★ | Go to **Settings**, and tap **Driver on the right**. | Everything changes sides. The menu is now on the right. |
+| 54 ★ | Go to the **Library**, and play film A. | The play button is at the right, near the driver. The film itself is not mirrored, and its bar still runs from left to right. |
+| 55 ★ | Go back to **Settings**. Choose the side you drive on. Then tap **Day**. | Light colours. You can read everything, also with sun on the screen. |
+| 56 ★ | Tap **Night**. | Dark colours that do not glare in the dark. |
+| 57 ★ | Tap **Auto**. Turn the car's lights on, and then off. | Showtime changes when the unit itself changes between day and night. If the unit does not change its own colours, Showtime does not either. Tell us which it was. |
+| 58 | Tap **Picture**, **Sound** and **Subtitles**, one after another. | Each page opens. No words are cut off, and nothing lies over something else. |
+| 59 | Tap **Storage**. | Your drive with the number of videos and how full it is. At the bottom: Showtime and **0.1.1-test**. |
+| 60 ★ | In **Settings**, **Storage**, tap **Eject** beside your drive. If you do not see it, your unit does not support it. Skip this step. | The unit's own storage page opens. Eject the drive there, wait until the unit says you may take it out, and go back to Showtime. It says **No longer in use.** If that page has no way to eject, just go back and tell us. |
 
 ### Pulling the drive out
 
@@ -189,17 +198,18 @@ The drive has only copies on it, so you can do this safely. If the picture flash
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 59 ★ | If you ejected the drive, take it out and plug it in again. Go to **Home**, and wait until the large film has colour. Tap **Resume**. While it plays, pull the drive out. | The sign **The USB drive came out**. It names the film and the time where it will carry on. The app does not close. |
-| 60 ★ | Plug the drive in again. Touch nothing for a minute. | The film carries on by itself, from the same place. If the unit opens a window of its own for the drive, go back to Showtime. Then the film may wait, paused. Tell us. |
-| 61 | Go to the **Library**, and tap **USB drive** at the top if it is not lit. Pull the drive out, and look. Then plug it in again. | The pictures turn grey, and it says **Plug in the USB drive**. With the drive back in, they get their colours back. |
+| 61 ★ | If you ejected the drive, take it out and plug it in again. Go to **Home**, and wait until the large film has colour. Tap **Resume**. While it plays, pull the drive out. | The sign **The USB drive came out**. It names the film and the time where it will carry on. The app does not close. |
+| 62 ★ | Plug the drive in again. Touch nothing for a minute. | The film carries on by itself, from the same place. If the unit opens a window of its own for the drive, go back to Showtime. Then the film may wait, paused. Tell us. |
+| 63 ★ | Go to the **Library** and play film F, the `.wmv`. While it plays, pull the drive out. Look at the sign, and plug the drive in again. Touch nothing for a minute. If you have no film F, skip this step. | The sign **The USB drive came out** comes up again, with the name of the film and the time. The app does not close. With the drive back in, the film carries on by itself from that time. |
+| 64 | Go to the **Library**, and tap **USB drive** at the top if it is not lit. Pull the drive out, and look. Then plug it in again. | The pictures turn grey, and it says **Plug in the USB drive**. With the drive back in, they get their colours back. |
 
 ### Leaving the app and turning the car off
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 62 | Play film E, or any other. Go to the unit's own home screen, and then open Showtime again. | Even a long film starts without a long wait. The sound stops when you leave. Back in Showtime the film is there, paused, at the same place. |
-| 63 ★ | Play a film, and note the time it shows. Turn the ignition off, and wait until the screen has been dark for a minute. Turn it on again. | Showtime may come back by itself, with the film paused at that place. If not, open it. The film is there, paused, or you are at **Home** and tap **Resume**. It may be up to 5 seconds earlier. You may first see for a moment that the USB drive came out. Tell us which of these you saw. |
-| 64 ★ | Go to **Settings**. Under **When the car starts**, tap **Start playing**. Then do step 63 again. | If Showtime comes back with the film open, the film now plays at once. If Showtime starts at **Home**, it does not. That is how this version works. Afterwards, choose **Stay paused** again. |
+| 65 | Play film E, or any other. Go to the unit's own home screen, and then open Showtime again. | Even a long film starts without a long wait. The sound stops when you leave. Back in Showtime the film is there, paused, at the same place. |
+| 66 ★ | Play a film, and note the time it shows. Turn the ignition off, and wait until the screen has been dark for a minute. Turn it on again. | Showtime may come back by itself, with the film paused at that place. If not, open it. The film is there, paused, or you are at **Home** and tap **Resume**. It may be up to 5 seconds earlier. You may first see for a moment that the USB drive came out. Tell us which of these you saw. |
+| 67 ★ | Go to **Settings**. Under **When the car starts**, tap **Start playing**. Then do step 66 again. | If Showtime comes back with the film open, the film now plays at once. If Showtime starts at **Home**, it does not. That is how this version works. Afterwards, choose **Stay paused** again. |
 
 ### Deleting, last of all
 
@@ -207,19 +217,29 @@ The drive has only copies on it, so you can do this safely. If the picture flash
 
 | Step | Do this | This should happen |
 |---|---|---|
-| 65 | In the Library, tap the name **Delete-me**, not its picture. Tap **Delete**, then **Keep it**. | A sign asks **Delete this video?** and names this film. After **Keep it** the film is still there. |
-| 66 | Tap **Delete** again, then **Delete video**. Android may ask once more. Say yes. | You are back in the Library, and the film is gone. The file is gone from the drive too. You can check that on a computer. If it says **It could not be deleted**, tell us. |
+| 68 | In the Library, tap the name **Delete-me**, not its picture. Tap **Delete**, then **Keep it**. | A sign asks **Delete this video?** and names this film. After **Keep it** the film is still there. |
+| 69 | Tap **Delete** again, then **Delete video**. Android may ask once more. Say yes. | You are back in the Library, and the film is gone. The file is gone from the drive too. You can check that on a computer. If it says **It could not be deleted**, tell us. |
 
 That was all. Thank you.
 
 ## 5. What does not work yet, or depends on your unit
 
 - **Never run on a real unit before.** Anything can look or work differently from what we expect. That is why you are testing.
-- **Without VLC in your version, these films do not play:** `.wmv`, `.asf`, `.rm`, `.rmvb`, `.ogv`, `.ogm` and `.m2v`. Nor do many `.mts` and `.m2ts` files straight from a camcorder or Blu-ray disc, very old `.mpg` files from a Video CD, and some very old `.flv` and `.avi` files. The app should say so. **With VLC** they are meant to play. Subtitles inside them are left out.
-- **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play the only sound in a film and your version has no VLC, the app says the whole film will not play. Some old films may play without sound.
+- **Old and rare films are new in this version.** `.wmv`, `.asf`, `.rm`, `.ogv`, `.m2v` and `.m2ts` films played on a pretend Android 10 unit on a computer, and so did films with DTS or AC-3 sound, MPEG-2, DivX 3 and 10-bit films. That is all we know so far. **Not proven yet:**
+  - Any of this on a real unit, or on the kind of processor most units have (ARM).
+  - VLC together with your unit's own video hardware.
+  - Whether you really hear the sound. The pretend unit has none.
+  - VLC on Android 11 and newer.
+  - `.rmvb` and `.ogm` films, very old `.mpg` films from a Video CD, and some very old `.flv` and `.avi` films.
+  - Large films on slow units. They may stutter.
+- **Known limits of these films:**
+  - Subtitles inside `.wmv`, `.rm` and `.ogm` films, and inside `.m2ts` films from a camcorder, are not shown.
+  - There are no small pictures while you move along the bar, if Android itself cannot read the film.
+  - In a few films you cannot jump to another place. Such a film starts from the beginning when you open it again, when the drive comes back, and after you left the app, also where a sign names a time. If such a film opens paused, it stays black until you press Play.
+- **These depend on your unit:** very large films (4K), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play them by itself, VLC tries. Films larger than 4K may be refused. Playing a film in VLC is more work for the unit. If a film stutters, or has no sound, tell us.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
-- **Some films may not be listed.** On Android 10 Showtime finds every kind by itself. On Android 11 and newer, rarer kinds such as `.vob`, `.divx` and `.tp` can stay out of sight when Showtime already finds other films on the drive. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
+- **Some films may not be listed.** On Android 10 Showtime finds every kind by itself. On Android 11 and newer, rarer kinds such as `.rm`, `.vob`, `.divx` and `.tp` can stay out of sight when Showtime already finds other films on the drive. Go to **Settings**, **Storage**, tap **Look for more films** under that drive, then **Use this folder**.
 - **Subtitles in `.ass` files** beside a film are often not found. `.srt` files usually are. Subtitles inside the film work too.
 - **Choosing which seats hear the sound** is not in this version. You will not see it.
 - **Say it**, **Eject**, **Clearer voices** and **Soften loud scenes** only show on units that support them. **Say it** may need the internet, through the unit's own voice service.
@@ -262,7 +282,7 @@ You find the make, model and Android version in the unit's own settings, under "
 
 ## 7. For developers: what still needs an emulator or a real unit
 
-`tools/check.sh` covers logic, layout and screenshots in Robolectric. Robolectric stands in for Android itself, so it says nothing about real dialogs, drives, decoders and timing. An Android 10 and an Android 15 emulator were used as well, but not for everything below. Real units are still untested.
+`tools/check.sh` covers logic, layout and screenshots in Robolectric. Robolectric stands in for Android itself, so it says nothing about real dialogs, drives, decoders and timing. An Android 10 and an Android 15 emulator were used as well, but not for everything below. VLC was only tried on the Android 10 one, which has no sound and no ARM processor. Real units are still untested.
 
 **Emulator, on API 29, 33 and the newest, at 1280 × 720 and at 1024 × 600**
 
@@ -294,7 +314,7 @@ You find the make, model and Android version in the unit's own settings, under "
 - Units that do not list USB drives: the question for a folder comes once for each drive, and not again after a restart. On Android 10 it only comes where the app cannot look into the drive itself. How long the search of a large, slow drive takes there.
 - From Android 11: Look for more films, in Settings, Storage: choosing a folder brings the kinds that Android hides, and the row goes.
 - Which file endings Android lists on each version, and hides on others.
-- With VLC: pulling the drive out while a `.wmv` plays, DTS and AC-3 sound, 10-bit films, and how large a film a slow unit still shows without stutter. A film taken over by VLC starts where it should, and keeps its picture after a pause.
+- With VLC: ARM processors, the unit's own video decoder, sound that can be heard, Android 11 and newer, `.rmvb` and `.ogm`. Pulling the drive out while a `.wmv` plays, DTS and AC-3 sound, 10-bit films, and how large a film a slow unit still shows without stutter. A film taken over by VLC starts where it should, and keeps its picture after a pause.
 - Real decoders, the errors they give, and the limits they report. Smooth playback, and pictures while dragging on a slow drive. Broken and half-copied films.
 - Sound focus: navigation prompts should turn the film down, and a phone call should stop it. Whether it plays on after the call. How Clearer voices and Soften loud scenes sound.
 - Volume and brightness of the unit, its own volume buttons, and whether its day and night mode reaches apps. A unit that keeps its own bars on screen.
