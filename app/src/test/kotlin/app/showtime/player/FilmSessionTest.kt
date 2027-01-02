@@ -957,6 +957,20 @@ class FilmSessionTest {
         on.until("it gives up", 5_000) { on.page is Destination.CantPlay }
     }
 
+    @Test
+    fun `a film that repeats after the app was away gets its second try again`() {
+        unit().begin()
+        settings { it.copy(repeat = RepeatMode.ALL, whenCarStarts = WhenCarStarts.START_PLAYING) }
+        on.open(1, LENGTH - 4_000)
+        failsAt(LENGTH - 3_500)
+        on.until("the end") { on.film.ending != null }
+        on.session.toBack()
+        on.session.toFront()
+        on.until("it starts again") { on.film.ending == null && on.player?.isPlaying == true && on.place < 5_000 }
+        failsAt(2_000)
+        on.until("it goes on") { on.player?.isPlaying == true && on.place > 2_500 }
+    }
+
     /** Long, so once is enough. */
     @Test
     @Config(sdk = [36])

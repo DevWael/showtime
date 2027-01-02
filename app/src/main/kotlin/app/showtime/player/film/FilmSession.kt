@@ -469,7 +469,11 @@ class FilmSession(
             val next = graph.queue.takeNext()
             when {
                 next == null -> if (film.value.ending != null) leave { graph.navigator.replace(Destination.QueueEnd(video.id)) }
-                next.video.id == video.id -> if (player.value != null) again() else open(video.id, 0)
+                next.video.id == video.id -> if (player.value != null) again() else {
+                    // As in [again]: it got to its end.
+                    retried = false
+                    open(video.id, 0)
+                }
                 else -> graph.navigator.go(Destination.Player(next.video.id))
             }
         } finally {
