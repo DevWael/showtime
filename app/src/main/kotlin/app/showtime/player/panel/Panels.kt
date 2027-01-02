@@ -90,6 +90,7 @@ fun BesidePanel(ui: PlayerUi, film: FilmState, position: State<Long>, panel: Pan
                 Row(Modifier.height(76.dp), Arrangement.spacedBy(if (compact) 18.dp else 24.dp), Alignment.CenterVertically) {
                     TimeNow(ui, position, heading(if (compact) 26 else 28, 35, 700, tabular = true))
                     if (film.hasSeekBar) SeekBar(ui, position, film.chapters, film.durationMs, SeekBarLook.BESIDE_PANEL, Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
                     TimeLeft(ui, film, position, type(if (compact) 26 else 28, 35, 500, tabular = true))
                 }
             }
