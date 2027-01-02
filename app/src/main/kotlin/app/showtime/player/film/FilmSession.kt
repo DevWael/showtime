@@ -111,6 +111,9 @@ class FilmSession(
     private val inVlc get() = turn?.engine == Engine.VLC
     private var leaving = false
 
+    /** The player has been ready to play since it was made. */
+    private var begun = false
+
     /** What Media3 or our own reader found, before the length of the film was known. */
     private var foundChapters: List<Chapter> = emptyList()
     private val inside = CueStore()
@@ -226,6 +229,7 @@ class FilmSession(
         val p: Player = if (turn.engine == Engine.VLC) vlc.make(inside, turn) else players.make(graph.context, files, inside)
         sound.follow(p)
         player.value = p
+        begun = false
         p.addListener(Events(p))
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(settings.audioLanguage)
@@ -488,6 +492,9 @@ class FilmSession(
                 val at = if (p.playbackState == Player.STATE_ENDED) positionMs.value else placeIn(p)
                 closePlayer()
                 positionMs.value = at
+                // What the first engine knew does not hold for the other one, which says it anew once it plays.
+                foundChapters = emptyList()
+                film.update { it.copy(durationMs = video.durationMs, canJump = true, chapters = Chapters.None) }
                 load(video, at, turn ?: return)
             }
         }
@@ -581,7 +588,10 @@ class FilmSession(
             val started = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
             // It was recognised, but nothing in it is of a kind we know.
             if (started && p.currentTracks.isEmpty) return givenUp(CantPlayReason.UNKNOWN_KIND)
-            if (playbackState == Player.STATE_READY) measured()
+            if (playbackState == Player.STATE_READY) {
+                begun = true
+                measured()
+            }
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
         }
 
@@ -779,6 +789,8 @@ class FilmSession(
     private fun placeIn(p: Player) = when {
         film.value.ending != null -> positionMs.value
         p.playbackState == Player.STATE_ENDED -> film.value.durationMs
+        // Media3 goes to the start of a film it cannot jump in, and may then find that it cannot play it.
+        !begun -> positionMs.value
         else -> p.currentPosition.coerceAtLeast(0)
     }
 

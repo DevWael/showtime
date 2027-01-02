@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.Player
 import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -48,6 +49,7 @@ import app.showtime.testing.Samples
 import app.showtime.core.model.QueueEntry
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -95,6 +97,15 @@ class RealPlayer(
     /** The next moment of playing fails with this, once. */
     @Volatile var fault: Int? = null
 
+    /** When set, everyone who listens to Media3's player is kept here, to be told something after it was let go. */
+    var overheard: MutableList<Player.Listener>? = null
+
+    private fun overhear(player: ExoPlayer, all: MutableList<Player.Listener>) =
+        Proxy.newProxyInstance(ExoPlayer::class.java.classLoader, arrayOf(ExoPlayer::class.java)) { _, method, args ->
+            if (method.name == "addListener") all += args[0] as Player.Listener
+            method.invoke(player, *(args ?: emptyArray()))
+        } as ExoPlayer
+
     /** Lines of the subtitle inside the film, as the session keeps them. */
     lateinit var inside: CueStore
     private val players = Players { context, files, inside ->
@@ -127,6 +138,7 @@ class RealPlayer(
             // Without somewhere to draw there is no first picture.
             it.setVideoSurface(android.view.Surface(android.graphics.SurfaceTexture(0)))
         }
+            .let { if (overheard == null) it else overhear(it, overheard!!) }
     }
 
     init {
