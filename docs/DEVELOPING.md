@@ -52,7 +52,7 @@ Licence: libVLC is LGPL 2.1 or later. Version: libVLC for Android 3.7.8. Source:
 
 ## Setting up a machine
 
-JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM, so no emulator runs there. To install the SDK on Linux:
+JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM. An Android 10 emulator does run there, in software (see below). To install the SDK on Linux:
 
 ```sh
 export ANDROID_HOME=/opt/android-sdk
@@ -66,6 +66,46 @@ latest/bin/sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.
 Versions are in `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`. The app compiles against 37.2 (Compose needs 37.1 or later), targets 37 and runs from 29. On a machine with KVM there are x86_64 emulator images for 29, 33, 36, 37.0 and 37.2 (`default` or `google_apis`).
 
 On the cloud machines `gh pr` does not work; use `gh api`.
+
+## The emulator
+
+`tools/emulator.sh` runs Android 10 without KVM. It needs the command line tools from above, and downloads the emulator and Android itself (more than 1 GB; 5 GB on the disk).
+
+```
+tools/emulator.sh create                       # once; --size 1024x600 for the small screen, on every command
+tools/emulator.sh start && tools/emulator.sh wait
+adb install -r app/build/outputs/apk/debug/app-debug.apk     # adb is in $ANDROID_HOME/platform-tools
+adb shell am start -W -n app.showtime/.MainActivity
+adb exec-out screencap -p > screen.png
+tools/emulator.sh stop
+```
+
+Things to test with. The head of each script says everything it can do:
+
+```
+tools/test-films.sh                            # makes small films in /tmp/showtime-films, for the tablet, a USB drive and an SD card
+tools/test-drives.sh fill tablet               # copies them there
+tools/test-drives.sh fill usb && tools/test-drives.sh plug usb     # a pretend USB drive; "pull usb" takes it out without a word
+tools/ui.py open                               # starts Showtime; also: words, tap "Library", wait, shot FILE.png, crashes
+```
+
+Every start boots Android in full, and `wait` lets it settle. What you installed stays. `create` again gives an empty one. Measured on a cloud machine with 4 cores:
+
+| What | Time |
+|---|---|
+| Start, until Android is up | 2 to 4 minutes |
+| Until it has settled | 6 to 8 minutes |
+| Install the app | 6 seconds |
+| Open the app, not running yet | 12 to 18 seconds |
+| Open it again after Back, after Home | 3.5 seconds, 1.2 seconds |
+| A tap, a screenshot, `uiautomator dump` | 2.5, 2 to 4, 5 seconds |
+
+- `am start -W` gives up after 10 seconds and says `timeout`. The app still opens. Look for `Displayed` in `adb logcat`.
+- "Isn't responding" is switched off, also for Showtime. The emulator cannot tell you that the app is too slow.
+- Movement is not smooth, and there is no sound, camera, sensor or network. Judge those on a real device.
+- Do not build while it boots. It uses one core, and about 4.5 GB of memory.
+- Now and then the picture of a film stands still while the film runs on, in any app. The log says `dequeueBuffer failed, error = -110`. Home and back cures it. `uiautomator` sets it off more often, so leave it alone while a film plays.
+- No snapshots. They only load again with picture memory (`-GLDMA` and the like) switched off, and then every film is four grey pictures side by side, in any app.
 
 ## Add a screen
 
