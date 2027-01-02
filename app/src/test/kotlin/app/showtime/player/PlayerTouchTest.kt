@@ -477,6 +477,32 @@ class PlayerTouchTest : ScreenTest() {
         assertFalse(there("Position in the film"))
     }
 
+    @Test
+    fun `it turns out that the film cannot jump, after a drag and during one`() {
+        show()
+        compose.onNodeWithTag("screen").performTouchInput { down(Offset(876f, 684f)) }
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        pass(300)
+        assertTrue(says("Undo to 5:38"))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = false) }
+        pass(1_000)
+        assertNull(ui.seek.jump)
+        assertFalse(says("Undo to 5:38"))
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = true) }
+        pass()
+        compose.onNodeWithTag("screen").performTouchInput { down(Offset(876f, 684f)) }
+        pass(50)
+        assertTrue(film.held)
+        film.calls.clear()
+        compose.runOnUiThread { film.film.value = film.film.value.copy(canJump = false) }
+        pass(1_000)
+        assertNull(ui.seek.drag)
+        assertFalse("It plays on", film.held)
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        pass()
+        assertTrue("${film.calls}", film.calls.isEmpty())
+    }
+
     // ---- Up next beside the film
 
     private val waiting get() = graph.queue.entries.value.map { it.video.title }
