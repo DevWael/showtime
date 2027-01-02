@@ -150,6 +150,52 @@ class DatabaseTest {
     }
 
     @Test
+    fun aLengthIsOnlyLearntWhereThereIsNone() = runBlocking {
+        store.upsert("usb", listOf(row("old.wmv").copy(title = "old", durationMs = 0)), removeMissing = false)
+        val old = id("old")
+        store.savePosition(old, 20_000)
+        store.observe("usb").test {
+            assertEquals(0, awaitItem().first { it.id == old }.durationMs)
+            store.saveLength(old, 80_000)
+            val now = awaitItem().first { it.id == old }
+            assertEquals("the lists hear of it", listOf(80_000L, 20_000L), listOf(now.durationMs, now.positionMs))
+            assertEquals(0.25f, now.progress)
+            cancelAndIgnoreRemainingEvents()
+        }
+        store.saveLength(old, 90_000)
+        assertEquals("the first one stays", 80_000, store.find(old)!!.durationMs)
+        store.saveLength(id("a"), 90_000)
+        assertEquals("known before", 60_000, store.find(id("a"))!!.durationMs)
+        store.upsert("usb", listOf(row("no.wmv").copy(title = "no", durationMs = 0)), removeMissing = false)
+        for (ms in listOf(0L, -1L, Long.MIN_VALUE + 1)) store.saveLength(id("no"), ms)
+        assertEquals(0, store.find(id("no"))!!.durationMs)
+        store.remove(old)
+        store.saveLength(old, 80_000)
+        assertNull("gone meanwhile", store.find(old))
+    }
+
+    @Test
+    fun aNewScanKeepsALengthTheSameFileHas() = runBlocking {
+        val scanned = row("old.wmv").copy(title = "old", durationMs = 0)
+        suspend fun scan(row: VideoRow) = store.upsert("usb", listOf(row), removeMissing = false)
+        scan(scanned)
+        val old = id("old")
+        suspend fun length() = store.find(old)!!.durationMs
+        store.saveLength(old, 80_000)
+        scan(scanned.copy(uri = "content://new"))
+        assertEquals(80_000, length())
+        scan(scanned.copy(durationMs = 81_000))
+        assertEquals("the scan knows better", 81_000, length())
+        // Another file under the same name. Its length is learnt anew.
+        for (other in listOf(scanned.copy(sizeBytes = 2), scanned.copy(sizeBytes = 2, modifiedAt = 7))) {
+            scan(other)
+            assertEquals(0, length())
+            store.saveLength(old, 70_000)
+            assertEquals(70_000, length())
+        }
+    }
+
+    @Test
     fun watchedAndStartedAgain() = runBlocking {
         val a = id("a")
         store.savePosition(a, 59_000)

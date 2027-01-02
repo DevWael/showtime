@@ -203,6 +203,23 @@ class ScanTest {
         assertEquals(0, unit.files.count)
     }
 
+    /** The film is played just while the scan reads it, and the scan saves what it knew before. */
+    @Test
+    fun aLengthThePlayerFoundOutOutlivesTheScan() = runBlocking {
+        unit.video(BUILT_IN, "old.mkv", "duration" to null, "width" to null, "height" to null)
+        unit.readers.films = mapOf("/${unit.media.rows[0].id}" to 0L)
+        unit.readers.onOpen = { runBlocking { unit.store.saveLength(unit.find("old.mkv")!!.id, 888_000) } }
+        start()
+        val old = unit.find("old.mkv")!!
+        assertEquals("it was read, and its length is still there", listOf(640L, 888_000L), listOf(old.width.toLong(), old.durationMs))
+        unit.readers.onOpen = {}
+        unit.scan()
+        assertEquals(888_000, unit.find("old.mkv")!!.durationMs)
+        unit.restart()
+        unit.scan()
+        assertEquals(888_000, unit.find("old.mkv")!!.durationMs)
+    }
+
     @Test
     fun aDriveAndroidIsStillReadingIsWaitedFor() = runBlocking {
         withPicker()

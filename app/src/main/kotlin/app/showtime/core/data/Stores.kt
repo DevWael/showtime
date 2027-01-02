@@ -44,6 +44,9 @@ interface VideoStore {
     suspend fun savePosition(id: Long, positionMs: Long)
     suspend fun markWatched(id: Long, watched: Boolean = true)
     suspend fun setSubtitleLanguages(id: Long, languages: List<String>)
+
+    /** How long the player says it is, for a film whose length is not known. One that is known stays. */
+    suspend fun saveLength(id: Long, ms: Long)
     suspend fun remove(id: Long)
 
     suspend fun trackChoice(videoId: Long): TrackChoice
@@ -69,6 +72,10 @@ class RoomVideoStore(
     override suspend fun savePosition(id: Long, positionMs: Long) = dao.savePosition(id, positionMs, now())
     override suspend fun markWatched(id: Long, watched: Boolean) = dao.markWatched(id, watched, now())
     override suspend fun setSubtitleLanguages(id: Long, languages: List<String>) = dao.setSubtitleLanguages(id, languages)
+    override suspend fun saveLength(id: Long, ms: Long) {
+        if (ms > 0) dao.saveLength(id, ms)
+    }
+
     override suspend fun remove(id: Long) = dao.remove(id)
 
     override suspend fun trackChoice(videoId: Long): TrackChoice = dao.trackChoice(videoId)

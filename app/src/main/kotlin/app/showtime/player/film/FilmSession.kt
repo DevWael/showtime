@@ -597,6 +597,7 @@ class FilmSession(
 
     private inner class Events(private val p: Player) : Player.Listener {
         private val current get() = player.value === p
+        private var lengthSaved = false
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (!current) return
@@ -623,9 +624,17 @@ class FilmSession(
             if (length != C.TIME_UNSET && length != film.value.durationMs) {
                 film.update { it.copy(durationMs = length) }
             }
+            if (length > 0 && !lengthSaved) saveLength(length)
             chapters(foundChapters)
             effects()
             report()
+        }
+
+        /** Android could not tell the library how long some films are, and the player can. Once is enough. */
+        private fun saveLength(ms: Long) {
+            val video = film.value.video ?: return
+            lengthSaved = true
+            if (video.durationMs <= 0) scope.launch { graph.videos.saveLength(video.id, ms) }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
