@@ -657,6 +657,34 @@ class VlcSessionTest {
         canJump(chapters = 2)
     }
 
+    /** Media3 plays a film it cannot jump in, fails, and fails again as it starts anew. */
+    private fun failsTwice(first: Int, second: Int) {
+        unit(flv())
+        on.open(1)
+        on.until("it has played") { on.place > 5_000 }
+        assertFalse(on.film.canJump)
+        on.fault = first
+        on.until("it failed") { on.fault == null }
+        on.fault = second
+        untilVlc()
+        near(5_200, vlc.film.start.atMs)
+        on.graph.navigator.back()
+        on.run(200)
+        near(5_200, on.stored(1).positionMs)
+    }
+
+    @Test
+    fun `a decoder that is refused twice does not cost the place`() =
+        failsTwice(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+
+    @Test
+    fun `nor does any other second try`() {
+        failsTwice(PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        on.end()
+        vlc.films.clear()
+        failsTwice(PlaybackException.ERROR_CODE_IO_UNSPECIFIED, PlaybackException.ERROR_CODE_DECODING_FAILED)
+    }
+
     @Test
     fun `a length only Media3 knew is no longer shown`() {
         changes(RealPlayer.film(1, TestMedia.mkv(LENGTH), LENGTH).copy(durationMs = 0)) { assertEquals(LENGTH, on.film.durationMs) }

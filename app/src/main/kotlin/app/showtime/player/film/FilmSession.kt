@@ -111,7 +111,7 @@ class FilmSession(
     private val inVlc get() = turn?.engine == Engine.VLC
     private var leaving = false
 
-    /** The player has been ready to play since it was made. */
+    /** The player has been ready to play since it was last prepared. */
     private var begun = false
 
     /** What Media3 or our own reader found, before the length of the film was known. */
@@ -562,7 +562,7 @@ class FilmSession(
                 when {
                     news != null && !news.available -> unplugged()
                     news != null -> open(video.id, positionMs.value)
-                    justIn && ++tries <= MOST_TRIES -> if (player.value === p) p.prepare()
+                    justIn && ++tries <= MOST_TRIES -> prepareAgain(p)
                     retried -> cantPlay(
                         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) CantPlayReason.GONE else CantPlayReason.DAMAGED,
                     )
@@ -575,7 +575,14 @@ class FilmSession(
     private fun again(p: Player) {
         retried = true
         goodSaves = 0
-        if (player.value === p) p.prepare()
+        prepareAgain(p)
+    }
+
+    private fun prepareAgain(p: Player) {
+        if (player.value !== p) return
+        // It may go to the start of the film and fail there, and the place must not be lost.
+        begun = false
+        p.prepare()
     }
 
     // ---- What the player says
