@@ -19,7 +19,7 @@ While you work:
 
 ```
 export ANDROID_HOME=/opt/android-sdk           # in every shell; only check.sh finds it by itself
-./gradlew assembleDebug                        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug                        # app/build/outputs/apk/debug/, one APK, or three with VLC
 ./gradlew testDebugUnitTest --tests '*ShellScreens*'
 python3 tools/extract_icons.py                 # after the design gets a new icon (pip install fonttools)
 python3 tools/condense_design.py OUT_DIR       # the design HTML, short enough to read
@@ -37,10 +37,11 @@ app/libs/libvlc.aar                                       # the usual place, ign
 ```
 
 - With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` looks inside all three when the file is in its usual place.
+- Debug sizes: about 87.5 MB for arm64-v8a, 81.3 MB for armeabi-v7a and 95.1 MB for x86_64. Without VLC the one APK is about 49.5 MB.
 - `tools/get_vlc.sh` fetches the file and looks at its checksum. `tools/check.sh` calls it by itself, and checks the build without VLC when it cannot be had.
 - Or make it with `tools/build_vlc.sh WORK_DIR` (10 to 15 minutes and 6 GB for each kind of processor; the head of the script says what it needs). For one only, name it: `tools/build_vlc.sh WORK_DIR x86_64`, then copy `WORK_DIR/out/libvlc.aar`.
 - Never use `org.videolan.android:libvlc-all` from Maven: it has GPL code in it (libdvdread, libdvdnav, libdvdcss, x264). The build refuses the one it knows, 3.7.8.
-- VLC does not run in the tests. They use `FakeVlc`. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
+- VLC does not run in the tests. They use `FakeVlc`. The real one was tried on an Android 10 emulator, not yet on a real unit or an ARM processor. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
 
 Licence: libVLC is LGPL 2.1 or later. Version: libVLC for Android 3.7.8. Source: https://code.videolan.org/videolan/libvlcjni at commit `0c32e70a`, with VLC at `84177b22`; the script fetches exactly those. VideoLAN's own LGPL switch still lets in some GPL files. `tools/vlc` takes those out. `tools/vlc/proof.py` stops the build when the source of a linked part of VLC or FFmpeg names only the GPL, or when a library is linked in that is not on its list. The licences on that list were looked up by hand. What we owe for it:
 

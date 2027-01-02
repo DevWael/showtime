@@ -119,6 +119,7 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
     val scan by graph.library.scan.collectAsStateWithLifecycle()
     var done by rememberSaveable(d) { mutableStateOf(false) }
     var skipped by rememberSaveable(d) { mutableStateOf(false) }
+    val first = rememberFirstTime(graph, d)
     val question = (scan as? ScanState.NeedsFolder)?.volume
 
     LaunchedEffect(d, done) {
@@ -132,7 +133,7 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
     LaunchedEffect(done, scan, skipped, stack.last().destination == d) {
         if (!done || graph.here != d) return@LaunchedEffect
         when (scan) {
-            ScanState.Done -> graph.afterReading(d, skipped)
+            ScanState.Done -> graph.afterReading(d, skipped, first)
             ScanState.NeedsPermission -> graph.navigator.replace(Destination.Permission)
             else -> Unit
         }
@@ -171,9 +172,16 @@ internal fun ReadingScreen(graph: AppGraph, d: Destination.Reading) {
     }
 }
 
-private suspend fun AppGraph.afterReading(d: Destination.Reading, skipped: Boolean) {
+/**
+ * Whether the viewer has not been welcomed yet as the page opens. What follows can start over halfway, when a drive is
+ * counted just then, and by that time it would find that it has welcomed them itself.
+ */
+@Composable
+private fun rememberFirstTime(graph: AppGraph, d: Destination): Boolean =
+    rememberSaveable(d) { !graph.settings.settings.value.welcomed }
+
+private suspend fun AppGraph.afterReading(d: Destination.Reading, skipped: Boolean, first: Boolean) {
     val films = library.videos(null).first()
-    val first = !settings.settings.value.welcomed
     if (films.isNotEmpty() && first) settings.update { it.copy(welcomed = true) }
     val id = d.volumeId
     // A film may have been opened while the list was read.
@@ -245,12 +253,12 @@ internal fun EmptyDriveScreen(graph: AppGraph, d: Destination.EmptyDrive) {
     val volumes = rememberVolumes(graph)
     val volume = volumes.find { it.id == d.volumeId }
     val access by graph.library.access.collectAsStateWithLifecycle()
+    val first = rememberFirstTime(graph, d)
     LaunchedEffect(volume?.mounted, (volume?.videoCount ?: 0) > 0) {
         if (volume == null || graph.here != d) return@LaunchedEffect
         if (!volume.mounted) graph.navigator.replace(Destination.Home)
         else if (volume.videoCount > 0) {
             // The first search can end before the drive itself is known here. Its films still open Home then.
-            val first = !graph.settings.settings.value.welcomed
             if (first) graph.settings.update { it.copy(welcomed = true) }
             if (graph.here == d) graph.navigator.replace(if (first) Destination.Home else Destination.Library(volume.id))
         }

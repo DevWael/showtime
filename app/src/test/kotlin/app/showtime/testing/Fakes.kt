@@ -64,9 +64,13 @@ class FakeSettings(start: AppSettings = AppSettings()) : SettingsRepository {
 
     /** Saving takes until this is done. */
     var saving: kotlinx.coroutines.Deferred<Unit>? = null
+
+    /** As the real one: the new value is known already, but [update] only comes back when this is done. */
+    var saved: kotlinx.coroutines.Deferred<Unit>? = null
     override suspend fun update(f: (AppSettings) -> AppSettings) {
         saving?.await()
         settings.update(f)
+        saved?.await()
     }
 }
 

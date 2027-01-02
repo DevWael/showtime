@@ -660,6 +660,49 @@ class LibraryFlowTest {
         compose.onNodeWithText("Resume").assertExists()
     }
 
+    /** Something changes just as the welcome is being saved, so the page starts over. It still counts as the first time. */
+    @Test
+    fun theFirstFilmsOpenHomeAlsoWhenTheDriveChangesMeanwhile() {
+        firstStart()
+        tap("Use videos on this tablet")
+        allowing(emptyList())
+        tap("Allow videos")
+        assertEquals(Destination.EmptyDrive(BUILT_IN), here)
+        graph.settings.saved = CompletableDeferred()
+        graph.library.volumes.value = onlyTablet.map { it.copy(videoCount = 2) }
+        settle()
+        assertTrue(graph.settings.settings.value.welcomed)
+        assertEquals("still saving", Destination.EmptyDrive(BUILT_IN), here)
+        graph.library.volumes.value = onlyTablet
+        settle()
+        graph.settings.saved = null
+        graph.library.volumes.value = onlyTablet.map { it.copy(videoCount = 2) }
+        settle()
+        assertEquals(listOf(Destination.Home), way)
+    }
+
+    @Test
+    fun theFirstSearchOpensHomeAlsoWhenItGoesOnMeanwhile() {
+        firstStart(VideoAccess.ALL)
+        graph.library.scan.value = ScanState.Reading(31, .5f, Samples.USB)
+        on(Destination.Reading(Samples.USB))
+        graph.library.scan.value = ScanState.Reading(31, .5f, Samples.USB)
+        settle()
+        assertEquals(Destination.Reading(Samples.USB), here)
+        graph.settings.saved = CompletableDeferred()
+        graph.videos.films.value = Samples.films
+        graph.library.scan.value = ScanState.Done
+        settle()
+        assertTrue(graph.settings.settings.value.welcomed)
+        assertEquals("still saving", Destination.Reading(Samples.USB), here)
+        graph.library.scan.value = ScanState.Reading(40, .9f, Samples.USB)
+        settle()
+        graph.settings.saved = null
+        graph.library.scan.value = ScanState.Done
+        settle()
+        assertEquals(Destination.Home, here)
+    }
+
     @Test
     fun noVideosOnTheTablet() {
         firstStart()
