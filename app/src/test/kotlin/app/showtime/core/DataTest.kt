@@ -164,6 +164,10 @@ class DatabaseTest {
         }
         store.saveLength(old, 90_000)
         assertEquals("the first one stays", 80_000, store.find(old)!!.durationMs)
+        assertFalse(store.saveLength(old, 90_000, instead = 70_000))
+        assertEquals("nor does another one go", 80_000, store.find(old)!!.durationMs)
+        assertTrue(store.saveLength(old, 90_000, instead = 80_000))
+        assertEquals("only what the player said itself", 90_000, store.find(old)!!.durationMs)
         store.saveLength(id("a"), 90_000)
         assertEquals("known before", 60_000, store.find(id("a"))!!.durationMs)
         store.upsert("usb", listOf(row("no.wmv").copy(title = "no", durationMs = 0)), removeMissing = false)

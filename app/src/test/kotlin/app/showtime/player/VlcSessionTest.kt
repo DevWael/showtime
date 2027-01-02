@@ -615,7 +615,7 @@ class VlcSessionTest {
     }
 
     @Test
-    fun `a length only VLC knows is saved once, for the lists`() {
+    fun `a length only VLC knows is saved at once, for the lists, and put right later`() {
         unit(wmv().copy(durationMs = 0, positionMs = 12_000), wmv(2))
         on.graph.navigator.go(Destination.Player(1))
         untilVlc()
@@ -627,16 +627,81 @@ class VlcSessionTest {
         assertEquals(LENGTH, on.stored(1).durationMs)
         assertEquals("the place stays", 12_000, on.stored(1).positionMs)
         // It says it again, a little different, and plays on.
-        vlc.film.say(VlcEvent.Length(LENGTH + 40), VlcEvent.Seekable(false), VlcEvent.Seekable(true))
-        on.run(6_000)
-        assertEquals(listOf(1L to LENGTH), on.graph.videos.lengths)
+        vlc.film.say(VlcEvent.Length(LENGTH + 20), VlcEvent.Seekable(false), VlcEvent.Length(LENGTH + 40), VlcEvent.Seekable(true))
+        on.run(20)
+        assertEquals("not for every word", listOf(1L to LENGTH), on.graph.videos.lengths)
+        on.run(12_000)
+        val saved = listOf(1L to LENGTH, 1L to LENGTH + 40)
+        assertEquals(saved, on.graph.videos.lengths)
         // The next one has its length, and the one before gets nothing more.
         on.graph.navigator.go(Destination.Player(2))
         untilVlc(2)
         vlc.film.begins(LENGTH + 5_000)
         on.run(500)
-        assertEquals(listOf(1L to LENGTH), on.graph.videos.lengths)
+        assertEquals(saved, on.graph.videos.lengths)
         assertEquals(LENGTH, on.stored(2).durationMs)
+    }
+
+    /** VLC first takes the film for a quarter as long as it is. */
+    private fun guessed() {
+        unit(wmv().copy(durationMs = 0))
+        on.graph.navigator.go(Destination.Player(1))
+        untilVlc()
+        says(VlcEvent.Length(LENGTH / 4), VlcEvent.Seekable(true))
+        on.run(500)
+        assertEquals(LENGTH / 4, on.stored(1).durationMs)
+    }
+
+    @Test
+    fun `a length that was guessed is put right on pause, and when the film is left`() {
+        guessed()
+        vlc.film.say(VlcEvent.Length(LENGTH / 2))
+        on.run(20)
+        on.session.pause()
+        on.run(20)
+        assertEquals(LENGTH / 2, on.stored(1).durationMs)
+        vlc.film.say(VlcEvent.Length(LENGTH))
+        on.run(20)
+        on.graph.navigator.back()
+        on.run(20)
+        assertEquals(LENGTH, on.stored(1).durationMs)
+    }
+
+    @Test
+    fun `also after the app was away`() {
+        guessed()
+        on.session.toBack()
+        on.session.toFront()
+        untilVlc(2)
+        says(VlcEvent.Length(LENGTH), VlcEvent.Seekable(true))
+        on.run(500)
+        on.session.pause()
+        on.run(20)
+        assertEquals(LENGTH, on.stored(1).durationMs)
+    }
+
+    @Test
+    fun `a length the library finds meanwhile stays`() {
+        guessed()
+        on.change(1) { it.copy(durationMs = LENGTH + 1_000) }
+        for (ms in listOf(LENGTH + 1_000, LENGTH)) {
+            vlc.film.say(VlcEvent.Length(ms))
+            on.run(20)
+            on.session.pause()
+            on.run(20)
+        }
+        assertEquals(LENGTH + 1_000, on.stored(1).durationMs)
+    }
+
+    @Test
+    fun `a length Media3 guessed is put right by VLC`() {
+        changes(RealPlayer.film(1, TestMedia.mkv(LENGTH), LENGTH).copy(durationMs = 0)) { assertEquals(LENGTH, on.stored(1).durationMs) }
+        untilVlc()
+        says(VlcEvent.Length(LENGTH - 4_000), VlcEvent.Seekable(true))
+        on.run(500)
+        on.session.pause()
+        on.run(20)
+        assertEquals(LENGTH - 4_000, on.stored(1).durationMs)
     }
 
     @Test

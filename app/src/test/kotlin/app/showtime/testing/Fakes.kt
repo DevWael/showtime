@@ -104,9 +104,12 @@ class FakeVideoStore(
 
     /** Every length that was saved, also where it changed nothing. */
     val lengths = mutableListOf<Pair<Long, Long>>()
-    override suspend fun saveLength(id: Long, ms: Long) {
+    override suspend fun saveLength(id: Long, ms: Long, instead: Long): Boolean {
         lengths += id to ms
-        change(id) { if (it.durationMs <= 0 && ms > 0) it.copy(durationMs = ms) else it }
+        val old = find(id)?.durationMs ?: return false
+        if (ms <= 0 || old > 0 && old != instead) return false
+        change(id) { it.copy(durationMs = ms) }
+        return true
     }
 
     override suspend fun remove(id: Long) = films.update { list -> list.filter { it.id != id } }

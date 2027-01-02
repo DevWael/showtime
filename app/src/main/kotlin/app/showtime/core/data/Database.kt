@@ -262,8 +262,9 @@ interface VideoDao {
     @Query("UPDATE videos SET path = :path, fileName = :fileName WHERE id = :id")
     suspend fun rename(id: Long, path: String, fileName: String)
 
-    @Query("UPDATE videos SET durationMs = :ms WHERE id = :id AND durationMs <= 0")
-    suspend fun saveLength(id: Long, ms: Long)
+    /** How many rows it changed. */
+    @Query("UPDATE videos SET durationMs = :ms WHERE id = :id AND (durationMs <= 0 OR durationMs = :instead)")
+    suspend fun saveLength(id: Long, ms: Long, instead: Long): Int
 
     @Query("UPDATE videos SET subtitleLanguages = :languages WHERE id = :id")
     suspend fun setSubtitleLanguages(id: Long, languages: List<String>)

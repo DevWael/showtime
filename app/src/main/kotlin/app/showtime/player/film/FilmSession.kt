@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The film that plays. It lives with the app and follows the navigator: while the player is the page on top its film is
@@ -80,6 +82,22 @@ class FilmSession(
     override val player = MutableStateFlow<Player?>(null)
 
     private val scope = CoroutineScope(graph.scope.coroutineContext + SupervisorJob(graph.scope.coroutineContext[Job]))
+
+    /**
+     * What the player says of the length of one film, and what the library has of that. Only a length that was written
+     * from here is put right: the library can have a better one by then.
+     */
+    private class ToldLength {
+        /** The library knew none when the film was opened. */
+        var missing = false
+        var told = 0L
+        var asked = 0L
+        var saved = 0L
+        val turn = Mutex()
+    }
+
+    /** As long as the film is open, whichever engine plays it, also while the app is away. */
+    private var length = ToldLength()
 
     /** Everything that belongs to one open film, and stops with it. */
     private val work = SupervisorJob(scope.coroutineContext[Job])
@@ -266,6 +284,7 @@ class FilmSession(
         fromFiles = emptyList()
         retried = false
         turn = null
+        length = ToldLength()
         driveCameBack = false
         tries = 0
         film.value = FilmState()
@@ -389,6 +408,7 @@ class FilmSession(
     private fun ended() {
         val video = film.value.video ?: return
         positionMs.value = film.value.durationMs
+        saveLength()
         scope.launch {
             graph.videos.markWatched(video.id)
             if (film.value.video?.id != video.id) return@launch
@@ -602,7 +622,6 @@ class FilmSession(
 
     private inner class Events(private val p: Player) : Player.Listener {
         private val current get() = player.value === p
-        private var lengthSaved = false
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (!current) return
@@ -629,17 +648,19 @@ class FilmSession(
             if (length != C.TIME_UNSET && length != film.value.durationMs) {
                 film.update { it.copy(durationMs = length) }
             }
-            if (length > 0 && !lengthSaved) saveLength(length)
+            if (length > 0) told(length)
             chapters(foundChapters)
             effects()
             report()
         }
 
-        /** Android could not tell the library how long some films are, and the player can. Once is enough. */
-        private fun saveLength(ms: Long) {
-            val video = film.value.video ?: return
-            lengthSaved = true
-            if (video.durationMs <= 0) scope.launch { graph.videos.saveLength(video.id, ms) }
+        /** Android could not tell the library how long some films are, and the player can. The first answer may be a guess. */
+        private fun told(ms: Long) {
+            val l = this@FilmSession.length
+            if ((film.value.video ?: return).durationMs <= 0) l.missing = true
+            l.told = ms
+            // At once, for the lists. What it says later can wait for the place to be saved.
+            if (l.asked == 0L) saveLength()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -825,7 +846,18 @@ class FilmSession(
         else -> p.currentPosition.coerceAtLeast(0)
     }
 
+    private fun saveLength() {
+        val video = film.value.video ?: return
+        val l = length
+        val ms = l.told
+        if (!l.missing || ms == l.asked) return
+        l.asked = ms
+        // One after the other, as each has to know what the one before has written.
+        scope.launch { l.turn.withLock { if (graph.videos.saveLength(video.id, ms, instead = l.saved)) l.saved = ms } }
+    }
+
     private fun savePlace() {
+        saveLength()
         val video = film.value.video ?: return
         val p = player.value ?: return
         // Once it has ended it is marked as watched, and that must not be undone.
