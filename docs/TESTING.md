@@ -235,7 +235,7 @@ That was all. Thank you.
 - **Known limits of these films:**
   - Subtitles inside `.wmv`, `.rm` and `.ogm` films, and inside `.m2ts` films from a camcorder, are not shown.
   - There are no small pictures while you move along the bar, if Android itself cannot read the film.
-  - In a few films you cannot jump to another place. If such a film opens paused, it stays black until you press Play.
+  - In a few films you cannot jump to another place. Such a film starts from the beginning when you open it again. If such a film opens paused, it stays black until you press Play.
 - **These depend on your unit:** very large films (4K and up), 10-bit and HDR films, and Dolby (AC-3) or DTS sound. If the unit cannot play them by itself, VLC tries. That is more work for the unit. If a film stutters, or has no sound, tell us.
 - **Play, pause and next on the steering wheel or the unit's own keys** do nothing in Showtime.
 - **A film stops when you leave the app.** There is no sound in the background.
