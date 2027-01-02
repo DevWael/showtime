@@ -98,14 +98,14 @@ fun ColumnScope.SoundPanel(ui: PlayerUi, film: FilmState) {
             )
         }
         val switch = if (compact) 76 else 88
-        if (graph.voiceEffects.clearerVoicesSupported) {
+        if (film.soundEffects && graph.voiceEffects.clearerVoicesSupported) {
             add(
                 SoundRow(switch) { m ->
                     SwitchRow(stringResource(R.string.player_clearer_voices), settings.clearerVoices, { on -> change { it.copy(clearerVoices = on) } }, m)
                 },
             )
         }
-        if (graph.voiceEffects.softenLoudSupported) {
+        if (film.soundEffects && graph.voiceEffects.softenLoudSupported) {
             add(
                 SoundRow(switch) { m ->
                     SwitchRow(stringResource(R.string.player_soften_loud), settings.softenLoudScenes, { on -> change { it.copy(softenLoudScenes = on) } }, m)

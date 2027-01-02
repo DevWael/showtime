@@ -3,7 +3,9 @@
 Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 
 ## Fixed
-- Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, DataStore. Single activity. `minSdk 29`, target the newest stable SDK.
+- Kotlin, Jetpack Compose, Room, DataStore. Single activity.
+- Media3 ExoPlayer plays the films. VLC is the second choice, for what Media3 cannot read or decode; only our own LGPL build of it, never the one on Maven. A build without VLC has to work too.
+- `minSdk 29`, target the newest stable SDK.
 - Landscape only. Sizes in `design/` are dp at 1280×720. Everything scales to 1024×600 (`HomeSmall`, `PlayerSmall`). Touch targets at least 76dp, text at least 24sp.
 - Night and day themes from `design/tokens.json`. Left- and right-hand drive mirror the whole layout, never the film picture.
 - No driving mode, no sign-in, no ads, no analytics, no network use except an optional voice service of the unit.
@@ -25,7 +27,7 @@ Read `DESIGN-NOTES.md` too: it lists changes to make to the drawn design.
 - **Eject.** Unmounting needs system rights. Without them, stop playback, close files, then open the system storage settings.
 - **Say it.** Use `SpeechRecognizer` only if `isRecognitionAvailable`. Otherwise hide the button.
 - **Auto day and night.** Follow the system UI mode.
-- **Clearer voices, Soften loud scenes.** `DynamicsProcessing`; hide if it cannot be created.
+- **Clearer voices, Soften loud scenes.** `DynamicsProcessing`; hide if it cannot be created. Hide both for a film whose player does not tell its audio session.
 
 ## Work packages
 1. **Foundation**: project, one script, `tools/check.sh` (build, lint, unit tests, debug APK), theme, type, shared components, navigation, right-hand layout. Everything else waits for this.

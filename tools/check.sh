@@ -5,6 +5,9 @@
 #   tools/check.sh           the usual check
 #   tools/check.sh --clean   throws away everything built before, first
 #
+# VLC is fetched when it is not in app/libs. When that cannot be done, the build without VLC is checked, and the summary
+# says so.
+#
 # Only one check runs on a machine at a time; the others wait their turn.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -38,7 +41,13 @@ if ! flock -n 9; then
 fi
 
 out=app/build
-apk=$out/outputs/apk/debug/app-debug.apk
+tools/get_vlc.sh || echo "Checking the build without VLC."
+# With VLC there is one APK for each kind of processor (docs/DEVELOPING.md).
+abis=
+[ -f app/libs/libvlc.aar ] && abis="arm64-v8a armeabi-v7a x86_64"
+apks=()
+for abi in ${abis:-""}; do apks+=("$out/outputs/apk/debug/app-$abi-debug.apk"); done
+[ -n "$abis" ] || apks=("$out/outputs/apk/debug/app-debug.apk")
 lint=$out/reports/lint-results-debug.xml
 tests=$out/test-results/testDebugUnitTest
 state() { git rev-parse HEAD; git status --porcelain; git diff HEAD | git hash-object --stdin; }
@@ -67,19 +76,34 @@ gradle() {
   done
 }
 
-# No pictures of the design in the APK, and no way to the internet.
+# No pictures of the design in an APK, and no way to the internet. VLC only as our own build, for one processor, with its
+# licence.
 inside_apk() {
-  local files tools permissions
+  local apk=$1 files tools permissions
   files=$(unzip -Z1 "$apk") || return 1
-  if grep -iE '\.(jpe?g|webp|gif)$|design/' <<<"$files"; then echo "The APK holds pictures that do not belong there."; return 1; fi
+  if grep -iE '\.(jpe?g|webp|gif)$|design/' <<<"$files"; then echo "$apk holds pictures that do not belong there."; return 1; fi
   tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
   permissions=$("$tools/aapt2" dump permissions "$apk") || return 1
-  if grep -qF "'android.permission.INTERNET'" <<<"$permissions"; then echo "The app asks for the internet."; return 1; fi
+  if grep -qF "'android.permission.INTERNET'" <<<"$permissions"; then echo "$apk asks for the internet."; return 1; fi
+  if [ -z "$abis" ]; then
+    if grep 'libvlc' <<<"$files"; then echo "$apk has VLC in it, but app/libs/libvlc.aar is not there."; return 1; fi
+    return 0
+  fi
+  local abi=${apk##*/app-}; abi=${abi%-debug.apk}
+  if [ "$(grep -E '/libvlc(jni)?\.so$' <<<"$files" | LC_ALL=C sort | tr '\n' ' ')" != "lib/$abi/libvlc.so lib/$abi/libvlcjni.so " ]; then
+    echo "$apk does not have VLC for $abi, and only that."; return 1
+  fi
+  if ! grep -qx 'assets/licenses/VLC.txt' <<<"$files"; then echo "$apk lacks the licence of VLC."; return 1; fi
+  if grep -E '\.(lua|sofa)$' <<<"$files"; then echo "$apk holds scripts of VLC that do not belong there."; return 1; fi
+  if unzip -p "$apk" "lib/$abi/libvlc.so" | grep -aqE 'dvdcss_open|dvdnav_open|DVDOpen|pp_postprocess|x264 has been miscompiled'; then
+    echo "$apk has GPL code in its VLC. Use our own build."; return 1
+  fi
 }
+inside_apks() { local apk; for apk in "${apks[@]}"; do inside_apk "$apk" || return 1; done; }
 
 build_ok=FAILED apk_ok=FAILED lint_ok=FAILED tests_ok=FAILED
 gradle $clean assembleDebug && build_ok=passed
-inside_apk && apk_ok=passed
+inside_apks && apk_ok=passed
 gradle lintDebug && lint_ok=passed
 # --rerun: really run them, never take the results of an earlier run from Gradle's cache.
 gradle testDebugUnitTest --rerun && tests_ok=passed
@@ -87,15 +111,16 @@ gradle testDebugUnitTest --rerun && tests_ok=passed
 changed=
 [ "$before" = "$(state)" ] || changed=yes
 
-python3 - "$build_ok" "$apk_ok" "$lint_ok" "$tests_ok" "$apk" "$lint" "$tests" "$changed" <<'PY'
+python3 - "$build_ok" "$apk_ok" "$lint_ok" "$tests_ok" "$(IFS=:; echo "${apks[*]}")" "$lint" "$tests" "$changed" <<'PY'
 import glob, os, subprocess, sys
 import xml.etree.ElementTree as ET
 
 build, inside, lint_ok, tests_ok, apk, lint, tests, changed = sys.argv[1:]
 git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True).stdout.strip()
 
-if os.path.isfile(apk):
-    size = f"{apk}, {os.path.getsize(apk) / 1e6:.1f} MB"
+apks = apk.split(":")
+if all(map(os.path.isfile, apks)):
+    size = "; ".join(f"{a}, {os.path.getsize(a) / 1e6:.1f} MB" for a in apks)
 else:
     build, size = "FAILED", "no APK"
 
@@ -127,9 +152,11 @@ if bad or not total:
 
 ok = not changed and {build, inside, lint_ok, tests_ok} == {"passed"}
 dirty = " with changes that are not committed" if git("status", "--porcelain") else ""
+vlc = "in the build" if ":" in apk else "not in the build"
 print(f"""
 Showtime check: {"PASSED" if ok else "FAILED"}
 Commit:       {git("rev-parse", "--short=10", "HEAD")} on {git("branch", "--show-current") or "no branch"}{dirty}
+VLC:          {vlc}
 Debug APK:    {build} ({size})
 Inside APK:   {inside} (no design pictures, no internet permission)
 Lint:         {lint_ok} ({lint_says})

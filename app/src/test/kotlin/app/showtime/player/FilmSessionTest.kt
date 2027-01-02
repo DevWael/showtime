@@ -919,7 +919,8 @@ class FilmSessionTest {
 
     @Test
     fun `without a length there is no jump back to the start`() {
-        val film = RealPlayer.film(4, FilmKinds.ts(LENGTH, clock = false), 0, "a.ts").copy(durationMs = 0)
+        // Longer than what Media3 reads ahead: at the end of the file it would know the length after all.
+        val film = RealPlayer.film(4, FilmKinds.ts(300_000, clock = false), 0, "a.ts").copy(durationMs = 0)
         unit(films = listOf(film)).begin()
         on.open(4)
         on.until("it has played") { on.place > 3_000 }

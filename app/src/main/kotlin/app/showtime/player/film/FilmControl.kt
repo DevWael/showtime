@@ -33,6 +33,10 @@ data class FilmState(
     val ending: Ending? = null,
     /** False for the rare film that says neither how long it is nor where anything is: it only plays from the start. */
     val canJump: Boolean = true,
+    /** False in a film VLC cannot jump in although it knows how long it is. Then the time has no bar and there are no chapters to pick. */
+    val seekBar: Boolean = true,
+    /** "Clearer voices" and "soften loud scenes" can work on this film. */
+    val soundEffects: Boolean = true,
 )
 
 /** The film and everything that can be done with it. The screen knows only this; tests put in one of their own. */

@@ -27,6 +27,28 @@ python3 tools/condense_design.py OUT_DIR       # the design HTML, short enough t
 
 Each machine signs with a debug key of its own, so an APK from another machine only installs after the old app is removed. `TESTING.md` has to say so.
 
+## With VLC
+
+VLC is not in git. The app is built with it when our own build of it is there, and without it otherwise:
+
+```
+app/libs/libvlc.aar                                       # the usual place, ignored by git
+./gradlew assembleDebug -Pshowtime.vlc=/path/libvlc.aar   # or any other
+```
+
+- With VLC there is one APK for each kind of processor: `app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk` and `app-x86_64-debug.apk`. `tools/check.sh` looks inside all three when the file is in its usual place.
+- `tools/get_vlc.sh` fetches the file and looks at its checksum. `tools/check.sh` calls it by itself, and checks the build without VLC when it cannot be had.
+- Or make it with `tools/build_vlc.sh WORK_DIR` (10 to 15 minutes and 6 GB for each kind of processor; the head of the script says what it needs). For one only, name it: `tools/build_vlc.sh WORK_DIR x86_64`, then copy `WORK_DIR/out/libvlc.aar`.
+- Never use `org.videolan.android:libvlc-all` from Maven: it has GPL code in it (libdvdread, libdvdnav, libdvdcss, x264). The build refuses the one it knows, 3.7.8.
+- VLC does not run in the tests. They use `FakeVlc`. `tools/make_vlc_samples.sh FOLDER` makes films to try on a real unit.
+
+Licence: libVLC is LGPL 2.1 or later. Version: libVLC for Android 3.7.8. Source: https://code.videolan.org/videolan/libvlcjni at commit `0c32e70a`, with VLC at `84177b22`; the script fetches exactly those. VideoLAN's own LGPL switch still lets in some GPL files. `tools/vlc` takes those out. `tools/vlc/proof.py` stops the build when the source of a linked part of VLC or FFmpeg names only the GPL, or when a library is linked in that is not on its list. The licences on that list were looked up by hand. What we owe for it:
+
+- The text in `app/src/vlc/assets/licenses/VLC.txt` goes into every APK with VLC. `tools/vlc/licences.sh` writes it.
+- `libvlc.so`, `libvlcjni.so` and `libc++_shared.so` stay files of their own, so anyone can put in another build.
+- Where an APK with VLC is offered, offer the source next to it: a link to the two commits and to `tools/vlc`, or better an archive of it with the downloaded libraries (`src/vlc/contrib/tarballs`).
+- The design has no page for licences, so nothing in the app shows the text. Name libVLC and its licence where the APK is offered.
+
 ## Setting up a machine
 
 JDK 21 and the Android SDK. Always use `./gradlew`; a machine's own Gradle may be too old. The cloud machines have 4 cores, 15 GB and no KVM, so no emulator runs there. To install the SDK on Linux:
