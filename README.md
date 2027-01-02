@@ -11,12 +11,13 @@ Showtime is a video player for Android head units in cars. It plays your own fil
 
 ![Design of the Home page: a film to resume, with four more below it](design/screens/Main.png)
 
-> **Ready to test, not ready to rely on.** The pages are built, and the app finds and plays films. So far only automated tests on a computer have tried it. It has never run on a real head unit. [Testing Showtime](docs/TESTING.md) says how to install a test version and what to try. The pictures on this page are the design, not photos of the app.
+> **Ready to test, not ready to rely on.** The pages are built, and the app finds and plays films. So far it has only been tried on a computer, with automated tests and on emulators. It has never run on a real head unit. [Testing Showtime](docs/TESTING.md) says how to install a test version and what to try. The pictures on this page are the design, not photos of the app.
 
 ## What it does
 
 - **Pick up where you left off.** Home opens with the film you were watching and the time left.
 - **Find your films.** Plug in a USB drive or SD card that the unit can read, and its videos appear. Pull it out and the app says so, and remembers your place.
+- **Play old films too.** Besides everyday kinds such as mp4 and mkv, it plays wmv, asf, rm, ogv and m2v, and films with DTS or AC-3 sound. VLC is built in as a second player, for what the first one cannot handle. This part is new, and has only been tried on an Android 10 emulator.
 - **Jump to the right moment.** Move by chapter, skip back 10 or ahead 30 seconds, or drag along the bar and see the picture as you go.
 - **Line up what comes next.** Add films to Up next, change the order, and undo a mistake.
 - **Search what people say.** Find a film by its name, or by a line from its subtitles.
@@ -50,7 +51,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./gradlew assembleDebug
 ```
 
-The app lands in `app/build/outputs/apk/debug/app-debug.apk`. [With VLC](docs/DEVELOPING.md#with-vlc) there is one file for each kind of processor.
+The app lands in `app/build/outputs/apk/debug/app-debug.apk`. [With VLC](docs/DEVELOPING.md#with-vlc) there are three files instead, one for each kind of processor.
 
 Before opening a pull request, commit your work, run the full check and paste its summary into the pull request:
 
@@ -62,7 +63,7 @@ It builds the app, looks inside the APK, and runs lint and every test. Nothing r
 
 ## Find your way around
 
-The app is written in Kotlin with Jetpack Compose, Media3 ExoPlayer, Room and DataStore.
+The app is written in Kotlin with Jetpack Compose, Media3 ExoPlayer, VLC (libVLC), Room and DataStore.
 
 | Where | What |
 |---|---|
