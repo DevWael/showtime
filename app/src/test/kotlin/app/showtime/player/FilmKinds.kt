@@ -169,15 +169,55 @@ object FilmKinds {
     // ---- mp4 and its relatives
 
     /** [brand] is what the file calls itself: "isom", "qt  ", "3gp5". Null leaves that out, as the first QuickTime films did. */
+    /** In pieces of a second, with [extra] in its head. Only after [listAtMs] comes the list of where the later ones are. */
+    fun fragmented(lengthMs: Long, listAtMs: Long, extra: ByteArray): ByteArray {
+        val piece = (0 until lengthMs step 1_000).map { at ->
+            val frames = (0 until 1_000L step STEP).map { h264(isKey(at + it)) }
+            fun moof(data: Int) = box(
+                "moof",
+                box("mfhd", ints(0, (at / 1_000).toInt() + 1)),
+                box(
+                    "traf",
+                    box("tfhd", ints(0x020000, 1)),
+                    box("tfdt", ints(0, at.toInt())),
+                    // Length, size and whether it can be started from, for each picture.
+                    box("trun", ints(0x000701, frames.size, data), join(frames.mapIndexed { i, f -> ints(STEP.toInt(), f.size, if (i == 0) 0x02000000 else 0x01010000) })),
+                ),
+            )
+            // As large as in a real film: of a small one the player reads all at once, a whole megabyte at a time.
+            moof(moof(0).size + 8) + box("mdat", join(frames), ByteArray(50_000))
+        }
+        val before = (listAtMs / 1_000).toInt()
+        val later = piece.drop(before)
+        val list = box("sidx", ints(0, 1, 1_000, listAtMs.toInt(), 0), shorts(0, later.size), join(later.map { ints(it.size, 1_000, 0x90000000.toInt()) }))
+        val none = box("stts", ints(0, 0)) + box("stsc", ints(0, 0)) + box("stsz", ints(0, 0, 0)) + box("stco", ints(0, 0))
+        return box("ftyp", "isom".toByteArray(), ints(0), "isom".toByteArray()) +
+            moov(lengthMs.toInt(), none, box("mvex", box("trex", ints(0, 1, 1, 0, 0, 0))) + extra) +
+            join(piece.take(before)) + list + join(later)
+    }
+
     fun mp4(lengthMs: Long, brand: String?): ByteArray {
         val frames = times(lengthMs).map { h264(isKey(it)) }
         val type = if (brand == null) ByteArray(0) else box("ftyp", brand.toByteArray(), ints(0), brand.toByteArray())
+        fun moov(first: Int) = moov(
+            lengthMs.toInt(),
+            join(
+                box("stts", ints(0, 1, frames.size, STEP.toInt())),
+                box("stss", ints(0, (frames.size + 9) / 10), ints(*(1..frames.size step 10).toList().toIntArray())),
+                box("stsc", ints(0, 1, 1, frames.size, 1)),
+                box("stsz", ints(0, 0, frames.size), ints(*frames.map { it.size }.toIntArray())),
+                box("stco", ints(0, 1, first)),
+            ),
+        )
+        return type + moov(type.size + moov(0).size + 8) + box("mdat", join(frames))
+    }
+
+    private fun moov(length: Int, samples: ByteArray, extra: ByteArray = ByteArray(0)): ByteArray {
         val entry = box(
             "avc1", ints(0), shorts(0, 1), ints(0, 0, 0, 0), shorts(1920, 800), ints(0x480000, 0x480000, 0), shorts(1), ByteArray(32), shorts(24, -1),
             box("avcC", avcC),
         )
-        val length = lengthMs.toInt()
-        fun moov(first: Int) = box(
+        return box(
             "moov",
             box("mvhd", ints(0, 0, 0, 1_000, length, 0x10000, 0x01000000, 0, 0, 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 2)),
             box(
@@ -192,17 +232,13 @@ object FilmKinds {
                         box(
                             "stbl",
                             box("stsd", ints(0, 1), entry),
-                            box("stts", ints(0, 1, frames.size, STEP.toInt())),
-                            box("stss", ints(0, (frames.size + 9) / 10), ints(*(1..frames.size step 10).toList().toIntArray())),
-                            box("stsc", ints(0, 1, 1, frames.size, 1)),
-                            box("stsz", ints(0, 0, frames.size), ints(*frames.map { it.size }.toIntArray())),
-                            box("stco", ints(0, 1, first)),
+                            samples,
                         ),
                     ),
                 ),
             ),
+            extra,
         )
-        return type + moov(type.size + moov(0).size + 8) + box("mdat", join(frames))
     }
 
     // ---- Kinds Media3 does not read: a true start, and then what could be anything

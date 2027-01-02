@@ -960,6 +960,25 @@ class FilmSessionTest {
         assertFalse(on.film.hasSeekBar)
     }
 
+    @Test
+    fun `a film that only says later where anything is can jump from then on`() {
+        // The player reads less than a minute ahead, so it cannot know before it plays.
+        val data = FilmKinds.fragmented(120_000, listAtMs = 70_000, extra = TestMedia.box("udta", TestMedia.chpl(listOf(Mark(0, "Start"), Mark(90_000, "End")))))
+        unit(films = listOf(RealPlayer.film(4, data, 120_000, "a.mp4"))).begin()
+        on.open(4)
+        on.until("it has played") { on.place > 3_000 }
+        assertFalse(on.film.canJump)
+        assertTrue(on.film.chapters.isEmpty)
+        on.until("it can jump") { on.film.canJump }
+        assertEquals(2, on.film.chapters.list.size)
+        assertTrue(on.film.hasSeekBar)
+        on.session.seekTo(90_000)
+        on.until("it plays there") {
+            assertTrue("${on.place}", on.place >= 90_000)
+            on.place > 90_500
+        }
+    }
+
     private fun staysThere() {
         assertFalse("Media3 can only start this one again", on.film.canJump)
         on.session.seekTo(20_000)

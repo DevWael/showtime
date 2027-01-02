@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -530,16 +531,23 @@ class FilmSession(
             val started = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
             // It was recognised, but nothing in it is of a kind we know.
             if (started && p.currentTracks.isEmpty) return cantPlay(CantPlayReason.UNKNOWN_KIND)
-            if (playbackState == Player.STATE_READY) {
-                film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
-                val length = p.duration
-                if (length != C.TIME_UNSET && length != film.value.durationMs) {
-                    film.update { it.copy(durationMs = length) }
-                }
-                chapters(foundChapters)
-                report()
-            }
+            if (playbackState == Player.STATE_READY) measured()
             if (playbackState == Player.STATE_ENDED && film.value.ending == null) ended()
+        }
+
+        // Some films only say where anything is after they have begun.
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (current && p.playbackState == Player.STATE_READY) measured()
+        }
+
+        private fun measured() {
+            film.update { it.copy(canJump = p.isCurrentMediaItemSeekable) }
+            val length = p.duration
+            if (length != C.TIME_UNSET && length != film.value.durationMs) {
+                film.update { it.copy(durationMs = length) }
+            }
+            chapters(foundChapters)
+            report()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
