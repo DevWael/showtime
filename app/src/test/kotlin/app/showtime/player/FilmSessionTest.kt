@@ -900,6 +900,37 @@ class FilmSessionTest {
     }
 
     @Test
+    fun `time in which the app stood still does not count against a film that opens`() {
+        unit()
+        on.drive.stuck = true
+        on.begin()
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("it opens") { on.player != null }
+        on.standsStill(40_000)
+        on.run(2_000)
+        assertEquals(Destination.Player(1), on.page)
+        on.drive.stuck = false
+        on.until("it plays after all") { on.player?.isPlaying == true }
+    }
+
+    @Test
+    fun `a film that never opens is given up after half a minute`() {
+        unit()
+        on.drive.stuck = true
+        on.begin()
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("it opens") { on.player != null }
+        on.run(28_000)
+        assertEquals("a slow drive gets its time", Destination.Player(1), on.page)
+        on.until("it is given up", 4_000) { on.page is Destination.CantPlay }
+        on.drive.stuck = false
+        on.graph.navigator.go(Destination.Player(1))
+        on.until("asked for again, it plays") { on.player?.isPlaying == true }
+        on.graph.navigator.back()
+        assertEquals(Destination.Home, on.page)
+    }
+
+    @Test
     fun `a film Android no longer lets us read is not a crash`() {
         unit(films = listOf(talking()))
         on.graph.videos.choices[1] = TrackChoice(1, subtitleOffsetMs = 5_000)

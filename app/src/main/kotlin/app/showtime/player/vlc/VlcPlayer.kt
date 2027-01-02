@@ -21,6 +21,7 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import app.showtime.player.film.withinAwake
 import app.showtime.player.subtitles.CueStore
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -104,8 +105,15 @@ class VlcPlayer(
     /** The place, for the thread that reads the lines. */
     @Volatile private var spot: () -> Long = { 0 }
 
+    /**
+     * The time in which the app was awake to watch a film, and the clock for everything that is given up after a while. A
+     * busy unit can stop the whole app for half a minute, and that says nothing about the film or its drive.
+     */
+    private var awake = 0L
+
     private val watch = object : Runnable {
         override fun run() {
+            awake += WATCH_MS
             current?.let(::look)
             if (current != null) main.postDelayed(this, WATCH_MS)
         }
@@ -147,8 +155,8 @@ class VlcPlayer(
         /** When it began. */
         var since = 0L
 
-        /** When something last happened, and how long it has played without a picture. */
-        var alive = SystemClock.elapsedRealtime()
+        /** When something last happened, on the clock of [awake], and how long it has played without a picture. */
+        var alive = awake
         var blind = 0L
 
         /** From the main thread to VLC's. */
@@ -278,9 +286,13 @@ class VlcPlayer(
         o.running = moves
         val start = VlcStart(clock.place(), !o.running, chosen.preferredAudioLanguages.firstOrNull(), software)
         thread.execute { openOnItsThread(o, start) }
+        watchOn()
+        if (seen == null && listing == null) listing = scope.launch { list(uri) }
+    }
+
+    private fun watchOn() {
         main.removeCallbacks(watch)
         main.postDelayed(watch, WATCH_MS)
-        if (seen == null && listing == null) listing = scope.launch { list(uri) }
     }
 
     /**
@@ -347,8 +359,11 @@ class VlcPlayer(
     private fun opened(o: Opening, trouble: Pair<Int, Throwable?>?) {
         if (o !== current) return
         // It was given up too soon: here is the answer that was waited for.
-        o.checking = false
-        o.alive = SystemClock.elapsedRealtime()
+        if (o.checking) {
+            o.checking = false
+            watchOn()
+        }
+        o.alive = awake
         val film = o.film
         if (film == null) {
             fail(trouble?.first ?: CANNOT_START, trouble?.second)
@@ -372,7 +387,7 @@ class VlcPlayer(
     private fun begin(o: Opening) {
         if (o.asked || !o.mayBegin || (seen == null && !goAhead)) return
         o.asked = true
-        o.alive = SystemClock.elapsedRealtime()
+        o.alive = awake
         o.tell { it.play() }
     }
 
@@ -419,7 +434,7 @@ class VlcPlayer(
     // ---- What VLC says
 
     private fun happened(o: Opening, e: VlcEvent) {
-        o.alive = SystemClock.elapsedRealtime()
+        o.alive = awake
         when (e) {
             VlcEvent.Playing -> if (!o.started) started(o)
             VlcEvent.Paused -> Unit
@@ -447,7 +462,7 @@ class VlcPlayer(
 
     private fun started(o: Opening) {
         o.started = true
-        o.since = SystemClock.elapsedRealtime()
+        o.since = awake
         o.busySince = o.since
         scope.launch(Dispatchers.IO) { o.file.lookForCopies() }
         // At once, or the first moments are heard in another language.
@@ -457,7 +472,7 @@ class VlcPlayer(
 
     private fun jump(o: Opening, to: Long) {
         o.full = false
-        o.alive = SystemClock.elapsedRealtime()
+        o.alive = awake
         clock.jump(to)
         o.next = to
         if (!o.busy && !o.checking) ask(o)
@@ -473,7 +488,7 @@ class VlcPlayer(
         o.next = null
         o.busy = true
         o.jumped = false
-        o.busySince = SystemClock.elapsedRealtime()
+        o.busySince = awake
         o.tell { it.seekTo(to) }
     }
 
@@ -499,7 +514,7 @@ class VlcPlayer(
 
     /** VLC does not do what it always does. Better a wrong time for a moment than a film that stands still. */
     private fun waitNoLonger(o: Opening) {
-        val waited = SystemClock.elapsedRealtime() - o.busySince
+        val waited = awake - o.busySince
         if (!o.busy || waited < SLOW_JUMP_MS) return
         if (o.next != null) return ask(o)
         if (waited < LONGEST_JUMP_MS) return
@@ -518,7 +533,7 @@ class VlcPlayer(
         clock.run(now == STATE_READY && moves)
         if (!o.started || o.running == moves) return
         o.running = moves
-        o.alive = SystemClock.elapsedRealtime()
+        o.alive = awake
         if (moves) o.tell(VlcFilm::play) else o.tell(VlcFilm::pause)
     }
 
@@ -579,7 +594,7 @@ class VlcPlayer(
         main.removeCallbacks(watch)
         scope.launch {
             val answer = scope.async(Dispatchers.IO) { files.canRead(uri, part) }
-            val readable = withTimeoutOrNull(ANSWER_MS) { answer.await() } ?: false
+            val readable = withinAwake(ANSWER_MS) { answer.await() } ?: false
             if (o !== current || !o.checking) return@launch
             then(readable)
             invalidateState()
@@ -588,14 +603,14 @@ class VlcPlayer(
 
     /** Twice a second: finds what VLC keeps quiet about. */
     private fun look(o: Opening) {
-        val quietFor = SystemClock.elapsedRealtime() - o.alive
+        val quietFor = awake - o.alive
         if (o.checking) return
         // Also when it has not come so far that it can be asked to play: a drive can hang in opening the file.
         if (!o.started && quietFor > OPEN_MS) return stuck(o)
         if (!o.started) return
         if (tracks.all.isEmpty && pictureIsLate) showTracks()
         if (moves && quietFor > STALL_MS) return stuck(o)
-        if (tracks.all.isEmpty && SystemClock.elapsedRealtime() - o.since > NOTHING_MS) {
+        if (tracks.all.isEmpty && awake - o.since > NOTHING_MS) {
             return askDrive(o) { readable ->
                 fail(if (readable) PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED else PlaybackException.ERROR_CODE_IO_UNSPECIFIED, null)
             }
@@ -683,7 +698,7 @@ class VlcPlayer(
         invalidateState()
     }
 
-    private val pictureIsLate get() = current?.let { it.started && SystemClock.elapsedRealtime() - it.since > PICTURE_MS } == true
+    private val pictureIsLate get() = current?.let { it.started && awake - it.since > PICTURE_MS } == true
 
     /**
      * All at once, and with the picture: some films tell of it a moment after the sound, and the app turns a film without

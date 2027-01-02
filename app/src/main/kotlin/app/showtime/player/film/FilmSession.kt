@@ -55,7 +55,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The film that plays. It lives with the app and follows the navigator: while the player is the page on top its film is
@@ -530,7 +529,7 @@ class FilmSession(
 
     /** Some files are read to the end, or for ever, in search of something to play. */
     private suspend fun watchOpening(p: Player) {
-        delay(OPENING_MS)
+        waitAwake(OPENING_MS)
         if (player.value === p && p.currentTracks.isEmpty) givenUp(CantPlayReason.UNKNOWN_KIND)
     }
 
@@ -555,7 +554,7 @@ class FilmSession(
             Problem.Unreadable -> filmScope.launch {
                 // Android tells us that a drive is out a moment after the file can no longer be read. When it has just
                 // come back, its films get new addresses, and it takes a while until any of them can be opened.
-                val news = withTimeoutOrNull(DRIVE_NEWS_MS) {
+                val news = withinAwake(DRIVE_NEWS_MS) {
                     graph.videos.observeOne(video.id).first { it == null || !it.available || it.uri != video.uri }
                 }
                 val justIn = driveCameBack || graph.library.scan.value is ScanState.Reading

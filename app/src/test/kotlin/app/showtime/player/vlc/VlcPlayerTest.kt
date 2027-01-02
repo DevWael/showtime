@@ -44,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class, sdk = [29, 33, 36])
@@ -620,6 +621,53 @@ class VlcPlayerTest {
         open()
         run(26_000)
         untilSaid("error ${PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED}")
+    }
+
+    /** The whole app stands still, as on a unit that is busy with something else. */
+    private fun standsStill(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+
+    @Test
+    fun `time in which the app stood still does not count while a film opens`() {
+        open()
+        standsStill(40_000)
+        run(5_000)
+        assertNull(player.playerError)
+        film.begins()
+        run(500)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun `nor while it plays, or looks for something to play`() {
+        open()
+        film.inside = VlcInside()
+        film.begins()
+        run(1_000)
+        standsStill(40_000)
+        run(5_000)
+        assertNull("its tracks may still come", player.playerError)
+        film.inside = FakeVlcFilm(opened.last(), film.start).inside
+        film.say(VlcEvent.TracksChanged)
+        run(500)
+        assertTrue(player.isPlaying)
+        standsStill(40_000)
+        run(5_000)
+        assertNull(player.playerError)
+    }
+
+    @Test
+    fun `nor while the drive is asked`() {
+        val answers = CountDownLatch(1)
+        playing()
+        driveWaits = answers
+        film.say(VlcEvent.Ended)
+        run(500)
+        standsStill(40_000)
+        run(1_000)
+        assertNull("the drive gets its time", player.playerError)
+        answers.countDown()
+        waitFor("it ends") { player.playbackState == Player.STATE_ENDED }
+        assertNull(player.playerError)
     }
 
     /** A player with a thread of its own, on a drive whose files open with [opener]. */

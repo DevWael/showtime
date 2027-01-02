@@ -132,14 +132,14 @@ class NavigatorTest {
     fun survivesTheProcess() {
         nav.go(Destination.Folder("usb", "Alps by air"))
         nav.go(Destination.Player(5, 12_000))
-        nav.go(Destination.CantPlay(5, CantPlayReason.TOO_LARGE))
+        nav.go(Destination.Unplugged(5, 13_000))
         val next = StackNavigator()
         next.restore(nav.save())
         // All but the place the film was opened at: it carries on from where it got to.
         assertEquals(
             listOf(
                 Destination.Home, Destination.Folder("usb", "Alps by air"), Destination.Player(5),
-                Destination.CantPlay(5, CantPlayReason.TOO_LARGE),
+                Destination.Unplugged(5, 13_000),
             ),
             next.stack.value.map { it.destination },
         )
@@ -149,6 +149,29 @@ class NavigatorTest {
         assertEquals(next.stack.value.size, next.stack.value.map { it.id }.toSet().size)
         next.restore("from another version")
         assertEquals(Destination.Queue, next.stack.value.last().destination)
+    }
+
+    @Test
+    fun aVerdictDoesNotOutliveTheApp() {
+        nav.go(Destination.Folder("usb", "Alps by air"))
+        nav.go(Destination.Player(5))
+        nav.replace(Destination.CantPlay(5, CantPlayReason.UNKNOWN_KIND))
+        val next = StackNavigator()
+        next.restore(nav.save())
+        assertEquals(listOf(Destination.Home, Destination.Folder("usb", "Alps by air")), next.stack.value.map { it.destination })
+        next.go(Destination.Queue)
+        assertEquals(next.stack.value.size, next.stack.value.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun aFilmTakesThePlaceOfItsVerdict() {
+        nav.go(Destination.Film(5))
+        nav.go(Destination.Player(5))
+        nav.replace(Destination.CantPlay(5, CantPlayReason.UNKNOWN_KIND))
+        nav.go(Destination.Player(5))
+        assertEquals(listOf(Destination.Home, Destination.Film(5), Destination.Player(5)), here)
+        nav.back()
+        assertEquals(listOf(Destination.Home, Destination.Film(5)), here)
     }
 }
 

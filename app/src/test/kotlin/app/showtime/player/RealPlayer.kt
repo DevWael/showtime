@@ -57,6 +57,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.update
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * The session with a real ExoPlayer on films made on the spot. Only the decoders are pretend, as there are none here:
@@ -174,6 +175,9 @@ class RealPlayer(
             Thread.sleep(1)
         }
     }
+
+    /** The whole app stands still, as on a unit that is busy with something else. */
+    fun standsStill(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
 
     fun until(what: String, mostMs: Long = 60_000, done: () -> Boolean) {
         var left = mostMs
